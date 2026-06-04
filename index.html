@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Gerador Inteligente de Cronograma de Estudos</title>
+<link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+
+<button id="menu-toggle" aria-label="Abrir menu" onclick="toggleSidebar()">☰</button>
+<div id="sidebar-overlay"></div>
+
+<aside id="sidebar">
+  <div class="sidebar-logo">📚 StudyPlan</div>
+  <nav class="sidebar-nav">
+    <div class="nav-item active" data-view="dashboard"  onclick="navTo('dashboard')">🏠 Dashboard</div>
+    <div class="nav-item" data-view="tasks"     onclick="navTo('tasks')">📝 Tarefas &amp; Matérias</div>
+    <div class="nav-item" data-view="schedule"  onclick="navTo('schedule')">📅 Cronograma</div>
+    <div class="nav-item" data-view="grades"    onclick="navTo('grades')">📊 Notas</div>
+    <div class="nav-item" data-view="absences"  onclick="navTo('absences')">⚠️ Faltas</div>
+    <div class="nav-item" data-view="routine"   onclick="navTo('routine')">⏰ Rotina</div>
+    <div class="nav-item" data-view="energy"    onclick="navTo('energy')">⚡ Energia</div>
+    <div class="nav-item" data-view="config"    onclick="navTo('config')">⚙️ Configurações</div>
+  </nav>
+  <div class="sidebar-footer">
+    <button id="theme-toggle" onclick="toggleTheme()">🌙 Tema Escuro</button>
+  </div>
+</aside>
+
+<div class="wrap">
+<header>
+  <div class="logo">📚</div>
+  <h1>Gerador Inteligente de<br>Cronograma de Estudos</h1>
+  <p>Rotina inteligente, energia e planejamento distribuído</p>
+</header>
+
+<div class="steps">
+  <div class="step active" id="stp1"><div class="snum">1</div> Tarefas</div>
+  <div class="step" id="stp2"><div class="snum">2</div> Rotina</div>
+  <div class="step" id="stp3"><div class="snum">3</div> Energia</div>
+  <div class="step" id="stp4"><div class="snum">4</div> Config.</div>
+  <div class="step" id="stp5"><div class="snum">5</div> Cronograma</div>
+</div>
+
+<div class="app-nav">
+  <button class="btn btn-notes btn-sm" onclick="showGrades()">📊 Notas</button>
+</div>
+
+<!-- ── WIZARD ── -->
+<div id="wizard">
+
+<!-- STEP 1: Tasks -->
+<div id="panel-1">
+  <div class="card">
+    <div class="ctitle"><span class="ic">📖</span> Tarefas &amp; Matérias</div>
+    <div class="task-rows" id="task-list"></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button class="btn btn-primary btn-sm" onclick="addTask()">+ Nova tarefa</button>
+      <button class="btn btn-ghost btn-sm" onclick="addTask('Matemática','alta','alta',6)">+ Exemplo</button>
+    </div>
+  </div>
+  <div class="wiz-nav">
+    <button class="btn btn-success" style="font-size:.95rem;padding:12px 28px" onclick="goStep(2)">Próximo →</button>
+  </div>
+</div>
+
+<!-- STEP 2: Routine -->
+<div id="panel-2" class="hidden">
+  <div class="card">
+    <div class="ctitle"><span class="ic">🗓️</span> Rotina Semanal</div>
+    <p style="color:var(--muted);font-size:.85rem;margin-bottom:16px">Informe seus compromissos fixos. O sistema vai encontrar os períodos livres automaticamente.</p>
+    <div class="routine-list" id="routine-list"></div>
+    <div class="routine-form" id="routine-form">
+      <div class="g2" style="margin-bottom:12px">
+        <div class="field"><label class="lbl">Atividade</label><input type="text" id="rf-name" placeholder="Ex: Trabalho, Academia..." maxlength="40"/></div>
+        <div class="field"><label class="lbl">Categoria</label>
+          <select id="rf-cat">
+            <option value="trabalho">💼 Trabalho</option>
+            <option value="faculdade">🎓 Faculdade</option>
+            <option value="academia">🏃 Academia</option>
+            <option value="refeicao">🍽️ Refeição</option>
+            <option value="lazer">🎮 Lazer</option>
+            <option value="sono">😴 Sono</option>
+            <option value="outro">📌 Outro</option>
+          </select>
+        </div>
+      </div>
+      <div class="g2" style="margin-bottom:12px">
+        <div class="field"><label class="lbl">Início</label><input type="time" id="rf-start" value="09:00"/></div>
+        <div class="field"><label class="lbl">Fim</label><input type="time" id="rf-end" value="18:00"/></div>
+      </div>
+      <div class="field">
+        <label class="lbl">Dias da semana</label>
+        <div class="days-check" id="rf-days">
+          <button type="button" class="day-check-btn" data-d="todos" onclick="toggleRfDay(this)">Todos</button>
+          <button type="button" class="day-check-btn" data-d="seg" onclick="toggleRfDay(this)">Seg</button>
+          <button type="button" class="day-check-btn" data-d="ter" onclick="toggleRfDay(this)">Ter</button>
+          <button type="button" class="day-check-btn" data-d="qua" onclick="toggleRfDay(this)">Qua</button>
+          <button type="button" class="day-check-btn" data-d="qui" onclick="toggleRfDay(this)">Qui</button>
+          <button type="button" class="day-check-btn" data-d="sex" onclick="toggleRfDay(this)">Sex</button>
+          <button type="button" class="day-check-btn" data-d="sab" onclick="toggleRfDay(this)">Sáb</button>
+          <button type="button" class="day-check-btn" data-d="dom" onclick="toggleRfDay(this)">Dom</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:4px">
+        <button class="btn btn-primary btn-sm" onclick="saveRoutineBlock()">Salvar</button>
+        <button class="btn btn-ghost btn-sm" onclick="cancelRoutineForm()">Cancelar</button>
+      </div>
+    </div>
+    <button class="btn btn-ghost btn-sm" onclick="openRoutineForm()">+ Adicionar compromisso</button>
+  </div>
+  <div class="wiz-nav">
+    <button class="btn btn-ghost" onclick="goStep(1)">← Voltar</button>
+    <button class="btn btn-success" style="padding:12px 28px" onclick="goStep(3)">Próximo →</button>
+  </div>
+</div>
+
+<!-- STEP 3: Energy -->
+<div id="panel-3" class="hidden">
+  <div class="card">
+    <div class="ctitle"><span class="ic">⚡</span> Perfil de Energia</div>
+    <p style="color:var(--muted);font-size:.85rem;margin-bottom:16px">Defina seu nível de energia ao longo do dia. Tarefas mais difíceis serão agendadas nos períodos de alta energia.</p>
+    <div class="energy-timeline" id="energy-timeline"></div>
+    <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+      <span class="energy-level-badge el-alta">⚡ Alta — pesquisa, escrita</span>
+      <span class="energy-level-badge el-media">💡 Média — leitura, exercícios</span>
+      <span class="energy-level-badge el-baixa">😌 Baixa — revisão, flash cards</span>
+    </div>
+    <div class="energy-rows" id="energy-rows"></div>
+    <button class="btn btn-ghost btn-sm" onclick="addEnergyRow()">+ Adicionar faixa</button>
+  </div>
+  <div class="wiz-nav">
+    <button class="btn btn-ghost" onclick="goStep(2)">← Voltar</button>
+    <button class="btn btn-success" style="padding:12px 28px" onclick="goStep(4)">Próximo →</button>
+  </div>
+</div>
+
+<!-- STEP 4: Settings -->
+<div id="panel-4" class="hidden">
+  <div class="card">
+    <div class="ctitle"><span class="ic">⚙️</span> Configurações</div>
+    <div class="g2">
+      <div class="field"><label class="lbl">Início dos estudos</label><input type="date" id="cfg-start"/></div>
+      <div class="field"><label class="lbl">Data da prova / prazo</label><input type="date" id="cfg-exam"/></div>
+    </div>
+    <hr class="sep"/>
+    <div class="pomo-toggle-row">
+      <label class="pomo-toggle-label">
+        <input type="checkbox" id="cfg-use-pomo" onchange="togglePomodoro()" checked/>
+        <span>🍅 Usar Pomodoro</span>
+      </label>
+      <span class="pomo-toggle-hint">Timer integrado nas sessões de estudo</span>
+    </div>
+    <div id="pomo-settings">
+      <div class="g2">
+        <div class="field">
+          <div class="rlabel"><label class="lbl" style="margin:0">Duração da sessão</label><span class="rval" id="ses-dur-lbl">25min</span></div>
+          <input type="range" min="15" max="50" value="25" id="ses-dur" oninput="updateSesDur()"/>
+        </div>
+        <div class="field">
+          <div class="rlabel"><label class="lbl" style="margin:0">Pausa entre sessões</label><span class="rval" id="ses-break-lbl">5min</span></div>
+          <input type="range" min="3" max="15" value="5" id="ses-break" oninput="updateSesDur()"/>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="wiz-nav">
+    <button class="btn btn-ghost" onclick="goStep(3)">← Voltar</button>
+    <button class="btn btn-success" style="font-size:.95rem;padding:12px 30px" onclick="generate()">✨ Gerar Cronograma</button>
+  </div>
+</div>
+
+</div><!-- /wizard -->
+
+<!-- ── SCHEDULE VIEW ── -->
+<div id="sched-view">
+  <div class="sched-header">
+    <h2>📅 Seu Cronograma Inteligente</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-ghost btn-sm" onclick="collapseAll()">⊟ Recolher</button>
+      <button class="btn btn-ghost btn-sm" onclick="expandAll()">⊞ Expandir</button>
+      <button class="btn btn-warn btn-sm" onclick="editSched()">✏️ Editar</button>
+      <button class="btn btn-ghost btn-sm" onclick="window.print()">🖨️ Imprimir</button>
+    </div>
+  </div>
+  <div class="missed-banner" id="missed-banner">
+    <span>⚠️</span>
+    <span id="missed-text">Você tem sessões não concluídas.</span>
+    <button class="btn btn-xs btn-warn" onclick="rescheduleAll()">Reagendar todas</button>
+  </div>
+  <div class="stats-grid" id="stats-row"></div>
+  <div class="legend" id="legend-row"></div>
+  <div class="day-list" id="day-list"></div>
+  <div class="fb-section" id="fb-section"></div>
+</div>
+
+<!-- ── GRADES VIEW ── -->
+<div id="grades-view">
+  <div class="sched-header">
+    <h2>📊 Notas &amp; Avaliações</h2>
+    <button class="btn btn-ghost btn-sm" onclick="hideGrades()">← Voltar</button>
+  </div>
+
+  <!-- Formulário de registro -->
+  <div class="card">
+    <div class="ctitle"><span class="ic">✏️</span> Registrar Nota</div>
+    <div class="g3">
+      <div class="field">
+        <label class="lbl">Matéria</label>
+        <input type="text" id="grd-subject" list="grd-subjects-list" placeholder="Ex: Matemática" autocomplete="off"/>
+        <datalist id="grd-subjects-list"></datalist>
+      </div>
+      <div class="field">
+        <label class="lbl">Nota obtida</label>
+        <input type="number" id="grd-value" min="0" max="1000" step="0.1" placeholder="Ex: 8.5"/>
+      </div>
+      <div class="field">
+        <label class="lbl">Nota máxima</label>
+        <input type="number" id="grd-max" min="0" step="0.5" value="10"/>
+      </div>
+    </div>
+    <div class="g2" style="margin-top:12px">
+      <div class="field">
+        <label class="lbl">Data</label>
+        <input type="date" id="grd-date"/>
+      </div>
+      <div class="field" style="display:flex;align-items:flex-end">
+        <button class="btn btn-primary" onclick="addGrade()" style="width:100%">+ Adicionar nota</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Resumo por matéria (cards clicáveis) -->
+  <div class="card">
+    <div class="ctitle"><span class="ic">📈</span> Resumo por Matéria</div>
+    <p style="color:var(--muted);font-size:.8rem;margin-bottom:14px">Clique num card para filtrar o histórico.</p>
+    <div class="grade-summary" id="grade-summary"></div>
+  </div>
+
+  <!-- Histórico de notas -->
+  <div class="card">
+    <div class="ctitle" style="justify-content:space-between;flex-wrap:wrap;gap:10px">
+      <span><span class="ic">📋</span> Histórico</span>
+      <select id="grd-filter" onchange="renderGrades()"
+              style="padding:5px 10px;border-radius:var(--r-sm);border:1.5px solid var(--border);background:rgba(255,255,255,.06);color:var(--text);font-size:.78rem;outline:none;font-family:inherit">
+        <option value="all">Todas as matérias</option>
+      </select>
+    </div>
+    <div class="grade-history" id="grade-history"></div>
+  </div>
+</div>
+
+<!-- ── NOTAS VIEW ── -->
+<div id="notas-view" style="display:none">
+  <div class="sched-header">
+    <h2>📓 Notas por Matéria</h2>
+    <button class="btn btn-ghost btn-sm" onclick="hideGrades()">← Voltar</button>
+  </div>
+  <p style="color:var(--muted);font-size:.83rem;margin-bottom:4px">
+    As matérias são importadas das tarefas cadastradas no passo 1.
+    Notas salvas ficam no histórico mesmo após atualização.
+  </p>
+  <div id="sn-list"></div>
+</div>
+
+</div><!-- /wrap -->
+
+<!-- Confirm modal -->
+<div class="overlay" id="confirm-modal">
+  <div class="modal">
+    <h3>⚠️ Substituir cronograma?</h3>
+    <p>Já existe um cronograma gerado. Deseja descartar e gerar um novo com as configurações atuais?</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-warn" onclick="doGenerate()">Sim, gerar novo</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>

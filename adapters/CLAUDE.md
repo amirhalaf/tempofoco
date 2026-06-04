@@ -1,0 +1,26 @@
+# CLAUDE.md — adapters/
+
+Adaptadores que conectam a aplicação ao mundo externo. Divididos em **driven** (infraestrutura) e **driving** (UI).
+
+## Regra absoluta
+Adapters `driven/` não importam de `adapters/driving/` e vice-versa. Ambos só importam de `application/ports/`, `domain/` e `shared/`. Toda comunicação entre os lados passa por `main.js` (composition root).
+
+## driven/ — Infraestrutura
+Implementam as portas definidas em `application/ports/`.
+
+### localStorageRepository.js
+Implementa `StateRepository`. Chave: `'sched_v2'`.
+- `load()` — parseia JSON, chama `setUidFloor(parsed)` para anti-colisão de IDs (Regra #11), re-hidrata `Date` nos campos `schedule[].date`
+- `save(state)` — serializa; captura silenciosamente `QuotaExceededError` (modo privado/disco cheio)
+
+### domNotifier.js
+Implementa `Notifier`. Atualiza `#toast` com classe `toast-ok` ou `toast-err`, auto-oculta após 3500ms via `setTimeout`.
+
+### intervalTimerDriver.js
+Implementa `TimerDriver`. Encapsula `_sessionId`, `_interval`, `_remaining` (substitui o global `TIMER` do script.js monolítico — Regra #10).
+- `start(sessionId, totalSecs, onTick, onDone)` — dispara `onTick` imediatamente e a cada segundo; chama `onDone` ao zerar
+- `stop()` → retorna `prevId` (string|null) para o chamador resetar a UI
+- `getActiveSessionId()` → usado por `scheduleRenderer` para renderizar o estado correto do botão
+
+## driving/ui/ — Interface de Usuário
+Ver [adapters/driving/ui/CLAUDE.md](driving/ui/CLAUDE.md) para detalhes de cada renderer.

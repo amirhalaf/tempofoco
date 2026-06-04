@@ -1,0 +1,91 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this project is
+
+A single-page Portuguese study schedule generator. Pure HTML + CSS + JavaScript ES modules — no build step, no frameworks, no dependencies. Uses hexagonal (Ports & Adapters) architecture.
+
+## Running the app
+
+ES modules require a real HTTP server (CORS blocks `file://`). Run:
+```
+npm run serve   # npx serve .
+```
+Then open `http://localhost:3000`.
+
+## File layout
+
+```
+index.html          — markup only; loads style.css + main.js
+style.css           — all styles
+main.js             — composition root (only file that knows all layers)
+script.js           — original monolith (kept as reference; NOT loaded)
+shared/             — pure utilities and constants (no local imports)
+domain/             — business rules, zero DOM/localStorage
+application/        — use cases + port interfaces
+adapters/driven/    — localStorage, DOM toast, interval timer
+adapters/driving/   — UI renderers and controllers
+```
+
+## Architecture — Hexagonal (Ports & Adapters)
+
+```
+domain/ ← application/ ← adapters/
+                 ↑
+            ports (interfaces)
+                 ↓
+         adapters/driven/  (infrastructure)
+         adapters/driving/ (UI)
+```
+
+Each module has a `CLAUDE.md` with its own rules and responsibilities:
+- [shared/CLAUDE.md](shared/CLAUDE.md) — constants and pure utils, zero imports
+- [domain/CLAUDE.md](domain/CLAUDE.md) — entities, services, 11 business rules
+- [application/CLAUDE.md](application/CLAUDE.md) — use cases, port typedefs
+- [adapters/CLAUDE.md](adapters/CLAUDE.md) — driven (infra) and driving (UI) adapters
+- [adapters/driving/ui/CLAUDE.md](adapters/driving/ui/CLAUDE.md) — renderer factory pattern
+
+## Views (three mutually exclusive)
+
+- `#wizard` — 4-step setup (tasks → routine → energy → config)
+- `#sched-view` — generated schedule with Pomodoro timers
+- `#grades-view` — grade management panel
+
+## State container (main.js only)
+
+```js
+let _state = { tasks, routine, energy, cfg, schedule, completions, grades, schedGenerated, currentStep };
+const getState = () => _state;
+const setState = (next) => { _state = next; };
+```
+
+All state shape remains identical to the original `S` object in `script.js`.
+
+## Global onclick= handlers
+
+All `onclick="..."` attributes in `index.html` call `window.*` functions. **All** `window.*` assignments live exclusively in `main.js`. Never define a global handler outside `main.js`.
+
+## Key conventions
+
+- Always use `esc()` when inserting user strings into `innerHTML` (prevent XSS).
+- Time values are `"HH:MM"` strings; convert with `t2m()` / `m2t()` for arithmetic.
+- Grade thresholds: ≥70% green (`gd-good`), 50–69% yellow (`gd-avg`), <50% red (`gd-low`).
+- CSS variables in `style.css` `:root`: `--primary`, `--success`, `--warn`, `--yellow`, `--bg`, `--card`, `--border`, `--text`, `--muted`, `--r`, `--r-sm`.
+- localStorage key: `sched_v2`; `setUidFloor(state)` must be called on load to prevent ID collisions.
+
+## Business rules (summary — full detail in domain/CLAUDE.md)
+
+| # | Rule | Location |
+|---|------|----------|
+| 1 | Urgency = (prioW×3) + (diffW×2) + (30/daysLeft) | `urgencyCalculator.js` |
+| 2 | Expand tasks into weighted stage sessions | `taskExpander.js` |
+| 3 | Free slots = gaps between routine blocks (06:00–23:00) | `slotCalculator.js` |
+| 4 | targetPerDay = ceil(total / daysWithTime) | `scheduleGenerator.js` |
+| 5 | Energy mapping: alta→pesquisa/escrita, media→leitura, baixa→revisão | `unitPicker.js` |
+| 6 | Don't schedule before task.taskStart date | `unitPicker.js` |
+| 7 | Session state cycle: pending→done→missed→pending | `sessionStateMachine.js` |
+| 8 | Reschedule: find free slot avoiding routine + existing sessions | `rescheduler.js` |
+| 9 | Grade: ≥70% green, 50–69% yellow, <50% red | `gradeAnalyzer.js` |
+| 10 | Single Pomodoro timer, auto-done on zero, no re-render on tick | `intervalTimerDriver.js` + `timerUseCases.js` |
+| 11 | localStorage key `sched_v2`, anti-collision ID floor on load | `localStorageRepository.js` |

@@ -1,0 +1,61 @@
+# CLAUDE.md — application/
+
+Camada de aplicação: orquestra o domínio e as portas sem tocar em DOM ou infraestrutura diretamente.
+
+## Regra absoluta
+Nenhum arquivo em `application/` pode importar de `adapters/`. Pode importar de `domain/` e `shared/`. Recebe implementações das portas via injeção de dependência (parâmetros de factory).
+
+## ports/
+Interfaces (JSDoc `@typedef`) + implementações nulas para testes sem infraestrutura real.
+
+| Arquivo | Typedef | Null factory |
+|---------|---------|--------------|
+| `stateRepository.js` | `StateRepository { load(): Object\|null, save(state): void }` | `createNullRepository()` |
+| `notifier.js` | `Notifier { notify(message, type: 'ok'\|'err'): void }` | `createNullNotifier()` |
+| `timerDriver.js` | `TimerDriver { start, stop(): string\|null, getActiveSessionId(): string\|null }` | `createNullTimerDriver()` |
+
+## useCases/
+Todos os use cases são factories que recebem `{ getState, setState, repository, notifier }` (contexto base). Alguns recebem portas adicionais.
+
+### Padrão de uso
+```js
+const uc = makeFooUseCases({ getState, setState, repository, notifier });
+uc.doSomething(params); // modifica _state via setState, persiste via repository
+```
+
+### taskUseCases.js
+`makeTaskUseCases(ctx)` → `{ addTask, removeTask, updateTask, setTasks, getValidTasks }`
+- `addTask(fields)` — cria com `createTask`, atribui cor sequencial via `colorIndex`
+- `setTasks(tasks[])` — substitui toda a lista (chamado por `syncTasksFromDOM`)
+
+### routineUseCases.js
+`makeRoutineUseCases(ctx)` → `{ saveRoutineBlock, removeRoutineBlock }`
+- `saveRoutineBlock({ name, cat, start, end, days, editId })` → boolean — valida `t2m(start) < t2m(end)`, todos os dias se `days` vazio
+
+### energyUseCases.js
+`makeEnergyUseCases(ctx)` → `{ addEnergySlot, removeEnergySlot, setEnergySlots }`
+- `removeEnergySlot` — recusa se `energy.length <= 1`
+
+### configUseCases.js
+`makeConfigUseCases(ctx)` → `{ updateConfig, setCurrentStep }`
+- Merge parcial: `setState({ ...s, cfg: { ...s.cfg, ...fields } })`
+
+### scheduleUseCases.js
+`makeScheduleUseCases({ ...ctx, onGenerated? })` → `{ generate, discardSchedule }`
+- `generate()` — valida datas e tarefas válidas, chama `generateSchedule(domain)`, persiste, chama `onGenerated()` callback fornecido por `main.js`
+- `discardSchedule()` — limpa schedule, completions e schedGenerated
+
+### sessionUseCases.js
+`makeSessionUseCases({ ...ctx, timerDriver })` → `{ toggleSession, rescheduleSession, rescheduleAll }`
+- `toggleSession(id)` — para timer se ativo, chama `nextSessionState`, auto-triggera `rescheduleSession` se ficou 'missed' (Regras #7, #8)
+- `rescheduleAll()` — itera sessões 'missed' e reagenda todas
+
+### timerUseCases.js
+`makeTimerUseCases({ ...ctx, timerDriver, onTick? })` → `{ startPomodoro, stopPomodoro }`
+- `onTick(sessionId, remaining)` injetado de `main.js` → atualiza DOM sem que o domínio saiba (Regra #10)
+- Timer único: `startPomodoro` para o timer anterior antes de iniciar novo
+- `onDone` interno: marca sessão como 'done' e persiste
+
+### gradeUseCases.js
+`makeGradeUseCases(ctx)` → `{ addGrade, removeGrade }`
+- `addGrade` valida: `subject` não vazio, `value >= 0`, `value <= maxValue`, `date` presente

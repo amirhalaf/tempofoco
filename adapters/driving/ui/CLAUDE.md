@@ -1,0 +1,71 @@
+# CLAUDE.md — adapters/driving/ui/
+
+Renderers e controllers de UI. Cada arquivo exporta uma factory `createXxx({ getState, useCases, ... })` que retorna métodos públicos.
+
+## Regra absoluta
+Nenhum renderer chama diretamente use cases de outro renderer. Toda modificação de estado passa pelos use cases injetados. Nenhum handler global (`window.*`) é definido aqui — apenas em `main.js`.
+
+## Padrão de factory
+```js
+export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
+  function render() { /* lê getState(), gera innerHTML */ }
+  function doAction() { fooUC.action(); render(); }
+  return { render, doAction };
+}
+```
+
+## Arquivos
+
+### wizardController.js
+`createWizardController({ getState, useCases: { configUC, taskUC }, notifier, onStepRenderers, taskRenderer, routineRenderer })`
+- `goStep(n)` — valida tarefas no step 2, sincroniza DOM, chama `configUC.setCurrentStep`, mostra painel correto, chama `onStepRenderers[n]()` se definido
+- `showWizard(n)`, `showSchedule()` — alterna entre `#wizard` e `#sched-view`
+- `updateStepIndicator(n)` — atualiza classes `active`/`done` nos `#stp*`
+
+### taskRenderer.js
+`createTaskRenderer({ getState, useCases: { taskUC } })`
+- `render()` — gera `#task-list` innerHTML com `.task-row` para cada tarefa (inputs editáveis, stage-tags com on/off)
+- `syncTasksFromDOM()` — lê todos os `.task-row` e chama `taskUC.setTasks(updated)` — chamado antes de gerar cronograma
+
+### routineRenderer.js
+`createRoutineRenderer({ getState, useCases: { routineUC }, notifier })`
+- `render()` — gera `#routine-list` com blocos de rotina (ícone, nome, horário, day-chips)
+- `openForm()`, `closeForm()`, `editBlock(id)` — controla visibilidade de `#routine-form`
+- `readForm()` → `{ name, cat, start, end, days[], editId }` — lê campos do formulário
+- `toggleDay(btn)` — alterna classe `.sel` no botão de dia clicado
+
+### energyRenderer.js
+`createEnergyRenderer({ getState, useCases: { energyUC } })`
+- `renderTimeline()` — reconstrói `#energy-timeline` como barra proporcional colorida + chama `renderRows()`
+- `renderRows()` — gera `#energy-rows` com inputs de horário e select de nível
+- `syncFromDOM()` — lê `.energy-row` do DOM, chama `energyUC.setEnergySlots(updated)`, re-renderiza
+
+### configController.js
+`createConfigController({ getState, useCases: { configUC } })`
+- `updateSesDur()` — lê sliders `#ses-dur` / `#ses-break`, atualiza labels, chama `configUC.updateConfig`
+- `readForm()` → `{ start, exam, sessionMins, breakMins }` — lê todos os campos do step 4
+
+### scheduleRenderer.js
+`createScheduleRenderer({ getState, timerDriver, sessionRenderer })`
+- `render()` — renderiza stats, legenda, banner de perdidas, day-cards, exam-card, e chama `sessionRenderer.renderFeedback()`
+- `buildSessionHTML(session, state)` — usa `timerDriver.getActiveSessionId()` para renderizar estado correto do botão Pomodoro
+- Day cards colapsados por padrão exceto hoje e passados
+
+### sessionRenderer.js
+`createSessionRenderer({ getState, timerDriver })`
+- `renderFeedback()` — seção de análise de desempenho: progresso por matéria, eficiência por energia, insights automáticos
+- `updateTimerDisplay(sessionId, remaining)` — atualiza apenas `#tdur-{id}` e `#tbtn-{id}` (chamado a cada segundo pelo `onTick` — sem re-render completo)
+- `resetTimerDisplay(sessionId, durMins)` — restaura badge/botão para estado idle após `stopPomodoro()`
+
+### gradeRenderer.js
+`createGradeRenderer({ getState, useCases: { gradeUC } })`
+- `showView()` — alterna para `#grades-view`, inicializa `#grd-date` com hoje
+- `render()` — constrói datalist, select de filtro, cards de resumo por matéria, histórico filtrado
+- `submitForm()` — lê `#grd-subject/value/max/date`, chama `gradeUC.addGrade`, limpa campos
+- `setFilter(subject)` — muda `#grd-filter` e re-renderiza
+
+### modalController.js
+`createModalController()`
+- `openModal()`, `closeModal()` — toggle classe `.open` em `#confirm-modal`
+- `collapseAll()`, `expandAll()` — adiciona/remove `.collapsed` em todos os `.day-card`
+- `toggleDay(header)` — alterna `.collapsed` no `.day-card` pai do header clicado

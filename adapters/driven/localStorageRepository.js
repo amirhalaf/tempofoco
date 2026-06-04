@@ -1,0 +1,45 @@
+import { setUidFloor } from '../../shared/utils.js';
+
+const STORAGE_KEY = 'sched_v2';
+
+/**
+ * Adapter de saída: implementa StateRepository usando localStorage.
+ *
+ * Regra de Negócio #11 — Persistência com anti-colisão de IDs:
+ * Ao fazer load(), se houver dados salvos, chama setUidFloor() para garantir
+ * que o contador _uid nunca gere um ID que colida com IDs já existentes.
+ *
+ * @returns {import('../../application/ports/stateRepository.js').StateRepository}
+ */
+export function createLocalStorageRepository() {
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      // Re-hidrata Date objects em schedule[].date (JSON serializa como string)
+      if (Array.isArray(parsed.schedule)) {
+        parsed.schedule.forEach(day => {
+          if (day.date && typeof day.date === 'string') {
+            day.date = new Date(day.date + 'T00:00:00');
+          }
+        });
+      }
+      // Anti-colisão de IDs: eleva o contador acima do máximo existente
+      setUidFloor(parsed);
+      return parsed;
+    } catch {
+      return null; // dado corrompido — usa estado padrão
+    }
+  }
+
+  function save(state) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // quota excedida ou modo privado — ignora silenciosamente
+    }
+  }
+
+  return { load, save };
+}

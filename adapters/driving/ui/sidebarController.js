@@ -1,0 +1,25 @@
+export function createSidebarController() {
+  const sidebar = document.getElementById('sidebar');
+  const overlay = document.getElementById('sidebar-overlay');
+
+  overlay.addEventListener('click', _close);
+
+  function _close() {
+    sidebar.classList.remove('open');
+    overlay.classList.remove('open');
+  }
+
+  return {
+    setActive(view) {
+      document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+      const target = document.querySelector(`.nav-item[data-view="${view}"]`);
+      if (target) target.classList.add('active');
+    },
+    toggle() {
+      const isOpen = sidebar.classList.contains('open');
+      sidebar.classList.toggle('open', !isOpen);
+      overlay.classList.toggle('open', !isOpen);
+    },
+    close: _close,
+  };
+}

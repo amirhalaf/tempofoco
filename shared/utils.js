@@ -1,0 +1,66 @@
+// ── Contador global de IDs únicos ─────────────────────────────────────────────
+let _uid = 1;
+
+/** Gera um ID único como string numérica */
+export const uid = () => String(_uid++);
+
+/**
+ * Eleva o contador de IDs para evitar colisão com IDs restaurados do localStorage.
+ * Deve ser chamado com o objeto de estado deserializado logo após o load().
+ * @param {Object} state - Estado restaurado do localStorage
+ */
+export function setUidFloor(state) {
+  const nums = [0];
+  const push = (id) => { const n = parseInt(id); if (!isNaN(n)) nums.push(n); };
+  (state.tasks    || []).forEach(t => push(t.id));
+  (state.routine  || []).forEach(r => push(r.id));
+  (state.energy   || []).forEach(e => push(e.id));
+  (state.schedule || []).forEach(d => (d.sessions || []).forEach(s => push(s.id)));
+  (state.grades   || []).forEach(g => push(g.id));
+  _uid = Math.max(_uid, ...nums) + 1;
+}
+
+// ── Utilitários de tempo ───────────────────────────────────────────────────────
+
+/** Converte "HH:MM" → número total de minutos desde 00:00. Ex: "14:30" → 870 */
+export const t2m = (t) => {
+  const [h, m] = t.split(':').map(Number);
+  return h * 60 + m;
+};
+
+/** Converte minutos desde 00:00 → string "HH:MM". Ex: 870 → "14:30" */
+export const m2t = (m) => {
+  const h  = Math.floor(m / 60) % 24;
+  const mn = m % 60;
+  return `${String(h).padStart(2, '0')}:${String(mn).padStart(2, '0')}`;
+};
+
+/** Soma `mins` minutos a um horário "HH:MM". Ex: addM("13:45", 30) → "14:15" */
+export const addM = (t, mins) => m2t(t2m(t) + mins);
+
+/**
+ * Formata uma duração em minutos para exibição legível.
+ * Ex: 45 → "45min" | 90 → "1h 30min" | 120 → "2h"
+ */
+export function fmtTime(mins) {
+  if (mins < 60) return `${mins}min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m > 0 ? `${h}h ${m}min` : `${h}h`;
+}
+
+/** Formata um Date como string YYYY-MM-DD (para inputs type="date") */
+export function fmtD(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+// ── Segurança HTML ─────────────────────────────────────────────────────────────
+
+/** Escapa caracteres especiais HTML para evitar XSS em innerHTML */
+export function esc(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
