@@ -21,7 +21,9 @@ export function createLocalStorageRepository() {
       if (Array.isArray(parsed.schedule)) {
         parsed.schedule.forEach(day => {
           if (day.date && typeof day.date === 'string') {
-            day.date = new Date(day.date + 'T00:00:00');
+            day.date = day.date.includes('T')
+              ? new Date(day.date)
+              : new Date(day.date + 'T00:00:00');
           }
         });
       }

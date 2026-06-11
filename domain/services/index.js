@@ -7,3 +7,4 @@ export { nextSessionState }                         from './sessionStateMachine.
 export { findFreeSlot, buildRescheduledSession }    from './rescheduler.js';
 export { gradePct, gradeLevel, groupGradesBySubject } from './gradeAnalyzer.js';
 export { calcMedia, calcStatus }                      from './subjectNoteAnalyzer.js';
+export { calcSessionXp, xpForNextLevel }              from './xpCalculator.js';

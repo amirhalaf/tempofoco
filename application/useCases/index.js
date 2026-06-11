@@ -7,3 +7,4 @@ export { makeSessionUseCases }  from './sessionUseCases.js';
 export { makeTimerUseCases }    from './timerUseCases.js';
 export { makeGradeUseCases }        from './gradeUseCases.js';
 export { makeSubjectNoteUseCases }  from './subjectNoteUseCases.js';
+export { makePlayerUseCases }       from './playerUseCases.js';

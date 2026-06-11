@@ -9,7 +9,7 @@
  *           timerDriver: import('../ports/timerDriver.js').TimerDriver,
  *           onTick?: (sessionId: string, remaining: number) => void }} ctx
  */
-export function makeTimerUseCases({ getState, setState, repository, notifier, timerDriver, onTick }) {
+export function makeTimerUseCases({ getState, setState, repository, notifier, timerDriver, onTick, onPomoDone }) {
 
   /**
    * Inicia o Pomodoro para a sessão indicada.
@@ -25,9 +25,11 @@ export function makeTimerUseCases({ getState, setState, repository, notifier, ti
       () => {
         // Timer concluiu — marca sessão como feita
         const state = getState();
+        const wasNotDone = state.completions[sessionId] !== 'done';
         setState({ ...state, completions: { ...state.completions, [sessionId]: 'done' } });
         repository.save(getState());
         notifier.notify('🎉 Pomodoro concluído! Bom trabalho.', 'ok');
+        if (onPomoDone && wasNotDone) onPomoDone(sessionId);
       }
     );
   }

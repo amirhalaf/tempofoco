@@ -184,6 +184,7 @@
       <button class="btn btn-ghost btn-sm" onclick="window.print()">🖨️ Imprimir</button>
     </div>
   </div>
+  <div id="player-card" class="player-card"></div>
   <div class="missed-banner" id="missed-banner">
     <span>⚠️</span>
     <span id="missed-text">Você tem sessões não concluídas.</span>
@@ -265,6 +266,34 @@
 </div>
 
 </div><!-- /wrap -->
+
+<!-- ── Painel lateral de ferramentas (fora do .wrap, position:fixed) ── -->
+<aside class="sched-aside" id="sched-aside" style="display:none">
+  <div class="tool-card" id="diary-card"></div>
+  <!-- future tool cards aqui -->
+</aside>
+
+<!-- Class Picker modal -->
+<div class="overlay" id="class-picker-modal">
+  <div class="modal class-picker">
+    <h3>Escolha sua Classe</h3>
+    <p>Sua classe define sua identidade no jogo. Pode trocar depois.</p>
+    <div class="class-options">
+      <button class="class-option" style="--opt-color:#e74c3c" onclick="selectClass('guerreiro')">
+        <span class="class-option-icon">⚔️</span>
+        <span><span class="class-option-name">Guerreiro</span><span class="class-option-motto">Aprende fazendo e vence pela disciplina</span></span>
+      </button>
+      <button class="class-option" style="--opt-color:#6c63ff" onclick="selectClass('mago')">
+        <span class="class-option-icon">🧙</span>
+        <span><span class="class-option-name">Mago</span><span class="class-option-motto">Busca conhecimento e estratégia</span></span>
+      </button>
+      <button class="class-option" style="--opt-color:#27ae60" onclick="selectClass('arqueiro')">
+        <span class="class-option-icon">🏹</span>
+        <span><span class="class-option-name">Arqueiro</span><span class="class-option-motto">Flexível, rápido e adaptável</span></span>
+      </button>
+    </div>
+  </div>
+</div>
 
 <!-- Confirm modal -->
 <div class="overlay" id="confirm-modal">

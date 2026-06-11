@@ -9,3 +9,5 @@ export { createGradeRenderer }    from './gradeRenderer.js';
 export { createModalController }  from './modalController.js';
 export { createSidebarController }    from './sidebarController.js';
 export { createSubjectNoteRenderer }  from './subjectNoteRenderer.js';
+export { createPlayerRenderer }       from './playerRenderer.js';
+export { createDiaryRenderer }        from './diaryRenderer.js';

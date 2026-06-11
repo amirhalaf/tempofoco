@@ -2,8 +2,9 @@
 // Este é o único arquivo que conhece todas as camadas.
 // Sua responsabilidade: instanciar, injetar dependências e expor handlers globais.
 
-import { fmtD }                  from './shared/index.js';
-import { DEFAULT_ENERGY_SLOTS } from './domain/index.js';
+import { fmtD }                           from './shared/index.js';
+import { XP_CONFIG }                      from './shared/constants.js';
+import { DEFAULT_ENERGY_SLOTS, createPlayer, calcSessionXp } from './domain/index.js';
 
 import {
   createLocalStorageRepository,
@@ -21,6 +22,7 @@ import {
   makeTimerUseCases,
   makeGradeUseCases,
   makeSubjectNoteUseCases,
+  makePlayerUseCases,
 } from './application/index.js';
 
 import {
@@ -35,6 +37,8 @@ import {
   createSessionRenderer,
   createGradeRenderer,
   createSubjectNoteRenderer,
+  createPlayerRenderer,
+  createDiaryRenderer,
 } from './adapters/driving/ui/index.js';
 
 
@@ -51,6 +55,7 @@ let _state = {
   subjectNotes:   [],
   schedGenerated: false,
   currentStep:    1,
+  player:         createPlayer(),
 };
 
 const getState = () => _state;
@@ -75,6 +80,7 @@ const configUC   = makeConfigUseCases(ctx);
 const sessionUC  = makeSessionUseCases({ ...ctx, timerDriver: timer });
 const gradeUC        = makeGradeUseCases(ctx);
 const subjectNoteUC  = makeSubjectNoteUseCases(ctx);
+const playerUC       = makePlayerUseCases(ctx);
 
 
 // ── Renderers (instanciados antes dos use cases que precisam de callback) ─────
@@ -89,6 +95,15 @@ const timerUC = makeTimerUseCases({
   onTick: (sessionId, remaining) => {
     sessionRend.updateTimerDisplay(sessionId, remaining);
   },
+  onPomoDone: (sessionId) => {
+    const ses = getState().schedule.flatMap(d => d.sessions).find(s => s.id === sessionId);
+    if (ses) {
+      const result = playerUC.addXp(calcSessionXp(ses) + XP_CONFIG.POMODORO_BONUS);
+      playerRend.render();
+      playerRend.showXpFeedback(result);
+    }
+    schedRend.render();
+  },
 });
 
 const scheduleUC = makeScheduleUseCases({
@@ -96,6 +111,9 @@ const scheduleUC = makeScheduleUseCases({
   onGenerated: () => {
     wizardCtrl.showSchedule();
     schedRend.render();
+    playerRend.render();
+    diaryRend.render();
+    _setAsideVisible(true);
     sidebarCtrl.setActive('schedule');
   },
 });
@@ -107,6 +125,13 @@ const configCtrl  = createConfigController({ getState, useCases: { configUC } })
 
 const gradeRend    = createGradeRenderer({ getState, useCases: { gradeUC } });
 const notasRend    = createSubjectNoteRenderer({ getState, useCases: { subjectNoteUC } });
+const playerRend   = createPlayerRenderer({ getState, useCases: { playerUC } });
+const diaryRend    = createDiaryRenderer();
+
+function _setAsideVisible(show) {
+  const el = document.getElementById('sched-aside');
+  if (el) el.style.display = show ? 'flex' : 'none';
+}
 
 const schedRend = createScheduleRenderer({
   getState,
@@ -134,18 +159,18 @@ const wizardCtrl = createWizardController({
 // Navegação
 const _stepViewMap = { 1: 'tasks', 2: 'routine', 3: 'energy', 4: 'config' };
 window.goStep      = (n)  => { wizardCtrl.goStep(n); sidebarCtrl.setActive(_stepViewMap[n] || 'tasks'); };
-window.showGrades  = ()   => { notasRend.showView(); sidebarCtrl.setActive('grades'); };
+window.showGrades  = ()   => { notasRend.showView(); _setAsideVisible(false); sidebarCtrl.setActive('grades'); };
 window.hideGrades  = ()   => {
   document.getElementById('grades-view').style.display = 'none';
   document.getElementById('notas-view').style.display  = 'none';
   const s = getState();
   if (s.schedGenerated && s.schedule.length > 0) {
-    wizardCtrl.showSchedule(); schedRend.render(); sidebarCtrl.setActive('schedule');
+    wizardCtrl.showSchedule(); schedRend.render(); _setAsideVisible(true); sidebarCtrl.setActive('schedule');
   } else {
-    wizardCtrl.showWizard(s.currentStep || 1); taskRend.render(); routineRend.render(); sidebarCtrl.setActive('dashboard');
+    wizardCtrl.showWizard(s.currentStep || 1); taskRend.render(); routineRend.render(); _setAsideVisible(false); sidebarCtrl.setActive('dashboard');
   }
 };
-window.editSched   = ()   => { scheduleUC.discardSchedule(); wizardCtrl.showWizard(1); taskRend.render(); routineRend.render(); sidebarCtrl.setActive('tasks'); };
+window.editSched   = ()   => { scheduleUC.discardSchedule(); wizardCtrl.showWizard(1); taskRend.render(); routineRend.render(); _setAsideVisible(false); sidebarCtrl.setActive('tasks'); };
 
 // Sidebar
 window.toggleSidebar = () => sidebarCtrl.toggle();
@@ -155,18 +180,18 @@ window.navTo = (view) => {
   const s = getState();
   switch (view) {
     case 'dashboard':
-      if (s.schedGenerated && s.schedule.length > 0) { wizardCtrl.showSchedule(); schedRend.render(); }
-      else { wizardCtrl.showWizard(s.currentStep || 1); taskRend.render(); routineRend.render(); }
+      if (s.schedGenerated && s.schedule.length > 0) { wizardCtrl.showSchedule(); schedRend.render(); _setAsideVisible(true); }
+      else { wizardCtrl.showWizard(s.currentStep || 1); taskRend.render(); routineRend.render(); _setAsideVisible(false); }
       break;
-    case 'tasks':    wizardCtrl.showWizard(1); taskRend.render(); break;
-    case 'routine':  wizardCtrl.showWizard(2); break;
-    case 'energy':   wizardCtrl.showWizard(3); break;
-    case 'config':   wizardCtrl.showWizard(4); break;
-    case 'grades':   notasRend.showView(); break;
+    case 'tasks':    wizardCtrl.showWizard(1); taskRend.render(); _setAsideVisible(false); break;
+    case 'routine':  wizardCtrl.showWizard(2); _setAsideVisible(false); break;
+    case 'energy':   wizardCtrl.showWizard(3); _setAsideVisible(false); break;
+    case 'config':   wizardCtrl.showWizard(4); _setAsideVisible(false); break;
+    case 'grades':   notasRend.showView(); _setAsideVisible(false); break;
     case 'schedule':
     case 'pomodoro':
-      if (s.schedGenerated && s.schedule.length > 0) { wizardCtrl.showSchedule(); schedRend.render(); }
-      else { notifier.notify('Gere um cronograma primeiro (passo 4).', 'err'); sidebarCtrl.setActive('tasks'); }
+      if (s.schedGenerated && s.schedule.length > 0) { wizardCtrl.showSchedule(); schedRend.render(); _setAsideVisible(true); }
+      else { notifier.notify('Gere um cronograma primeiro (passo 4).', 'err'); sidebarCtrl.setActive('tasks'); _setAsideVisible(false); }
       break;
     case 'absences':
       notifier.notify('Controle de faltas em breve! 🚧', 'ok');
@@ -226,7 +251,20 @@ window.toggleDay      = (h)  => modalCtrl.toggleDay(h);
 window.rescheduleAll  = ()   => { sessionUC.rescheduleAll(); schedRend.render(); };
 
 // Sessões
-window.toggleSession     = (id)       => { sessionUC.toggleSession(id);  schedRend.render(); };
+window.toggleSession = (id) => {
+  const prevDone = getState().completions[id] === 'done';
+  sessionUC.toggleSession(id);
+  const nowDone = getState().completions[id] === 'done';
+  if (!prevDone && nowDone) {
+    const ses = getState().schedule.flatMap(d => d.sessions).find(s => s.id === id);
+    if (ses) {
+      const result = playerUC.addXp(calcSessionXp(ses));
+      playerRend.render();
+      playerRend.showXpFeedback(result);
+    }
+  }
+  schedRend.render();
+};
 window.rescheduleSession = (id)       => { sessionUC.rescheduleSession(id); schedRend.render(); };
 window.startPomodoro     = (id, mins) => timerUC.startPomodoro(id, mins);
 window.stopPomodoro      = ()         => {
@@ -240,6 +278,26 @@ window.stopPomodoro      = ()         => {
     sessionRend.resetTimerDisplay(prevId, durMins);
   }
 };
+
+// Jogador / Classe
+window.openClassPicker  = () => { document.getElementById('class-picker-modal').style.display = 'flex'; };
+window.closeClassPicker = () => { document.getElementById('class-picker-modal').style.display = ''; };
+window.selectClass      = (cls) => {
+  playerUC.setClass(cls);
+  playerRend.render();
+  window.closeClassPicker();
+};
+
+// Diário de Estudos
+window.diaryAdd        = () => {
+  const ta = document.getElementById('diary-input');
+  diaryRend.addEntry(ta?.value || '');
+  if (ta) ta.value = '';
+};
+window.diaryDelete     = (id) => diaryRend.deleteEntry(id);
+window.diaryEdit       = (id) => diaryRend.startEdit(id);
+window.diarySaveEdit   = (id) => diaryRend.saveEdit(id);
+window.diaryCancelEdit = ()   => diaryRend.render();
 
 // Notas por matéria (N1/N2/N3)
 window._snUpdate       = (taskId) => notasRend.onInputChange(taskId);
@@ -290,7 +348,7 @@ window.toggleTheme = function () {
 (function init() {
   _initTheme();
   const saved = repository.load();
-  if (saved) setState({ ..._state, ...saved });
+  if (saved) setState({ ..._state, ...saved, player: { ...createPlayer(), ...saved.player } });
 
   const today = new Date();
   if (!getState().cfg.start || !getState().cfg.exam) {
@@ -312,7 +370,11 @@ window.toggleTheme = function () {
   if (getState().schedGenerated && getState().schedule.length > 0) {
     wizardCtrl.showSchedule();
     schedRend.render();
+    playerRend.render();
+    diaryRend.render();
+    _setAsideVisible(true);
     sidebarCtrl.setActive('schedule');
+    if (!getState().player.hasChosenClass) window.openClassPicker();
   } else {
     const step = getState().currentStep || 1;
     wizardCtrl.showWizard(step);
