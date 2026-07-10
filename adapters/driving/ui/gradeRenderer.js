@@ -10,6 +10,8 @@ export function createGradeRenderer({ getState, useCases }) {
   function showView() {
     document.getElementById('wizard').classList.add('hidden');
     document.getElementById('sched-view').style.display  = 'none';
+    const calEl = document.getElementById('calendar-view');
+    if (calEl) calEl.style.display = 'none';
     document.getElementById('grades-view').style.display = 'block';
 
     const dateEl = document.getElementById('grd-date');

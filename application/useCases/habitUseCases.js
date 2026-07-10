@@ -1,0 +1,128 @@
+import {
+  buildDefaultHabitData,
+  calcTodayAmount,
+  checkStreakReset,
+} from '../../domain/services/habitStreakCalculator.js';
+import { calcXpReward, calcProgressXp } from '../../domain/services/xpCalculator.js';
+import { createHabitLog } from '../../domain/entities/habitLog.js';
+import { fmtD }           from '../../shared/utils.js';
+
+/**
+ * Use case genérico de hábitos.
+ * @param {{ repository, config: import('../../shared/constants.js').HABIT_CONFIGS[string], playerUC, notifier }} _
+ */
+export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
+
+  // Carrega dados brutos com defaults e verifica reset de streak.
+  function _load() {
+    const raw  = repository.load();
+    const data = raw ? { ...buildDefaultHabitData(), ...raw } : buildDefaultHabitData();
+    return checkStreakReset(data, fmtD(new Date()));
+  }
+
+  // Meta efetiva: settings persistida ou padrão do config.
+  function _effectiveGoal(data) {
+    return data.settings?.goalAmount ?? config.goalAmount;
+  }
+
+  /**
+   * Retorna dados do hábito com campos calculados de conveniência:
+   *   goalAmount — meta efetiva (persistida ou padrão)
+   *   enabled    — se o hábito está ativo
+   */
+  function getData() {
+    const data = _load();
+    return {
+      ...data,
+      goalAmount: _effectiveGoal(data),
+      enabled:    data.settings?.enabled ?? true,
+    };
+  }
+
+  /**
+   * Registra uma quantidade e concede XP de progresso incremental.
+   * O bônus de conclusão de missão continua sendo responsabilidade de claimReward().
+   */
+  function addAmount(amount) {
+    const today  = fmtD(new Date());
+    const data   = _load();
+    const newAmt = calcTodayAmount(data.logs, today) + amount;
+
+    const { xp, newCheckpoint } = calcProgressXp(
+      newAmt,
+      { progressCheckpointDate: data.progressCheckpointDate, progressCheckpoint: data.progressCheckpoint },
+      config,
+      today,
+    );
+
+    const updated = {
+      ...data,
+      logs:                   [...data.logs, createHabitLog({ date: today, amount })],
+      progressCheckpointDate: today,
+      progressCheckpoint:     newCheckpoint,
+    };
+    repository.save(updated);
+
+    if (xp > 0) {
+      playerUC.addXp(xp);
+      notifier.notify(`${config.icon} +${xp} XP`, 'ok');
+    }
+
+    return { data: updated, xpGranted: xp };
+  }
+
+  /** Remove um lançamento. O estado de claim permanece intacto. */
+  function removeLog(logId) {
+    const data    = _load();
+    const updated = { ...data, logs: data.logs.filter(l => l.id !== logId) };
+    repository.save(updated);
+    return { data: updated };
+  }
+
+  /**
+   * Único ponto de concessão de XP e progressão de streak.
+   * Só executa se a meta efetiva estiver atingida e ainda não foi claimed hoje.
+   * @returns {{ success:boolean, xp?:number, xpResult?:object }}
+   */
+  function claimReward() {
+    const today    = fmtD(new Date());
+    const data     = _load();
+    const todayAmt = calcTodayAmount(data.logs, today);
+    const goalMet  = todayAmt >= _effectiveGoal(data);
+
+    if (!goalMet || data.claimedDate === today) return { success: false };
+
+    const newStreak = (data.streak ?? 0) + 1;
+    const newBest   = Math.max(newStreak, data.bestStreak ?? 0);
+    const xp        = calcXpReward(newStreak, config);
+
+    const updated = {
+      ...data,
+      streak:            newStreak,
+      bestStreak:        newBest,
+      lastCompletedDate: today,
+      claimedDate:       today,
+      completedDates:    [...(data.completedDates ?? []), today],
+    };
+
+    repository.save(updated);
+    const xpResult = playerUC.addXp(xp);
+    notifier.notify(`${config.icon} Missão concluída! +${xp} XP 🎯`, 'ok');
+    return { success: true, xp, xpResult };
+  }
+
+  /** Persiste meta diária personalizada dentro de settings. */
+  function setGoal(amount) {
+    const n    = Math.max(1, Number(amount) || 1);
+    const data = _load();
+    repository.save({ ...data, settings: { ...(data.settings ?? {}), goalAmount: n } });
+  }
+
+  /** Ativa ou desativa o hábito dentro de settings. */
+  function setEnabled(bool) {
+    const data = _load();
+    repository.save({ ...data, settings: { ...(data.settings ?? {}), enabled: !!bool } });
+  }
+
+  return { getData, addAmount, removeLog, claimReward, setGoal, setEnabled };
+}

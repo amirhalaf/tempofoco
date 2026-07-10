@@ -1,10 +1,8 @@
 export { makeTaskUseCases }     from './taskUseCases.js';
-export { makeRoutineUseCases }  from './routineUseCases.js';
-export { makeEnergyUseCases }   from './energyUseCases.js';
 export { makeConfigUseCases }   from './configUseCases.js';
 export { makeScheduleUseCases } from './scheduleUseCases.js';
 export { makeSessionUseCases }  from './sessionUseCases.js';
 export { makeTimerUseCases }    from './timerUseCases.js';
-export { makeGradeUseCases }        from './gradeUseCases.js';
-export { makeSubjectNoteUseCases }  from './subjectNoteUseCases.js';
-export { makePlayerUseCases }       from './playerUseCases.js';
+export { makePlayerUseCases }   from './playerUseCases.js';
+export { makeHabitUseCases }    from './habitUseCases.js';
+export { makeBookUseCases }     from './bookUseCases.js';

@@ -1,28 +1,30 @@
 // ── Composition Root ──────────────────────────────────────────────────────────
-// Este é o único arquivo que conhece todas as camadas.
-// Sua responsabilidade: instanciar, injetar dependências e expor handlers globais.
+// Único arquivo que conhece todas as camadas.
+// Responsabilidade: instanciar, injetar dependências e expor handlers globais.
 
 import { fmtD }                           from './shared/index.js';
-import { XP_CONFIG }                      from './shared/constants.js';
-import { DEFAULT_ENERGY_SLOTS, createPlayer, calcSessionXp } from './domain/index.js';
+import { calcTodayAmount }               from './domain/services/habitStreakCalculator.js';
+import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
+import { DEFAULT_ENERGY_SLOTS, createPlayer, calcSessionXp, PLAYER_CLASSES } from './domain/index.js';
 
 import {
   createLocalStorageRepository,
   createDomNotifier,
   createIntervalTimerDriver,
+  createCalendarRepository,
+  createHabitRepository,
+  createBookRepository,
 } from './adapters/driven/index.js';
 
 import {
   makeTaskUseCases,
-  makeRoutineUseCases,
-  makeEnergyUseCases,
   makeConfigUseCases,
   makeScheduleUseCases,
   makeSessionUseCases,
   makeTimerUseCases,
-  makeGradeUseCases,
-  makeSubjectNoteUseCases,
   makePlayerUseCases,
+  makeHabitUseCases,
+  makeBookUseCases,
 } from './application/index.js';
 
 import {
@@ -30,29 +32,32 @@ import {
   createSidebarController,
   createWizardController,
   createTaskRenderer,
-  createRoutineRenderer,
-  createEnergyRenderer,
   createConfigController,
   createScheduleRenderer,
   createSessionRenderer,
-  createGradeRenderer,
-  createSubjectNoteRenderer,
   createPlayerRenderer,
   createDiaryRenderer,
+  createCalendarRenderer,
+  createCalendarViewController,
+  createWaterRenderer,
+  createMissionsRenderer,
+  createLeituraRenderer,
+  createReadingViewController,
+  createHabitRenderer,
 } from './adapters/driving/ui/index.js';
 
 
 // ── Estado da aplicação ───────────────────────────────────────────────────────
 
+let _currentView = 'dashboard';
+
 let _state = {
   tasks:          [],
-  routine:        [],
-  energy:         [...DEFAULT_ENERGY_SLOTS],
+  routine:        [],           // default silencioso para o scheduleGenerator
+  energy:         [...DEFAULT_ENERGY_SLOTS], // idem
   cfg:            { start: '', exam: '', sessionMins: 25, breakMins: 5, usePomodoro: true },
   schedule:       [],
   completions:    {},
-  grades:         [],
-  subjectNotes:   [],
   schedGenerated: false,
   currentStep:    1,
   player:         createPlayer(),
@@ -64,9 +69,15 @@ const setState = (next) => { _state = next; };
 
 // ── Infraestrutura ────────────────────────────────────────────────────────────
 
-const repository = createLocalStorageRepository();
-const notifier   = createDomNotifier();
-const timer      = createIntervalTimerDriver();
+const repository  = createLocalStorageRepository();
+const notifier    = createDomNotifier();
+const timer       = createIntervalTimerDriver();
+const calRepo     = createCalendarRepository();
+const waterRepo    = createHabitRepository(HABIT_CONFIGS.water.storageKey);
+const leituraRepo  = createHabitRepository(HABIT_CONFIGS.leitura.storageKey);
+const academiaRepo = createHabitRepository(HABIT_CONFIGS.academia.storageKey);
+const creatinaRepo = createHabitRepository(HABIT_CONFIGS.creatina.storageKey);
+const bookRepo     = createBookRepository();
 
 
 // ── Use cases ─────────────────────────────────────────────────────────────────
@@ -74,20 +85,21 @@ const timer      = createIntervalTimerDriver();
 const ctx = { getState, setState, repository, notifier };
 
 const taskUC     = makeTaskUseCases(ctx);
-const routineUC  = makeRoutineUseCases(ctx);
-const energyUC   = makeEnergyUseCases(ctx);
 const configUC   = makeConfigUseCases(ctx);
 const sessionUC  = makeSessionUseCases({ ...ctx, timerDriver: timer });
-const gradeUC        = makeGradeUseCases(ctx);
-const subjectNoteUC  = makeSubjectNoteUseCases(ctx);
-const playerUC       = makePlayerUseCases(ctx);
+const playerUC   = makePlayerUseCases(ctx);
+const waterUC    = makeHabitUseCases({ repository: waterRepo,    config: HABIT_CONFIGS.water,    playerUC, notifier });
+const leituraUC  = makeHabitUseCases({ repository: leituraRepo,  config: HABIT_CONFIGS.leitura,  playerUC, notifier });
+const academiaUC = makeHabitUseCases({ repository: academiaRepo, config: HABIT_CONFIGS.academia, playerUC, notifier });
+const creatinhaUC = makeHabitUseCases({ repository: creatinaRepo, config: HABIT_CONFIGS.creatina, playerUC, notifier });
+const bookUC     = makeBookUseCases({ repository: bookRepo });
 
 
 // ── Renderers (instanciados antes dos use cases que precisam de callback) ─────
 
-const modalCtrl    = createModalController();
-const sidebarCtrl  = createSidebarController();
-const sessionRend  = createSessionRenderer({ getState, timerDriver: timer });
+const modalCtrl   = createModalController();
+const sidebarCtrl = createSidebarController();
+const sessionRend = createSessionRenderer({ getState, timerDriver: timer });
 
 const timerUC = makeTimerUseCases({
   ...ctx,
@@ -110,28 +122,66 @@ const scheduleUC = makeScheduleUseCases({
   ...ctx,
   onGenerated: () => {
     wizardCtrl.showSchedule();
+    _setTopChromeVisible(true);
     schedRend.render();
     playerRend.render();
     diaryRend.render();
-    _setAsideVisible(true);
-    sidebarCtrl.setActive('schedule');
+    _setAsideVisible(true); // renderiza water e leitura se habilitados
+    sidebarCtrl.setActive('cronograma');
   },
 });
 
 const taskRend    = createTaskRenderer({ getState, useCases: { taskUC } });
-const routineRend = createRoutineRenderer({ getState, useCases: { routineUC }, notifier });
-const energyRend  = createEnergyRenderer({ getState, useCases: { energyUC } });
 const configCtrl  = createConfigController({ getState, useCases: { configUC } });
+const playerRend  = createPlayerRenderer({ getState, useCases: { playerUC } });
+const waterRend    = createWaterRenderer({ habitUC: waterUC, config: HABIT_CONFIGS.water });
+const leituraRend  = createLeituraRenderer({ habitUC: leituraUC, config: HABIT_CONFIGS.leitura, bookUC });
+const academiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia });
+const creatinhaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_CONFIGS.creatina });
 
-const gradeRend    = createGradeRenderer({ getState, useCases: { gradeUC } });
-const notasRend    = createSubjectNoteRenderer({ getState, useCases: { subjectNoteUC } });
-const playerRend   = createPlayerRenderer({ getState, useCases: { playerUC } });
-const diaryRend    = createDiaryRenderer();
+// Instâncias da tela Saúde — mesmo renderer, containerId diferente
+const saudeWaterRend    = createWaterRenderer({ habitUC: waterUC,     config: HABIT_CONFIGS.water,    containerId: 'saude-water-card'    });
+const saudeAcademiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia, containerId: 'saude-academia-card'  });
+const saudeCreatinaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_CONFIGS.creatina, containerId: 'saude-creatina-card'  });
+const readingVC    = createReadingViewController({ bookUC, habitUC: leituraUC, habitConfig: HABIT_CONFIGS.leitura });
 
-function _setAsideVisible(show) {
-  const el = document.getElementById('sched-aside');
-  if (el) el.style.display = show ? 'flex' : 'none';
-}
+const missionsRend = createMissionsRenderer({
+  habitSources: () => [
+    { config: HABIT_CONFIGS.water,    habitUC: waterUC    },
+    { config: HABIT_CONFIGS.leitura,  habitUC: leituraUC  },
+    { config: HABIT_CONFIGS.academia, habitUC: academiaUC },
+    { config: HABIT_CONFIGS.creatina, habitUC: creatinhaUC },
+  ].filter(({ habitUC }) => habitUC.getData().enabled),
+  annualSources: () => [
+    bookUC.getAnnualStats(),
+  ],
+});
+
+const diaryRend = createDiaryRenderer();
+const calRend   = createCalendarRenderer({ repository: calRepo });
+const calViewController = createCalendarViewController({
+  repository: calRepo,
+  habitSources: () => [
+    waterUC.getData().enabled    ? { icon: HABIT_CONFIGS.water.icon,    completedDates: waterUC.getData().completedDates    ?? [] } : null,
+    leituraUC.getData().enabled  ? { icon: HABIT_CONFIGS.leitura.icon,  completedDates: leituraUC.getData().completedDates  ?? [] } : null,
+    academiaUC.getData().enabled ? { icon: HABIT_CONFIGS.academia.icon, completedDates: academiaUC.getData().completedDates ?? [] } : null,
+    creatinhaUC.getData().enabled ? { icon: HABIT_CONFIGS.creatina.icon, completedDates: creatinhaUC.getData().completedDates ?? [] } : null,
+  ].filter(Boolean),
+  daySummaryFn: (dateStr) => {
+    const wData = waterUC.getData();
+    const lData = leituraUC.getData();
+    const aData = academiaUC.getData();
+    const cData = creatinhaUC.getData();
+    return {
+      habits: [
+        wData.enabled ? { id: 'water',    icon: HABIT_CONFIGS.water.icon,    label: 'Água',     unit: HABIT_CONFIGS.water.unit,    amount: calcTodayAmount(wData.logs, dateStr), goal: wData.goalAmount } : null,
+        lData.enabled ? { id: 'leitura',  icon: HABIT_CONFIGS.leitura.icon,  label: 'Leitura',  unit: HABIT_CONFIGS.leitura.unit,  amount: calcTodayAmount(lData.logs, dateStr), goal: lData.goalAmount } : null,
+        aData.enabled ? { id: 'academia', icon: HABIT_CONFIGS.academia.icon, label: 'Academia', unit: HABIT_CONFIGS.academia.unit, amount: calcTodayAmount(aData.logs, dateStr), goal: aData.goalAmount } : null,
+        cData.enabled ? { id: 'creatina', icon: HABIT_CONFIGS.creatina.icon, label: 'Creatina', unit: HABIT_CONFIGS.creatina.unit, amount: calcTodayAmount(cData.logs, dateStr), goal: cData.goalAmount } : null,
+      ].filter(Boolean),
+    };
+  },
+});
 
 const schedRend = createScheduleRenderer({
   getState,
@@ -143,60 +193,224 @@ const wizardCtrl = createWizardController({
   getState,
   useCases:  { configUC, taskUC },
   notifier,
-  onStepRenderers: {
-    3: () => energyRend.renderTimeline(),
-    4: () => configCtrl.syncForm(),
-  },
-  taskRenderer:    taskRend,
-  routineRenderer: routineRend,
+  onStepRenderers: { 2: () => { configCtrl.syncForm(); _syncHabitToggles(); } },
+  taskRenderer: taskRend,
 });
 
 
-// ── Handlers globais (onclick= no HTML) ──────────────────────────────────────
-// Todos os inline handlers do HTML apontam para window.*
-// Nenhum handler global deve ser definido fora deste arquivo.
+// ── Registro centralizado de hábitos (aside cards) ────────────────────────────
+// Adicionar um hábito novo = uma linha neste array.
 
-// Navegação
-const _stepViewMap = { 1: 'tasks', 2: 'routine', 3: 'energy', 4: 'config' };
-window.goStep      = (n)  => { wizardCtrl.goStep(n); sidebarCtrl.setActive(_stepViewMap[n] || 'tasks'); };
-window.showGrades  = ()   => { notasRend.showView(); _setAsideVisible(false); sidebarCtrl.setActive('grades'); };
-window.hideGrades  = ()   => {
-  document.getElementById('grades-view').style.display = 'none';
-  document.getElementById('notas-view').style.display  = 'none';
-  const s = getState();
-  if (s.schedGenerated && s.schedule.length > 0) {
-    wizardCtrl.showSchedule(); schedRend.render(); _setAsideVisible(true); sidebarCtrl.setActive('schedule');
-  } else {
-    wizardCtrl.showWizard(s.currentStep || 1); taskRend.render(); routineRend.render(); _setAsideVisible(false); sidebarCtrl.setActive('dashboard');
+const _habitEntries = [
+  { cardId: 'water-card',    uc: waterUC,     rend: waterRend     },
+  { cardId: 'leitura-card',  uc: leituraUC,   rend: leituraRend   },
+  { cardId: 'academia-card', uc: academiaUC,  rend: academiaRend  },
+  { cardId: 'creatina-card', uc: creatinhaUC, rend: creatinhaRend },
+];
+
+// ── Helpers de visibilidade ───────────────────────────────────────────────────
+
+function _setAsideVisible(show) {
+  const el       = document.getElementById('sched-aside');
+  const tab      = document.getElementById('aside-tab');
+  const backdrop = document.getElementById('aside-backdrop');
+  if (el) el.style.display = show ? 'flex' : 'none';
+  if (tab) tab.style.display = show ? 'flex' : 'none';
+  if (!show) {
+    if (el) el.classList.remove('aside-open');
+    if (backdrop) backdrop.style.display = 'none';
   }
-};
-window.editSched   = ()   => { scheduleUC.discardSchedule(); wizardCtrl.showWizard(1); taskRend.render(); routineRend.render(); _setAsideVisible(false); sidebarCtrl.setActive('tasks'); };
+  // Cada card aparece somente se o aside estiver visível E o hábito ativo
+  _habitEntries.forEach(({ cardId, uc, rend }) => {
+    const card    = document.getElementById(cardId);
+    const enabled = uc.getData().enabled;
+    if (card) card.style.display = (show && enabled) ? '' : 'none';
+    if (show && enabled) rend.render();
+  });
+}
+
+function _setTopChromeVisible(show) {
+  const header = document.querySelector('.wrap > header');
+  const steps  = document.querySelector('.steps');
+  if (header) header.style.display = show ? '' : 'none';
+  if (steps)  steps.style.display  = show ? '' : 'none';
+}
+
+function _renderSaudeView() {
+  [
+    { uc: waterUC,     rend: saudeWaterRend,    cardId: 'saude-water-card'    },
+    { uc: academiaUC,  rend: saudeAcademiaRend, cardId: 'saude-academia-card' },
+    { uc: creatinhaUC, rend: saudeCreatinaRend, cardId: 'saude-creatina-card' },
+  ].forEach(({ uc, rend, cardId }) => {
+    const card    = document.getElementById(cardId);
+    const enabled = uc.getData().enabled;
+    if (card) card.style.display = enabled ? '' : 'none';
+    if (enabled) rend.render();
+  });
+}
+
+function _renderSaudeIfActive() {
+  if (_currentView === 'saude') _renderSaudeView();
+}
+
+// Oculta todas as views principais antes de mostrar a nova
+function _hideAllViews() {
+  document.getElementById('wizard').classList.add('hidden');
+  ['sched-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'perfil-view'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  });
+}
+
+// Render da tela de Perfil (inline — full renderer vem em iteração futura)
+function _renderPerfilView() {
+  const el = document.getElementById('perfil-content');
+  if (!el) return;
+  const p      = getState().player || createPlayer();
+  const xpNeed = p.level * XP_CONFIG.XP_PER_LEVEL;
+  const pct    = Math.min(p.xp / xpNeed, 1);
+  const wData  = waterUC.getData();
+  const lData  = leituraUC.getData();
+  const aData  = academiaUC.getData();
+  const cData  = creatinhaUC.getData();
+  const stats  = bookUC.getAnnualStats();
+
+  function _streakCell(icon, label, streak, best) {
+    return `<div>
+      <div style="font-size:1.5rem;font-weight:800">${icon} ${streak ?? 0}</div>
+      <div style="font-size:.73rem;color:var(--muted)">${label} — atual</div>
+      <div style="font-size:.7rem;color:var(--muted)">🏆 ${best ?? 0} dias (recorde)</div>
+    </div>`;
+  }
+
+  el.innerHTML = `
+    <div class="sched-header"><h2>👤 Perfil</h2></div>
+    <div class="perfil-inner">
+      <div class="card" style="margin-bottom:14px">
+        <div class="ctitle" style="margin-bottom:10px">${PLAYER_CLASSES[p.playerClass]?.icon || '⚔️'} ${p.name || 'Aventureiro'}</div>
+        <div style="font-size:.8rem;color:var(--muted);margin-bottom:10px">${PLAYER_CLASSES[p.playerClass]?.label || 'Classe não escolhida'}</div>
+        <div style="display:flex;justify-content:space-between;font-size:.78rem;color:var(--muted);margin-bottom:5px">
+          <span>Nível ${p.level}</span><span>${p.xp} / ${xpNeed} XP</span>
+        </div>
+        <div class="player-xp-track" style="margin-bottom:14px">
+          <div class="player-xp-fill" style="width:${Math.round(pct*100)}%"></div>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="openClassPicker()">Trocar classe</button>
+      </div>
+      <div class="card" style="margin-bottom:14px">
+        <div class="ctitle">🔥 Ofensivas</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:10px">
+          ${_streakCell('💧', 'Água',     wData.streak, wData.bestStreak)}
+          ${_streakCell('📖', 'Leitura',  lData.streak, lData.bestStreak)}
+          ${_streakCell('🏋', 'Academia', aData.streak, aData.bestStreak)}
+          ${_streakCell('💊', 'Creatina', cData.streak, cData.bestStreak)}
+        </div>
+      </div>
+      <div class="card">
+        <div class="ctitle">📚 Biblioteca ${stats.year}</div>
+        <div style="font-size:1.5rem;font-weight:800;margin:8px 0">${stats.completed} / ${stats.goal} livros</div>
+        <div class="wh-progress-bar" style="margin-bottom:8px">
+          <div class="wh-progress-fill" style="width:${Math.round(Math.min(stats.completed/stats.goal,1)*100)}%;background:var(--success)"></div>
+        </div>
+        <p style="color:var(--muted);font-size:.8rem;margin:0">Conquistas e estatísticas detalhadas chegam em breve. 🚀</p>
+      </div>
+    </div>`;
+}
+
+
+// ── Handlers globais (onclick= no HTML) ──────────────────────────────────────
 
 // Sidebar
 window.toggleSidebar = () => sidebarCtrl.toggle();
+
 window.navTo = (view) => {
+  _currentView = view;
   sidebarCtrl.setActive(view);
   sidebarCtrl.close();
+  _hideAllViews();
   const s = getState();
+
   switch (view) {
     case 'dashboard':
-      if (s.schedGenerated && s.schedule.length > 0) { wizardCtrl.showSchedule(); schedRend.render(); _setAsideVisible(true); }
-      else { wizardCtrl.showWizard(s.currentStep || 1); taskRend.render(); routineRend.render(); _setAsideVisible(false); }
+      _setTopChromeVisible(true);
+      if (s.schedGenerated && s.schedule.length > 0) {
+        wizardCtrl.showSchedule(); schedRend.render(); _setAsideVisible(true);
+      } else {
+        wizardCtrl.showWizard(s.currentStep || 1); taskRend.render(); _setAsideVisible(false);
+      }
       break;
-    case 'tasks':    wizardCtrl.showWizard(1); taskRend.render(); _setAsideVisible(false); break;
-    case 'routine':  wizardCtrl.showWizard(2); _setAsideVisible(false); break;
-    case 'energy':   wizardCtrl.showWizard(3); _setAsideVisible(false); break;
-    case 'config':   wizardCtrl.showWizard(4); _setAsideVisible(false); break;
-    case 'grades':   notasRend.showView(); _setAsideVisible(false); break;
-    case 'schedule':
-    case 'pomodoro':
-      if (s.schedGenerated && s.schedule.length > 0) { wizardCtrl.showSchedule(); schedRend.render(); _setAsideVisible(true); }
-      else { notifier.notify('Gere um cronograma primeiro (passo 4).', 'err'); sidebarCtrl.setActive('tasks'); _setAsideVisible(false); }
+
+    case 'cronograma':
+      _setTopChromeVisible(true);
+      if (s.schedGenerated && s.schedule.length > 0) {
+        wizardCtrl.showSchedule(); schedRend.render(); _setAsideVisible(true);
+      } else {
+        notifier.notify('Gere um cronograma primeiro (Dashboard → passo 1).', 'err');
+        sidebarCtrl.setActive('dashboard');
+        wizardCtrl.showWizard(s.currentStep || 1); taskRend.render(); _setAsideVisible(false);
+      }
       break;
-    case 'absences':
-      notifier.notify('Controle de faltas em breve! 🚧', 'ok');
+
+    case 'calendario':
+      _setTopChromeVisible(false);
+      calViewController.showView();
+      _setAsideVisible(false);
+      break;
+
+    case 'missoes':
+      _setTopChromeVisible(false);
+      missionsRend.showView();
+      _setAsideVisible(false);
+      break;
+
+    case 'saude':
+      _setTopChromeVisible(false);
+      document.getElementById('saude-view').style.display = 'block';
+      _renderSaudeView();
+      _setAsideVisible(false);
+      break;
+
+    case 'biblioteca':
+      _setTopChromeVisible(false);
+      readingVC.showView();
+      _setAsideVisible(false);
+      break;
+
+    case 'perfil':
+      _setTopChromeVisible(false);
+      _renderPerfilView();
+      document.getElementById('perfil-view').style.display = 'block';
+      _setAsideVisible(false);
+      break;
+
+    case 'config':
+      _setTopChromeVisible(true);
+      wizardCtrl.showWizard(2);
+      _setAsideVisible(false);
       break;
   }
+};
+
+// Aside drawer
+window.toggleAside = () => {
+  const aside    = document.getElementById('sched-aside');
+  const backdrop = document.getElementById('aside-backdrop');
+  if (!aside) return;
+  const isOpen = aside.classList.toggle('aside-open');
+  if (backdrop) backdrop.style.display = isOpen ? 'block' : 'none';
+};
+
+// Wizard navigation
+window.goStep = (n) => wizardCtrl.goStep(n);
+
+window.editSched = () => {
+  scheduleUC.discardSchedule();
+  _setTopChromeVisible(true);
+  _hideAllViews();
+  wizardCtrl.showWizard(1);
+  taskRend.render();
+  _setAsideVisible(false);
+  sidebarCtrl.setActive('dashboard');
 };
 
 // Tarefas
@@ -207,48 +421,48 @@ window.addTask     = (name, priority, difficulty, hours, stages) => {
 window.removeTask  = (id) => { taskUC.removeTask(id); taskRend.render(); };
 window.toggleStage = (el) => { el.classList.toggle('on'); el.classList.toggle('off'); };
 
-// Rotina
-window.openRoutineForm   = ()    => routineRend.openForm();
-window.cancelRoutineForm = ()    => routineRend.closeForm();
-window.toggleRfDay       = (btn) => routineRend.toggleDay(btn);
-window.saveRoutineBlock  = ()    => {
-  const ok = routineUC.saveRoutineBlock(routineRend.readForm());
-  if (ok) { routineRend.closeForm(); routineRend.render(); }
-};
-window.removeRoutine     = (id)  => { routineUC.removeRoutineBlock(id); routineRend.render(); };
-window.editRoutineBlock  = (id)  => routineRend.editBlock(id);
-
-// Energia
-window.addEnergyRow    = ()   => { energyUC.addEnergySlot();  energyRend.renderTimeline(); };
-window.removeEnergyRow = (id) => { energyUC.removeEnergySlot(id); energyRend.renderTimeline(); };
-window.syncEnergy      = ()   => energyRend.syncFromDOM();
-
 // Configurações
-window.updateSesDur    = () => configCtrl.updateSesDur();
-window.togglePomodoro  = () => {
+window.updateSesDur   = () => configCtrl.updateSesDur();
+window.togglePomodoro = () => {
   const el  = document.getElementById('cfg-use-pomo');
   const set = document.getElementById('pomo-settings');
   if (set) set.style.display = el.checked ? '' : 'none';
   configUC.updateConfig({ usePomodoro: el.checked });
 };
 
+function _syncHabitToggles() {
+  const ids = { water: waterUC, leitura: leituraUC, academia: academiaUC, creatina: creatinhaUC };
+  Object.entries(ids).forEach(([id, uc]) => {
+    const el = document.getElementById(`cfg-${id}-enabled`);
+    if (el) el.checked = uc.getData().enabled;
+  });
+}
+
+function _toggleHabitEnabled(uc, enabled) {
+  uc.setEnabled(enabled);
+  const mv = document.getElementById('missions-view');
+  if (mv && mv.style.display !== 'none') missionsRend.render();
+  _renderSaudeIfActive();
+}
+
+window.toggleWaterEnabled   = (e) => _toggleHabitEnabled(waterUC,    e);
+window.toggleLeituraEnabled = (e) => _toggleHabitEnabled(leituraUC,  e);
+window.toggleAcademiaEnabled = (e) => _toggleHabitEnabled(academiaUC, e);
+window.toggleCreatinaEnabled = (e) => _toggleHabitEnabled(creatinhaUC, e);
+
 // Cronograma
-window.generate       = ()   => {
+window.generate = () => {
   taskRend.syncTasksFromDOM();
   configUC.updateConfig(configCtrl.readForm());
   const s = getState();
-  if (s.schedGenerated) {
-    modalCtrl.openModal();
-  } else {
-    scheduleUC.generate();
-  }
+  if (s.schedGenerated) { modalCtrl.openModal(); } else { scheduleUC.generate(); }
 };
-window.doGenerate     = ()   => { modalCtrl.closeModal(); scheduleUC.generate(); };
-window.closeModal     = ()   => modalCtrl.closeModal();
-window.collapseAll    = ()   => modalCtrl.collapseAll();
-window.expandAll      = ()   => modalCtrl.expandAll();
-window.toggleDay      = (h)  => modalCtrl.toggleDay(h);
-window.rescheduleAll  = ()   => { sessionUC.rescheduleAll(); schedRend.render(); };
+window.doGenerate    = ()  => { modalCtrl.closeModal(); scheduleUC.generate(); };
+window.closeModal    = ()  => modalCtrl.closeModal();
+window.collapseAll   = ()  => modalCtrl.collapseAll();
+window.expandAll     = ()  => modalCtrl.expandAll();
+window.toggleDay     = (h) => modalCtrl.toggleDay(h);
+window.rescheduleAll = ()  => { sessionUC.rescheduleAll(); schedRend.render(); };
 
 // Sessões
 window.toggleSession = (id) => {
@@ -270,8 +484,8 @@ window.startPomodoro     = (id, mins) => timerUC.startPomodoro(id, mins);
 window.stopPomodoro      = ()         => {
   const prevId = timerUC.stopPomodoro();
   if (prevId) {
-    const s        = getState();
-    let durMins    = s.cfg.sessionMins || 25;
+    const s     = getState();
+    let durMins = s.cfg.sessionMins || 25;
     s.schedule.forEach(day =>
       day.sessions.forEach(ses => { if (ses.id === prevId) durMins = ses.sessionMins || durMins; })
     );
@@ -282,43 +496,194 @@ window.stopPomodoro      = ()         => {
 // Jogador / Classe
 window.openClassPicker  = () => { document.getElementById('class-picker-modal').style.display = 'flex'; };
 window.closeClassPicker = () => { document.getElementById('class-picker-modal').style.display = ''; };
-window.selectClass      = (cls) => {
-  playerUC.setClass(cls);
-  playerRend.render();
-  window.closeClassPicker();
-};
+window.selectClass      = (cls) => { playerUC.setClass(cls); playerRend.render(); window.closeClassPicker(); };
 
 // Diário de Estudos
-window.diaryAdd        = () => {
-  const ta = document.getElementById('diary-input');
-  diaryRend.addEntry(ta?.value || '');
-  if (ta) ta.value = '';
-};
+window.diaryAdd        = () => { const ta = document.getElementById('diary-input'); diaryRend.addEntry(ta?.value || ''); if (ta) ta.value = ''; };
 window.diaryDelete     = (id) => diaryRend.deleteEntry(id);
 window.diaryEdit       = (id) => diaryRend.startEdit(id);
 window.diarySaveEdit   = (id) => diaryRend.saveEdit(id);
 window.diaryCancelEdit = ()   => diaryRend.render();
 
-// Notas por matéria (N1/N2/N3)
-window._snUpdate       = (taskId) => notasRend.onInputChange(taskId);
-window._snToggleMode   = (taskId, mode) => notasRend.toggleMode(taskId, mode);
-window.saveSubjectNote = (taskId) => {
-  const card = document.getElementById(`sn-card-${taskId}`);
-  if (!card) return;
-  const subject = card.dataset.subject;
-  const p       = (cls) => { const v = parseFloat(card.querySelector(cls).value); return isNaN(v) ? null : v; };
-  const max     = parseFloat(card.querySelector('.sn-max').value) || 10;
-  const minAvg  = parseFloat(card.querySelector('.sn-min').value) || +(max * 0.7).toFixed(2);
-  const mode    = card.querySelector('.sn-mode-btn.active')?.dataset.mode || 'media';
-  const ok      = subjectNoteUC.saveNote({ subject, n1: p('.sn-n1'), n2: p('.sn-n2'), n3: p('.sn-n3'), max, minAvg, mode });
-  if (ok) notasRend.render();
+// Calendário Visual (view completa)
+window.calVPrev       = ()     => calViewController.prevMonth();
+window.calVNext       = ()     => calViewController.nextMonth();
+window.calVToday      = ()     => calViewController.goToday();
+window.calVSelectDay  = (date) => calViewController.selectDay(date);
+window.calVOpenAdd    = ()     => calViewController.openAdd();
+window.calVOpenEdit   = (id)   => calViewController.openEdit(id);
+window.calVCancelForm = ()     => calViewController.cancelForm();
+window.calVSaveForm   = ()     => {
+  const title = document.getElementById('calv-f-title')?.value || '';
+  const type  = document.getElementById('calv-f-type')?.value  || 'prova';
+  const time  = document.getElementById('calv-f-time')?.value  || '';
+  calViewController.saveForm(title, type, time);
+};
+window.calVDelete = (id) => calViewController.deleteEvent(id);
+
+// ── Configurações do card de Água ─────────────────────────────────────────────
+// Roteado por _currentView: saúde usa saudeWaterRend, aside usa waterRend
+window.waterOpenSettings  = () => (_currentView === 'saude' ? saudeWaterRend : waterRend).openSettings();
+window.waterCloseSettings = () => (_currentView === 'saude' ? saudeWaterRend : waterRend).closeSettings();
+window.waterSaveSettings  = () => {
+  const goal    = parseInt(document.getElementById('water-settings-goal')?.value, 10);
+  const enabled = document.getElementById('water-settings-enabled')?.checked ?? true;
+  if (goal > 0) waterUC.setGoal(goal);
+  waterUC.setEnabled(enabled);
+  (_currentView === 'saude' ? saudeWaterRend : waterRend).closeSettings();
+  const mv = document.getElementById('missions-view');
+  if (mv && mv.style.display !== 'none') missionsRend.render();
 };
 
-// Notas
-window.addGrade       = ()       => { gradeRend.submitForm(); };
-window.removeGrade    = (id)     => { gradeUC.removeGrade(id); gradeRend.render(); };
-window.setGradeFilter = (subj)   => gradeRend.setFilter(subj);
-window.renderGrades   = ()       => gradeRend.render();
+// ── Missões — handler genérico roteado por habitId ────────────────────────────
+const _habitUCMap = { water: waterUC, leitura: leituraUC, academia: academiaUC, creatina: creatinhaUC };
+
+window.missionClaim = (habitId) => {
+  const uc = _habitUCMap[habitId];
+  if (!uc) return;
+  const { success, xpResult } = uc.claimReward();
+  missionsRend.render();
+  _habitEntries.forEach(({ rend }) => rend.render());
+  _renderSaudeIfActive();
+  if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
+};
+
+// ── Hábito genérico (modo boolean) — claim de um clique ───────────────────────
+window.habitClaim = (habitId) => {
+  const uc  = _habitUCMap[habitId];
+  const cfg = HABIT_CONFIGS[habitId];
+  if (!uc || !cfg) return;
+  // Hábito booleano: addAmount(1) garante goalMet antes do claim
+  if (cfg.mode === 'boolean') {
+    if (uc.getData().claimedDate === fmtD(new Date())) return;
+    uc.addAmount(1);
+  }
+  const { success, xpResult } = uc.claimReward();
+  _habitEntries.forEach(({ rend }) => rend.render());
+  _renderSaudeIfActive();
+  const mv = document.getElementById('missions-view');
+  if (mv && mv.style.display !== 'none') missionsRend.render();
+  if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
+};
+
+// ── Hábito genérico (modo amount) — adicionar quantidade ─────────────────────
+window.habitAdd = (habitId, amount) => {
+  const uc = _habitUCMap[habitId];
+  if (!uc) return;
+  uc.addAmount(amount);
+  _habitEntries.find(e => e.cardId === `${habitId}-card`)?.rend.render();
+  _renderSaudeIfActive();
+  const mv = document.getElementById('missions-view');
+  if (mv && mv.style.display !== 'none') missionsRend.render();
+};
+
+window.habitAddManual = (habitId) => {
+  const input  = document.getElementById(`${habitId}-custom-amt`);
+  const amount = parseInt(input?.value, 10);
+  if (!amount || amount <= 0) return;
+  window.habitAdd(habitId, amount);
+  if (input) input.value = '';
+};
+
+// ── Ofensiva da Água ──────────────────────────────────────────────────────────
+window.waterAdd = (amount) => { waterUC.addAmount(amount); waterRend.render(); _renderSaudeIfActive(); };
+window.waterAddManual = () => {
+  const input = document.getElementById('water-custom-amt');
+  const amount = parseInt(input?.value, 10);
+  if (!amount || amount <= 0) return;
+  waterUC.addAmount(amount);
+  if (input) input.value = '';
+  waterRend.render();
+  _renderSaudeIfActive();
+};
+window.waterRemoveLog = (id) => { waterUC.removeLog(id); waterRend.render(); _renderSaudeIfActive(); };
+window.waterClaim = () => {
+  const { success, xpResult } = waterUC.claimReward();
+  waterRend.render();
+  _renderSaudeIfActive();
+  if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
+};
+
+// ── Ofensiva de Leitura ───────────────────────────────────────────────────────
+window.leituraAdd = (amount) => {
+  leituraUC.addAmount(amount);
+  leituraRend.render();
+  // Também atualiza missões se estiver visível
+  const mv = document.getElementById('missions-view');
+  if (mv && mv.style.display !== 'none') missionsRend.render();
+};
+window.leituraAddManual = () => {
+  const input  = document.getElementById('leitura-custom-amt');
+  const amount = parseInt(input?.value, 10);
+  if (!amount || amount <= 0) return;
+  leituraUC.addAmount(amount);
+  if (input) input.value = '';
+  leituraRend.render();
+};
+window.leituraClaim = () => {
+  const { success, xpResult } = leituraUC.claimReward();
+  leituraRend.render();
+  if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
+};
+
+// ── Biblioteca ────────────────────────────────────────────────────────────────
+window.bibOpenAddForm = () => readingVC.openAddForm();
+window.bibCancelForm  = () => readingVC.cancelForm();
+window.bibSaveBook    = () => {
+  const title = document.getElementById('bib-form-title')?.value || '';
+  const pages = document.getElementById('bib-form-pages')?.value || '';
+  if (!readingVC.saveBook(title, pages)) {
+    notifier.notify('Preencha título e número de páginas.', 'err');
+  }
+};
+window.bibEditBook  = (id) => readingVC.openEditForm(id);
+window.bibCancelEdit = () => readingVC.cancelEdit();
+window.bibSaveEdit  = (id) => {
+  const title = document.getElementById(`bib-edit-title-${id}`)?.value || '';
+  const pages = document.getElementById(`bib-edit-pages-${id}`)?.value || '';
+  readingVC.saveEdit(id, title, pages);
+};
+window.bibRemoveBook = (id) => {
+  if (confirm('Remover este livro?')) readingVC.removeBook(id);
+};
+window.bibReopenBook = (id) => readingVC.reopenBook(id);
+
+// Adicionar páginas via livro — sincroniza também o hábito diário de leitura
+window.bibAddPages = (bookId, pages) => {
+  const { book, completed } = bookUC.addPages(bookId, pages);
+  leituraUC.addAmount(pages);         // sincroniza meta diária
+  leituraRend.render();
+  readingVC.render();
+  if (completed) notifier.notify(`📚 "${book.title}" concluído! 🎉`, 'ok');
+};
+window.bibAddPagesManual = (bookId) => {
+  const input = document.getElementById(`bib-pages-${bookId}`);
+  const pages = parseInt(input?.value, 10);
+  if (!pages || pages <= 0) return;
+  window.bibAddPages(bookId, pages);
+  if (input) input.value = '';
+};
+// Meta diária de leitura (edição inline na Biblioteca)
+window.bibOpenDailySettings  = () => readingVC.openDailySettings();
+window.bibCloseDailySettings = () => readingVC.closeDailySettings();
+window.bibSaveDailySettings  = () => {
+  const goal    = parseInt(document.getElementById('bib-daily-goal')?.value, 10);
+  const enabled = document.getElementById('bib-daily-enabled')?.checked ?? true;
+  readingVC.saveDailySettings(goal, enabled);
+  leituraRend.render();
+  const mv = document.getElementById('missions-view');
+  if (mv && mv.style.display !== 'none') missionsRend.render();
+};
+
+// Meta anual de livros (edição inline na Biblioteca)
+window.bibOpenAnnualEdit  = () => readingVC.openAnnualEdit();
+window.bibCloseAnnualEdit = () => readingVC.closeAnnualEdit();
+window.bibSaveAnnualGoal  = () => {
+  const n = parseInt(document.getElementById('bib-annual-goal')?.value, 10);
+  readingVC.saveAnnualGoal(n);
+  const mv = document.getElementById('missions-view');
+  if (mv && mv.style.display !== 'none') missionsRend.render();
+};
 
 
 // ── Tema ─────────────────────────────────────────────────────────────────────
@@ -372,14 +737,14 @@ window.toggleTheme = function () {
     schedRend.render();
     playerRend.render();
     diaryRend.render();
-    _setAsideVisible(true);
-    sidebarCtrl.setActive('schedule');
+    _setAsideVisible(true); // renderiza water e leitura se habilitados
+    sidebarCtrl.setActive('cronograma');
     if (!getState().player.hasChosenClass) window.openClassPicker();
   } else {
     const step = getState().currentStep || 1;
-    wizardCtrl.showWizard(step);
+    wizardCtrl.showWizard(Math.min(step, 2));
     taskRend.render();
-    routineRend.render();
-    sidebarCtrl.setActive(_stepViewMap[step] || 'dashboard');
+    _setAsideVisible(false);
+    sidebarCtrl.setActive('dashboard');
   }
 })();

@@ -63,3 +63,86 @@ export const XP_CONFIG = {
   POMODORO_BONUS: 5,
   XP_PER_LEVEL:   100, // xpNecessario = level * XP_PER_LEVEL
 };
+
+/**
+ * Configuração de cada hábito rastreado.
+ * Novos hábitos adicionam uma entrada aqui — sem restructurar o storage.
+ *
+ * --- Bônus de conclusão de missão (responsabilidade de claimReward) ---
+ * xpBase  — XP base ao atingir a meta diária (1ª vez)
+ * xpStep  — XP adicional a cada 3 dias de streak
+ * xpMax   — teto de XP por conclusão de missão
+ *
+ * --- Economia de XP por progresso (responsabilidade de calcProgressXp) ---
+ * xpUnitSize        — quantidade de unidades que forma um pacote de progresso
+ * xpPerUnit         — XP concedido por pacote de progresso cruzado
+ * xpDailyProgressCap — teto diário de XP de progresso (independente do bônus de missão)
+ */
+export const HABIT_CONFIGS = {
+  water: {
+    id:         'water',
+    label:      'Água',
+    icon:       '💧',
+    unit:       'ml',
+    mode:       'amount',
+    goalAmount: 2000,
+    presets:    [250, 500, 1000],
+    storageKey: 'habit_water_v1',
+    xpBase:     15,
+    xpStep:     5,
+    xpMax:      40,
+    xpUnitSize:         250,
+    xpPerUnit:          5,
+    xpDailyProgressCap: 40,
+  },
+  leitura: {
+    id:         'leitura',
+    label:      'Leitura',
+    icon:       '📖',
+    unit:       'pág',
+    mode:       'amount',
+    goalAmount: 20,
+    presets:    [5, 10, 20],
+    storageKey: 'habit_leitura_v1',
+    xpBase:     15,
+    xpStep:     5,
+    xpMax:      40,
+    xpUnitSize:         5,
+    xpPerUnit:          5,
+    xpDailyProgressCap: 50,
+  },
+  academia: {
+    id:         'academia',
+    label:      'Academia',
+    icon:       '🏋',
+    unit:       'sessão',
+    mode:       'boolean',
+    question:   'Treinou hoje?',
+    goalAmount: 1,
+    presets:    [],
+    storageKey: 'habit_academia_v1',
+    xpBase:     20,
+    xpStep:     5,
+    xpMax:      50,
+    xpUnitSize:         2,    // nunca cruzado; desativa XP de progresso
+    xpPerUnit:          5,
+    xpDailyProgressCap: 0,
+  },
+  creatina: {
+    id:         'creatina',
+    label:      'Creatina',
+    icon:       '💊',
+    unit:       'dose',
+    mode:       'boolean',
+    question:   'Tomou hoje?',
+    goalAmount: 1,
+    presets:    [],
+    storageKey: 'habit_creatina_v1',
+    xpBase:     10,
+    xpStep:     3,
+    xpMax:      25,
+    xpUnitSize:         2,
+    xpPerUnit:          5,
+    xpDailyProgressCap: 0,
+  },
+};
