@@ -42,8 +42,14 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
   /**
    * Registra uma quantidade e concede XP de progresso incremental.
    * O bônus de conclusão de missão continua sendo responsabilidade de claimReward().
+   * @param {number} amount
+   * @param {{ sourceBookId?: string }} [meta] — opcional, só usado pelo hábito
+   *   "Leitura" quando a página vem de um livro específico (`bibAddPages`,
+   *   Regra #15). Água/academia/creatina nunca passam isso — comportamento
+   *   idêntico ao de antes. Puramente informativo: não entra em
+   *   calcProgressXp/calcXpReward nem em nenhum cálculo de XP/ofensiva.
    */
-  function addAmount(amount) {
+  function addAmount(amount, meta = {}) {
     const today  = fmtD(new Date());
     const data   = _load();
     const newAmt = calcTodayAmount(data.logs, today) + amount;
@@ -57,7 +63,7 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
 
     const updated = {
       ...data,
-      logs:                   [...data.logs, createHabitLog({ date: today, amount })],
+      logs:                   [...data.logs, createHabitLog({ date: today, amount, sourceBookId: meta.sourceBookId })],
       progressCheckpointDate: today,
       progressCheckpoint:     newCheckpoint,
     };

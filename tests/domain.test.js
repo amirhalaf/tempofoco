@@ -19,6 +19,13 @@ import {
   getGoalBookIds, addBookToGoal, removeBookFromGoal, calcGoalShelfStats,
 }                                                    from '../domain/services/annualGoalShelf.js';
 import { makeBookUseCases }                         from '../application/useCases/bookUseCases.js';
+import { createHabitLog }                           from '../domain/entities/habitLog.js';
+import { makeHabitUseCases }                        from '../application/useCases/habitUseCases.js';
+import {
+  aggregateByDay, aggregateByMonth, calcAverageOnActiveDays, recentLogs,
+}                                                    from '../domain/services/readingHistoryAnalyzer.js';
+import { makeReadingHistoryUseCases }               from '../application/useCases/readingHistoryUseCases.js';
+import { HABIT_CONFIGS }                            from '../shared/constants.js';
 
 let passed = 0;
 let failed = 0;
@@ -689,6 +696,170 @@ test('biblioteca_v1 sem goalBooksByYear carrega com estante vazia (compatibilida
   const repo = _fakeBookRepo({ books: [{ id: 'b1', title: 'A', totalPages: 100, pagesRead: 0, status: 'reading' }], annualGoal: 12 });
   const uc = makeBookUseCases({ repository: repo, playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
   assert.deepEqual(uc.getGoalShelf('2026'), []);
+});
+
+// ── habitLog — sourceBookId (Regra #15) ─────────────────────────────────────
+console.log('\n[habitLog — sourceBookId]');
+
+test('createHabitLog sem sourceBookId vira null', () => {
+  const log = createHabitLog({ date: '2026-01-01', amount: 10 });
+  assert.equal(log.sourceBookId, null);
+});
+
+test('createHabitLog preserva sourceBookId quando informado', () => {
+  const log = createHabitLog({ date: '2026-01-01', amount: 10, sourceBookId: 'b1' });
+  assert.equal(log.sourceBookId, 'b1');
+});
+
+// ── readingHistoryAnalyzer ───────────────────────────────────────────────────
+console.log('\n[readingHistoryAnalyzer]');
+
+test('aggregateByDay soma por dia e ordena do mais antigo pro mais recente', () => {
+  const logs = [
+    createHabitLog({ date: '2026-01-02', amount: 10 }),
+    createHabitLog({ date: '2026-01-01', amount: 5 }),
+    createHabitLog({ date: '2026-01-01', amount: 7 }),
+  ];
+  const byDay = aggregateByDay(logs);
+  assert.deepEqual(byDay, [
+    { date: '2026-01-01', amount: 12 },
+    { date: '2026-01-02', amount: 10 },
+  ]);
+});
+
+test('aggregateByMonth soma por mês ("YYYY-MM")', () => {
+  const logs = [
+    createHabitLog({ date: '2026-01-15', amount: 20 }),
+    createHabitLog({ date: '2026-01-20', amount: 10 }),
+    createHabitLog({ date: '2026-02-01', amount: 5 }),
+  ];
+  const byMonth = aggregateByMonth(logs);
+  assert.deepEqual(byMonth, [
+    { month: '2026-01', amount: 30 },
+    { month: '2026-02', amount: 5 },
+  ]);
+});
+
+test('calcAverageOnActiveDays calcula só sobre dias com registro, não calendário inteiro', () => {
+  const logs = [
+    createHabitLog({ date: '2026-01-01', amount: 10 }),
+    createHabitLog({ date: '2026-01-05', amount: 20 }), // 4 dias de lacuna, não contam
+  ];
+  assert.equal(calcAverageOnActiveDays(logs), 15); // (10+20)/2 dias ativos, não /5
+});
+
+test('calcAverageOnActiveDays retorna 0 pra histórico vazio (sem inventar dado)', () => {
+  assert.equal(calcAverageOnActiveDays([]), 0);
+});
+
+test('recentLogs retorna os N mais recentes, mais novo primeiro', () => {
+  const logs = [
+    createHabitLog({ date: '2026-01-01', amount: 1, createdAt: '2026-01-01T10:00:00.000Z' }),
+    createHabitLog({ date: '2026-01-02', amount: 2, createdAt: '2026-01-02T10:00:00.000Z' }),
+    createHabitLog({ date: '2026-01-03', amount: 3, createdAt: '2026-01-03T10:00:00.000Z' }),
+  ];
+  const recent = recentLogs(logs, 2);
+  assert.equal(recent.length, 2);
+  assert.equal(recent[0].amount, 3);
+  assert.equal(recent[1].amount, 2);
+});
+
+test('logs antigos sem sourceBookId continuam válidos nas agregações', () => {
+  const oldLog = { id: '1', date: '2026-01-01', amount: 10, createdAt: '2026-01-01T00:00:00.000Z' }; // sem sourceBookId, como um log real pré-existente
+  const byDay = aggregateByDay([oldLog]);
+  assert.equal(byDay[0].amount, 10);
+  const recent = recentLogs([oldLog], 5);
+  assert.equal(recent[0].sourceBookId, undefined); // não inventa o campo, só não quebra
+});
+
+// ── habitUseCases — sourceBookId não interfere em XP/ofensiva/checkpoint ────
+console.log('\n[habitUseCases — isolamento do sourceBookId]');
+
+function _fakeHabitRepo(initial = null) {
+  let data = initial;
+  return { load: () => data, save: (d) => { data = d; } };
+}
+
+test('addAmount grava sourceBookId no log quando informado', () => {
+  const uc = makeHabitUseCases({
+    repository: _fakeHabitRepo(), config: HABIT_CONFIGS.leitura, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  uc.addAmount(10, { sourceBookId: 'b1' });
+  const [log] = uc.getData().logs;
+  assert.equal(log.sourceBookId, 'b1');
+});
+
+test('addAmount sem meta não grava sourceBookId (comportamento idêntico ao de antes)', () => {
+  const uc = makeHabitUseCases({
+    repository: _fakeHabitRepo(), config: HABIT_CONFIGS.leitura, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  uc.addAmount(10);
+  const [log] = uc.getData().logs;
+  assert.equal(log.sourceBookId, null);
+});
+
+test('XP concedido é idêntico com e sem sourceBookId — o campo é inerte pro cálculo', () => {
+  const ucComBook = makeHabitUseCases({
+    repository: _fakeHabitRepo(), config: HABIT_CONFIGS.leitura, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  const ucSemBook = makeHabitUseCases({
+    repository: _fakeHabitRepo(), config: HABIT_CONFIGS.leitura, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+
+  const resultComBook = ucComBook.addAmount(10, { sourceBookId: 'b1' });
+  const resultSemBook = ucSemBook.addAmount(10);
+
+  assert.equal(resultComBook.xpGranted, resultSemBook.xpGranted, 'XP concedido deve ser idêntico');
+});
+
+test('água/academia/creatina continuam funcionando normalmente sem o parâmetro meta', () => {
+  const uc = makeHabitUseCases({
+    repository: _fakeHabitRepo(), config: HABIT_CONFIGS.water, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  const result = uc.addAmount(500); // chamada exatamente como antes, sem segundo argumento
+  assert.ok(result.xpGranted >= 0);
+  assert.equal(uc.getData().logs[0].sourceBookId, null);
+});
+
+// ── readingHistoryUseCases ───────────────────────────────────────────────────
+console.log('\n[readingHistoryUseCases]');
+
+function _fakeLeituraUC(logs) {
+  return { getData: () => ({ logs }) };
+}
+function _fakeBookUCForHistory(annualStats) {
+  return { getAnnualStats: () => annualStats, getBooks: () => [] };
+}
+
+test('getDailyHistory/getMonthlyHistory delegam pros dados reais do hábito Leitura', () => {
+  const logs = [
+    createHabitLog({ date: '2026-03-01', amount: 10 }),
+    createHabitLog({ date: '2026-03-02', amount: 5 }),
+  ];
+  const uc = makeReadingHistoryUseCases({ leituraUC: _fakeLeituraUC(logs), bookUC: _fakeBookUCForHistory({}) });
+  assert.equal(uc.getDailyHistory().length, 2);
+  assert.equal(uc.getMonthlyHistory().length, 1);
+  assert.equal(uc.getMonthlyHistory()[0].amount, 15);
+});
+
+test('getBooksCompletedThisYear delega 100% para getAnnualStats() — não recalcula nada', () => {
+  const stats = { goal: 12, completed: 4, books: [], year: 2026 };
+  const uc = makeReadingHistoryUseCases({ leituraUC: _fakeLeituraUC([]), bookUC: _fakeBookUCForHistory(stats) });
+  assert.deepEqual(uc.getBooksCompletedThisYear(), stats);
+});
+
+test('getRecentEntries respeita o limite', () => {
+  const logs = [1, 2, 3, 4, 5].map((n) => createHabitLog({ date: '2026-01-0' + n, amount: n }));
+  const uc = makeReadingHistoryUseCases({ leituraUC: _fakeLeituraUC(logs), bookUC: _fakeBookUCForHistory({}) });
+  assert.equal(uc.getRecentEntries(3).length, 3);
+});
+
+test('histórico vazio não quebra nenhuma das funções (sem inventar dado)', () => {
+  const uc = makeReadingHistoryUseCases({ leituraUC: _fakeLeituraUC([]), bookUC: _fakeBookUCForHistory({ goal: 12, completed: 0, books: [], year: 2026 }) });
+  assert.deepEqual(uc.getDailyHistory(), []);
+  assert.deepEqual(uc.getMonthlyHistory(), []);
+  assert.equal(uc.getAverageOnActiveDays(), 0);
+  assert.deepEqual(uc.getRecentEntries(5), []);
 });
 
 // ── Sumário ──────────────────────────────────────────────────────────────────

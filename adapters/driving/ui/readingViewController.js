@@ -17,9 +17,9 @@ const STATUS_META = {
  * (capas, busca, filtros, ordenação, grade/lista) integrada ao RPG existente.
  *
  * Todos os window.* handlers são registrados em main.js.
- * @param {{ bookUC, habitUC, habitConfig, reviewUC }} _
+ * @param {{ bookUC, habitUC, habitConfig, reviewUC, readingHistoryUC }} _
  */
-export function createReadingViewController({ bookUC, habitUC, habitConfig, reviewUC }) {
+export function createReadingViewController({ bookUC, habitUC, habitConfig, reviewUC, readingHistoryUC }) {
 
   let _addFormOpen    = false;
   let _editId         = null;
@@ -164,6 +164,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
     return `<div class="bib-tabs">
       <button class="bib-tab-btn ${_activeTab === 'estante'  ? 'active' : ''}" onclick="bibSetTab('estante')">📚 Estante</button>
       <button class="bib-tab-btn ${_activeTab === 'meta'     ? 'active' : ''}" onclick="bibSetTab('meta')">🎯 Meta Anual</button>
+      <button class="bib-tab-btn ${_activeTab === 'diario'   ? 'active' : ''}" onclick="bibSetTab('diario')">📊 Diário do Leitor</button>
       <button class="bib-tab-btn ${_activeTab === 'resenhas' ? 'active' : ''}" onclick="bibSetTab('resenhas')">📝 Resenhas</button>
     </div>`;
   }
@@ -418,6 +419,88 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
     </div>`;
   }
 
+  // ── Diário do Leitor (Regra #15) ─────────────────────────────────────────
+
+  function _fmtMonthLabel(yyyyMM) {
+    const names = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+    const [y, m] = yyyyMM.split('-');
+    return `${names[Number(m) - 1]}/${y}`;
+  }
+
+  function _fmtShortDate(yyyyMMdd) {
+    const [, m, d] = yyyyMMdd.split('-');
+    return `${d}/${m}`;
+  }
+
+  function _readingHistoryTabHTML() {
+    const daily   = readingHistoryUC.getDailyHistory();
+    const monthly = readingHistoryUC.getMonthlyHistory();
+    const avg     = readingHistoryUC.getAverageOnActiveDays();
+    const yearStats = readingHistoryUC.getBooksCompletedThisYear();
+    const recent  = readingHistoryUC.getRecentEntries(8);
+    const bookById = Object.fromEntries(bookUC.getBooks().map((b) => [b.id, b]));
+
+    const recentDaily = daily.slice(-30); // últimos dias COM registro, não dias de calendário
+    const maxDaily    = Math.max(1, ...recentDaily.map((d) => d.amount));
+    const maxMonthly  = Math.max(1, ...monthly.map((m) => m.amount));
+
+    const emptyState = daily.length === 0
+      ? `<div class="bib-empty-section">Nenhum registro de leitura ainda. Adicione páginas pela Estante ou pelo card "Leitura" para ver seu histórico aqui.</div>`
+      : '';
+
+    return `<div class="bib-diary">
+      <p class="bib-diary-sub">Derivado dos registros reais de páginas lidas — sem estimativas. Considera apenas os dias em que você de fato registrou leitura.</p>
+
+      <div class="bib-diary-stats-row">
+        <div class="bib-summary-card">
+          <div class="bib-summary-label">📅 Média nos dias em que leu</div>
+          <div class="bib-summary-value">${daily.length ? Math.round(avg) + ' pág/dia' : '—'}</div>
+          <span style="color:var(--muted);font-size:.78rem">${daily.length} dia(s) com registro, no total</span>
+        </div>
+        <div class="bib-summary-card">
+          <div class="bib-summary-label">📚 Livros concluídos em ${yearStats.year}</div>
+          <div class="bib-summary-value">${yearStats.completed} / ${yearStats.goal}</div>
+          <span style="color:var(--muted);font-size:.78rem">mesmo dado do indicador automático da Estante</span>
+        </div>
+      </div>
+
+      ${emptyState}
+      ${daily.length === 0 ? '' : `
+        <h4 class="bib-diary-section-title">Páginas por dia (últimos ${recentDaily.length} dia(s) com registro)</h4>
+        <div class="bib-diary-bars">
+          ${recentDaily.map((d) => `
+            <div class="bib-diary-bar-col" title="${_fmtShortDate(d.date)}: ${d.amount} pág">
+              <div class="bib-diary-bar" style="height:${Math.max(4, Math.round((d.amount / maxDaily) * 60))}px"></div>
+            </div>`).join('')}
+        </div>
+
+        <h4 class="bib-diary-section-title">Páginas por mês</h4>
+        <div class="bib-diary-month-list">
+          ${monthly.map((m) => `
+            <div class="bib-diary-month-row">
+              <span class="bib-diary-month-label">${_fmtMonthLabel(m.month)}</span>
+              <div class="bib-diary-month-bar-track">
+                <div class="bib-diary-month-bar-fill" style="width:${Math.round((m.amount / maxMonthly) * 100)}%"></div>
+              </div>
+              <span class="bib-diary-month-amount">${m.amount} pág</span>
+            </div>`).join('')}
+        </div>
+
+        <h4 class="bib-diary-section-title">Últimos registros</h4>
+        <div class="bib-diary-entries">
+          ${recent.map((l) => {
+            const book = l.sourceBookId ? bookById[l.sourceBookId] : null;
+            const bookLabel = book ? esc(book.title) : (l.sourceBookId ? '(livro removido)' : 'leitura geral');
+            return `<div class="bib-diary-entry">
+              <span class="bib-diary-entry-date">${_fmtShortDate(l.date)}</span>
+              <span class="bib-diary-entry-amount">+${l.amount} pág</span>
+              <span class="bib-diary-entry-book">${bookLabel}</span>
+            </div>`;
+          }).join('')}
+        </div>`}
+    </div>`;
+  }
+
   // ── Resenhas ───────────────────────────────────────────────────────────────
 
   function _reviewAddFormHTML(book) {
@@ -637,6 +720,14 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
       if (_goalPickerOpen) {
         requestAnimationFrame(() => document.getElementById('bib-goal-picker-search')?.focus());
       }
+      return;
+    }
+
+    if (_activeTab === 'diario') {
+      el.innerHTML = `
+        <div class="sched-header"><h2>📚 Biblioteca</h2></div>
+        ${_tabsHTML()}
+        ${_readingHistoryTabHTML()}`;
       return;
     }
 

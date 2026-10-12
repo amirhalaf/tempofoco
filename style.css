@@ -1091,6 +1091,46 @@ details[open] .bib-done-summary::before { content:'▼ '; }
 .bib-goal-picker-item:hover { background:var(--hover-bg); }
 .bib-goal-picker-add { font-size:.74rem; color:var(--primary); font-weight:600; white-space:nowrap; }
 
+/* ── Biblioteca — Diário do Leitor ── */
+.bib-diary-sub { font-size:.8rem; color:var(--muted); margin-bottom:16px; max-width:60ch; }
+.bib-diary-stats-row {
+  display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:22px;
+}
+@media (max-width:520px) { .bib-diary-stats-row { grid-template-columns:1fr; } }
+
+.bib-diary-section-title {
+  font-size:.75rem; font-weight:700; color:var(--muted); text-transform:uppercase;
+  letter-spacing:.06em; margin:22px 0 10px;
+}
+
+.bib-diary-bars {
+  display:flex; align-items:flex-end; gap:3px; height:64px; overflow-x:auto;
+  padding-bottom:2px;
+}
+.bib-diary-bar-col { flex:0 0 auto; display:flex; align-items:flex-end; }
+.bib-diary-bar {
+  width:6px; min-width:6px; border-radius:2px 2px 0 0;
+  background:linear-gradient(180deg, var(--primary), var(--primary-dark, var(--primary)));
+}
+
+.bib-diary-month-list { display:flex; flex-direction:column; gap:8px; }
+.bib-diary-month-row { display:flex; align-items:center; gap:10px; font-size:.82rem; }
+.bib-diary-month-label { width:56px; flex-shrink:0; color:var(--muted); text-transform:capitalize; }
+.bib-diary-month-bar-track {
+  flex:1; height:8px; border-radius:4px; background:var(--border); overflow:hidden;
+}
+.bib-diary-month-bar-fill { height:100%; border-radius:4px; background:var(--success); }
+.bib-diary-month-amount { width:60px; flex-shrink:0; text-align:right; color:var(--muted); }
+
+.bib-diary-entries { display:flex; flex-direction:column; gap:6px; }
+.bib-diary-entry {
+  display:flex; align-items:center; gap:10px; font-size:.8rem;
+  padding:7px 10px; border-radius:var(--r-sm); background:var(--card); border:1px solid var(--border);
+}
+.bib-diary-entry-date   { color:var(--muted); width:40px; flex-shrink:0; }
+.bib-diary-entry-amount { font-weight:700; width:60px; flex-shrink:0; }
+.bib-diary-entry-book   { color:var(--muted); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
 /* ── Print ── */
 @media print {
   #sidebar,#menu-toggle,#sidebar-overlay,#confirm-modal,.toast,

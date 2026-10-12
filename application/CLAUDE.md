@@ -72,3 +72,12 @@ uc.doSomething(params); // modifica _state via setState, persiste via repository
 - `addReview`/`editReview` validam via `domain/services/reviewValidator.js`; retornam `{ success, review? , error?: 'text'|'page'|'book'|'notfound' }`
 - `editReview` nunca reatribui `createdAt`; sempre atualiza `updatedAt`
 - `removeReviewsForBook(bookId)` é chamado por `main.js` junto de `bookUC.removeBook(id)` — exclusão em cascata orquestrada no composition root, não dentro do use case (evitaria dependência circular `bookUC ↔ reviewUC`)
+
+### habitUseCases.js
+`makeHabitUseCases({ repository, config, playerUC, notifier })` → genérico, compartilhado por água/leitura/academia/creatina.
+- `addAmount(amount, meta?)` — `meta.sourceBookId` é opcional (Regra #15); só o hábito "Leitura" o usa, via `main.js` (`bibAddPages`). Água/academia/creatina continuam chamando `addAmount(amount)` sem segundo argumento, comportamento idêntico ao de antes — o parâmetro nunca entra em `calcProgressXp`/`calcXpReward`.
+
+### readingHistoryUseCases.js
+`makeReadingHistoryUseCases({ leituraUC, bookUC })` → `{ getDailyHistory, getMonthlyHistory, getAverageOnActiveDays, getRecentEntries, getBooksCompletedThisYear }` (Regra #15)
+- Só leitura — nenhum método escreve dado. Lê `leituraUC.getData().logs` (a mesma fonte de verdade do hábito "Leitura") e agrega via `domain/services/readingHistoryAnalyzer.js`.
+- `getBooksCompletedThisYear()` delega 100% para `bookUC.getAnnualStats()` — não recalcula, não duplica.

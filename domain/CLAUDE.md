@@ -17,6 +17,7 @@ Factories que criam objetos de domínio com valores padrão e validação:
 | `grade.js` | `createGrade(fields)` | `id, subject, value, maxValue, date` |
 | `book.js` | `createBook(fields)` | `id, title, author, totalPages, pagesRead, status, coverUrl, rating, addedAt, completedAt, xpBonusClaimed` — também exporta `BOOK_STATUSES` (`quero_ler\|reading\|done\|abandonado`). Normaliza livros antigos (v1) com defaults seguros para os campos novos. |
 | `review.js` | `createReview(fields)` | `id, bookId, text, page, createdAt, updatedAt` — `page` null = resenha geral; valores inválidos (≤0, decimal) viram `null` na criação. |
+| `habitLog.js` | `createHabitLog(fields)` | `id, date, amount, createdAt, sourceBookId` — `sourceBookId` (opcional, default `null`) é informativo (Regra #15), nunca lido por cálculo de XP/ofensiva/checkpoint. |
 
 `isValidTask(task)` em `task.js` retorna `true` se `name.trim() && hours > 0`.
 
@@ -87,3 +88,11 @@ Seleção curada de livros por ano-calendário, independente da contagem automá
 - `calcGoalShelfStats(books, goalBookIds)` → `{ selected, completed }` — ignora IDs órfãos (livro excluído da biblioteca depois de selecionado) sem quebrar.
 - Persistido em `goalBooksByYear: { [year]: bookId[] }` dentro do mesmo `biblioteca_v1` — cada ano é uma chave própria do mapa, então a seleção de anos anteriores nunca é apagada ao virar o ano (não precisa de passo de migração).
 - Remover da estante (`bookUC.removeFromGoalShelf`) nunca chama `bookUC.removeBook` — o livro nunca é excluído da biblioteca por essa ação.
+
+**Regra #15 — Diário do Leitor** (`readingHistoryAnalyzer.js`)
+Deriva 100% dos `HabitLog[]` já persistidos pelo hábito "Leitura" — não é uma segunda fonte de verdade, só agrega o que já existe.
+- `aggregateByDay(logs)`/`aggregateByMonth(logs)` — somam páginas por dia/mês, só sobre dias/meses com registro real.
+- `calcAverageOnActiveDays(logs)` — média só sobre os dias em que houve leitura; nunca divide por dias de calendário sem registro (sem fingir dado que não existe).
+- `recentLogs(logs, limit)` — últimos registros, mais novo primeiro.
+- `HabitLog.sourceBookId` (opcional, `domain/entities/habitLog.js`) — informativo, preenchido só quando a página vem de um livro específico (`bibAddPages`, via `habitUseCases.addAmount(amount, { sourceBookId })`). Registros antigos e os feitos pelo card genérico de hábito continuam com `sourceBookId: null` — aparecem como "leitura geral", nunca um vínculo inventado. Nenhum cálculo de XP, ofensiva ou checkpoint (`xpCalculator.js`, `habitStreakCalculator.js`) lê esse campo.
+- `getBooksCompletedThisYear()` (no use case) delega 100% para `bookUC.getAnnualStats()` — não recalcula nada.

@@ -7,3 +7,4 @@ export { makePlayerUseCases }   from './playerUseCases.js';
 export { makeHabitUseCases }    from './habitUseCases.js';
 export { makeBookUseCases }     from './bookUseCases.js';
 export { makeReviewUseCases }   from './reviewUseCases.js';
+export { makeReadingHistoryUseCases } from './readingHistoryUseCases.js';

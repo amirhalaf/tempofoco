@@ -27,6 +27,7 @@ import {
   makeHabitUseCases,
   makeBookUseCases,
   makeReviewUseCases,
+  makeReadingHistoryUseCases,
 } from './application/index.js';
 
 import {
@@ -99,6 +100,8 @@ const bookUC     = makeBookUseCases({ repository: bookRepo, playerUC, notifier }
 // reviewUC não recebe playerUC/notifier — resenha não pode conceder XP nem
 // disparar notificações de progresso (Regra #13).
 const reviewUC   = makeReviewUseCases({ repository: reviewRepo, bookUC });
+// Diário do Leitor (Regra #15) — só leitura, 100% derivado de leituraUC/bookUC.
+const readingHistoryUC = makeReadingHistoryUseCases({ leituraUC, bookUC });
 
 
 // ── Renderers (instanciados antes dos use cases que precisam de callback) ─────
@@ -149,7 +152,7 @@ const creatinhaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_
 const saudeWaterRend    = createWaterRenderer({ habitUC: waterUC,     config: HABIT_CONFIGS.water,    containerId: 'saude-water-card'    });
 const saudeAcademiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia, containerId: 'saude-academia-card'  });
 const saudeCreatinaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_CONFIGS.creatina, containerId: 'saude-creatina-card'  });
-const readingVC    = createReadingViewController({ bookUC, habitUC: leituraUC, habitConfig: HABIT_CONFIGS.leitura, reviewUC });
+const readingVC    = createReadingViewController({ bookUC, habitUC: leituraUC, habitConfig: HABIT_CONFIGS.leitura, reviewUC, readingHistoryUC });
 
 const missionsRend = createMissionsRenderer({
   habitSources: () => [
@@ -725,7 +728,9 @@ window.bibAddPages = (bookId, pages) => {
   // Sincroniza a meta diária primeiro: se o livro também completar (bônus de
   // conclusão), o toast do bônus — mais raro e importante — é o que fica
   // visível por último (o toast é único, sem fila).
-  leituraUC.addAmount(pages);
+  // sourceBookId é só informativo (Diário do Leitor, Regra #15) — não entra
+  // em nenhum cálculo de XP/checkpoint/ofensiva.
+  leituraUC.addAmount(pages, { sourceBookId: bookId });
   const { bonusAwarded, xpResult } = bookUC.addPages(bookId, pages);
   leituraRend.render();
   readingVC.render();
