@@ -681,6 +681,14 @@ window.bibCloseDetail = ()   => readingVC.closeDetail();
 // Abas da Biblioteca (Estante / Resenhas)
 window.bibSetTab = (tab) => readingVC.setTab(tab);
 
+// ── Estante da Meta Anual ───────────────────────────────────────────────────
+window.bibSetGoalYear      = (year) => readingVC.setGoalYear(year);
+window.bibOpenGoalPicker   = ()     => readingVC.openGoalPicker();
+window.bibCloseGoalPicker  = ()     => readingVC.closeGoalPicker();
+window.bibSearchGoalPicker = (q)    => readingVC.searchGoalPicker(q);
+window.bibAddToGoalShelf      = (bookId, year) => readingVC.addToGoalShelf(bookId, year);
+window.bibRemoveFromGoalShelf = (bookId, year) => readingVC.removeFromGoalShelf(bookId, year);
+
 // ── Resenhas ────────────────────────────────────────────────────────────────
 function _reviewErrorMessage(error) {
   if (error === 'text') return 'O texto da resenha é obrigatório.';

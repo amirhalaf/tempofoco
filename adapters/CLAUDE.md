@@ -23,7 +23,7 @@ Implementa `TimerDriver`. Encapsula `_sessionId`, `_interval`, `_remaining` (sub
 - `getActiveSessionId()` → usado por `scheduleRenderer` para renderizar o estado correto do botão
 
 ### bookRepository.js
-`load()/save()` genéricos. Chave `'biblioteca_v1'`. Armazena `{ books: Book[], annualGoal: number }`.
+`load()/save()` genéricos. Chave `'biblioteca_v1'`. Armazena `{ books: Book[], annualGoal: number, goalBooksByYear: { [year]: bookId[] } }` — `goalBooksByYear` é a Estante da Meta Anual (Regra #14), ausente em dados antigos vira `{}` no load.
 
 ### reviewRepository.js
 `load()/save()` genéricos. Chave separada `'biblioteca_resenhas_v1'` — não compartilha chave com `bookRepository.js`. Armazena `{ reviews: Review[] }`.

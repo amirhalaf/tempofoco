@@ -91,3 +91,4 @@ All `onclick="..."` attributes in `index.html` call `window.*` functions. **All*
 | 11 | localStorage key `sched_v2`, anti-collision ID floor on load | `localStorageRepository.js` |
 | 12 | Book progress/completion is the single source of truth for the one-time +100 XP completion bonus (idempotent via `xpBonusClaimed`); daily reading XP stays owned by the "Leitura" habit | `bookProgressCalculator.js` |
 | 13 | Reviews: required text, optional page (positive integer ≤ book.totalPages); editing preserves `createdAt`; deleting a book cascades to its reviews; reviews never grant XP or touch reading progress/habits/goals | `reviewValidator.js` / `reviewUseCases.js` |
+| 14 | Annual Goal Shelf: curated book selection per calendar year (`goalBooksByYear`), independent of the automatic `getAnnualStats()` count; never reads/writes `annualGoal`; orphan IDs (deleted books) never break stats; removing from the shelf never deletes the book | `annualGoalShelf.js` |

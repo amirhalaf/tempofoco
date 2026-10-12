@@ -34,6 +34,9 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
   let _reviewFormOpen  = false;
   let _reviewEditId    = null;
   let _reviewSort      = 'date'; // 'date' | 'page'
+  let _goalYear         = String(new Date().getFullYear());
+  let _goalPickerOpen   = false;
+  let _goalPickerQuery  = '';
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -151,6 +154,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
         <div class="wh-progress-fill" style="width:${Math.round(pct*100)}%;background:var(--success)"></div>
       </div>
       <span style="color:var(--muted);font-size:.8rem">${stats.completed} / ${stats.goal} concluídos</span>
+      <div style="margin-top:4px;font-size:.68rem;color:var(--muted)">automático — qualquer livro concluído no ano</div>
     </div>`;
   }
 
@@ -159,6 +163,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
   function _tabsHTML() {
     return `<div class="bib-tabs">
       <button class="bib-tab-btn ${_activeTab === 'estante'  ? 'active' : ''}" onclick="bibSetTab('estante')">📚 Estante</button>
+      <button class="bib-tab-btn ${_activeTab === 'meta'     ? 'active' : ''}" onclick="bibSetTab('meta')">🎯 Meta Anual</button>
       <button class="bib-tab-btn ${_activeTab === 'resenhas' ? 'active' : ''}" onclick="bibSetTab('resenhas')">📝 Resenhas</button>
     </div>`;
   }
@@ -319,6 +324,97 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
         <button class="btn btn-ghost btn-sm" onclick="bibCancelEdit()">Cancelar</button>
         <button class="btn btn-primary btn-sm" onclick="bibSaveEdit('${esc(book.id)}')">Salvar</button>
       </div>
+    </div>`;
+  }
+
+  // ── Estante da Meta Anual (Regra #14) ────────────────────────────────────
+
+  function _goalShelfYearsOptions(selectedYear) {
+    const years = new Set(bookUC.getGoalShelfYears());
+    years.add(String(new Date().getFullYear()));
+    years.add(selectedYear);
+    return [...years].sort((a, b) => b - a)
+      .map((y) => `<option value="${y}" ${y === selectedYear ? 'selected' : ''}>${y}</option>`)
+      .join('');
+  }
+
+  function _goalShelfCardHTML(book, year) {
+    const pct  = calcBookPct(book);
+    const meta = STATUS_META[book.status] || STATUS_META.reading;
+    return `<div class="bib-shelf-card bib-goal-card">
+      <button class="bib-goal-remove-btn" onclick="bibRemoveFromGoalShelf('${esc(book.id)}','${esc(year)}')" title="Remover da seleção">✕</button>
+      <div onclick="bibOpenDetail('${esc(book.id)}')">
+        <div class="bib-cover-wrap">
+          ${_coverHTML(book)}
+          <div class="bib-cover-status" title="${esc(meta.label)}">${meta.icon}</div>
+        </div>
+        <div class="bib-shelf-title">${esc(book.title)}</div>
+        <div class="bib-shelf-pct">${book.status === 'quero_ler' ? 'Na fila' : pct + '% lido'}</div>
+      </div>
+    </div>`;
+  }
+
+  function _goalPickerHTML(candidates, year) {
+    if (!_goalPickerOpen) {
+      return `<button class="btn btn-ghost btn-sm" style="margin-top:12px" onclick="bibOpenGoalPicker()">+ Adicionar livro à meta</button>`;
+    }
+    const q = _goalPickerQuery.trim().toLowerCase();
+    const filtered = q
+      ? candidates.filter((b) => b.title.toLowerCase().includes(q) || (b.author || '').toLowerCase().includes(q))
+      : candidates;
+
+    return `<div class="bib-form bib-goal-picker" id="bib-goal-picker">
+      <p class="bib-form-title">🎯 Adicionar à meta de ${year}</p>
+      <input id="bib-goal-picker-search" type="text" class="calv-form-input"
+        placeholder="Buscar na biblioteca..." value="${esc(_goalPickerQuery)}"
+        oninput="bibSearchGoalPicker(this.value)"/>
+      <div class="bib-goal-picker-list">
+        ${filtered.length === 0
+          ? `<p class="bib-review-empty">${candidates.length === 0 ? 'Todos os livros já estão nessa seleção.' : 'Nenhum livro encontrado.'}</p>`
+          : filtered.map((b) => `
+            <div class="bib-goal-picker-item" onclick="bibAddToGoalShelf('${esc(b.id)}','${esc(year)}')">
+              <span>${esc(b.title)}</span>
+              <span class="bib-goal-picker-add">+ adicionar</span>
+            </div>`).join('')}
+      </div>
+      <div class="bib-form-actions">
+        <button class="btn btn-ghost btn-sm" onclick="bibCloseGoalPicker()">Fechar</button>
+      </div>
+    </div>`;
+  }
+
+  function _goalShelfTabHTML() {
+    const year       = _goalYear;
+    const stats      = bookUC.getGoalShelfStats(year);
+    const shelfBooks = bookUC.getGoalShelf(year);
+    const pickedIds  = new Set(shelfBooks.map((b) => b.id));
+    const candidates = bookUC.getBooks().filter((b) => !pickedIds.has(b.id));
+    const pct        = stats.selected ? Math.round((stats.completed / stats.selected) * 100) : 0;
+
+    return `<div class="bib-goal-shelf">
+      <div class="bib-goal-shelf-head">
+        <div>
+          <h3 class="bib-goal-shelf-title">🎯 Seleção de ${year}</h3>
+          <p class="bib-goal-shelf-sub">Livros escolhidos por você para a meta do ano — independente do indicador automático da Estante.</p>
+        </div>
+        <select class="bib-select" onchange="bibSetGoalYear(this.value)">
+          ${_goalShelfYearsOptions(year)}
+        </select>
+      </div>
+
+      <div class="bib-summary-card" style="margin-bottom:18px">
+        <div class="bib-summary-label">📌 Progresso da seleção</div>
+        <div class="bib-summary-value">${stats.completed} / ${stats.selected} selecionados concluídos</div>
+        <div class="wh-progress-bar" style="margin-top:8px">
+          <div class="wh-progress-fill" style="width:${pct}%;background:var(--success)"></div>
+        </div>
+      </div>
+
+      ${shelfBooks.length === 0
+        ? `<div class="bib-empty-section">Nenhum livro selecionado para ${year} ainda.</div>`
+        : `<div class="bib-shelf-grid">${shelfBooks.map((b) => _goalShelfCardHTML(b, year)).join('')}</div>`}
+
+      ${_goalPickerHTML(candidates, year)}
     </div>`;
   }
 
@@ -533,6 +629,17 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
       return;
     }
 
+    if (_activeTab === 'meta') {
+      el.innerHTML = `
+        <div class="sched-header"><h2>📚 Biblioteca</h2></div>
+        ${_tabsHTML()}
+        ${_goalShelfTabHTML()}`;
+      if (_goalPickerOpen) {
+        requestAnimationFrame(() => document.getElementById('bib-goal-picker-search')?.focus());
+      }
+      return;
+    }
+
     const filtered = sortBooks(filterBooks(allBooks, { query: _query, status: _statusFilter }), _sortBy);
     const usingDefaultBrowse = _statusFilter === 'all' && !_query.trim();
     const bodyHTML = usingDefaultBrowse ? _sectionsHTML(filtered) : _gridOrListHTML(filtered);
@@ -635,6 +742,38 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
 
   function setTab(tab) { _activeTab = tab; _detailId = null; render(); }
 
+  // ── Estante da Meta Anual ─────────────────────────────────────────────────
+
+  function setGoalYear(year) { _goalYear = year; _goalPickerOpen = false; render(); }
+
+  function openGoalPicker() {
+    _goalPickerOpen = true;
+    _goalPickerQuery = '';
+    render();
+    requestAnimationFrame(() => document.getElementById('bib-goal-picker-search')?.focus());
+  }
+  function closeGoalPicker() { _goalPickerOpen = false; render(); }
+
+  function searchGoalPicker(q) {
+    _goalPickerQuery = q || '';
+    render();
+    const input = document.getElementById('bib-goal-picker-search');
+    if (input) {
+      input.focus();
+      const len = input.value.length;
+      input.setSelectionRange(len, len);
+    }
+  }
+
+  function addToGoalShelf(bookId, year) {
+    bookUC.addToGoalShelf(bookId, year);
+    render();
+  }
+  function removeFromGoalShelf(bookId, year) {
+    bookUC.removeFromGoalShelf(bookId, year);
+    render();
+  }
+
   // ── Resenhas ───────────────────────────────────────────────────────────────
 
   function openReviewForm()   { _reviewFormOpen = true; _reviewEditId = null; render(); }
@@ -707,5 +846,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
     openReviewForm, cancelReviewForm, saveReview,
     openReviewEdit, cancelReviewEdit, saveReviewEdit,
     removeReview, setReviewSort,
+    setGoalYear, openGoalPicker, closeGoalPicker, searchGoalPicker,
+    addToGoalShelf, removeFromGoalShelf,
   };
 }

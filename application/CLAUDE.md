@@ -61,7 +61,10 @@ uc.doSomething(params); // modifica _state via setState, persiste via repository
 - `addGrade` valida: `subject` não vazio, `value >= 0`, `value <= maxValue`, `date` presente
 
 ### bookUseCases.js
-`makeBookUseCases({ repository, playerUC, notifier })` → CRUD de livros + bônus de conclusão (Regra #12).
+`makeBookUseCases({ repository, playerUC, notifier })` → CRUD de livros + bônus de conclusão (Regra #12) + Estante da Meta Anual (Regra #14)
+- `addToGoalShelf(bookId, year?)`/`removeFromGoalShelf(bookId, year?)` — `year` default é o ano corrente (`String(new Date().getFullYear())`)
+- `getGoalShelf(year?)` → `Book[]` dos selecionados (filtra IDs órfãos); `getGoalShelfStats(year?)` → `{ selected, completed }`; `getGoalShelfYears()` → anos com seleção salva
+- Nunca lê nem altera `annualGoal`/`getAnnualStats()` — são dois indicadores independentes sobre o mesmo `biblioteca_v1`
 
 ### reviewUseCases.js
 `makeReviewUseCases({ repository, bookUC })` → `{ getReviews, getReviewsForBook, addReview, editReview, removeReview, removeReviewsForBook }` (Regra #13)

@@ -72,8 +72,9 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 
 ### readingViewController.js
 `createReadingViewController({ bookUC, habitUC, habitConfig, reviewUC })`
-- `render()` — duas abas (`setTab('estante'|'resenhas')`): estante (grade/lista, busca/filtro/ordenação, seções por status) ou visão geral de resenhas da biblioteca inteira
+- `render()` — três abas (`setTab('estante'|'meta'|'resenhas')`): estante (grade/lista, busca/filtro/ordenação, seções por status), Estante da Meta Anual (Regra #14) ou visão geral de resenhas da biblioteca inteira
 - `openDetail(id)`/`closeDetail()` — painel de detalhe de um livro: capa, avaliação, status, progresso, CRUD de resenhas daquele livro (`openReviewForm`, `saveReview`, `openReviewEdit`, `saveReviewEdit`, `removeReview`, `setReviewSort`)
 - CRUD de livro: `saveBook`, `openEditForm`/`saveEdit`, `removeBook`, `reopenBook`
+- `setGoalYear(year)`/`openGoalPicker()`/`searchGoalPicker(q)`/`addToGoalShelf(id, year)`/`removeFromGoalShelf(id, year)` — aba Meta Anual; `searchGoalPicker` restaura foco/caret do campo de busca do seletor de livros, mesmo padrão de `setQuery`
 - `setQuery`/`setStatusFilter`/`setSortBy`/`setViewMode` — estado da estante; `setQuery` restaura foco/caret do campo de busca após o re-render completo
-- `openDailySettings`/`openAnnualEdit` — edição inline das metas diária/anual (card de resumo, não a estante curada)
+- `openDailySettings`/`openAnnualEdit` — edição inline das metas diária/anual (card de resumo automático, não a estante curada)

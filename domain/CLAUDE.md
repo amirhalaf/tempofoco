@@ -79,3 +79,11 @@ Busca/filtro/ordenação da estante ficam em `bookFilter.js` (`filterBooks`, `so
 - `sortReviewsByPage`/`sortReviewsByDate`/`groupReviewsByBook` — puros, usados pelo painel de detalhe e pela visão geral da Biblioteca.
 - Resenha nunca concede XP nem altera progresso de leitura, metas, hábitos ou ofensiva — `reviewUseCases.js` nem recebe `playerUC`/`notifier` como dependência, isolamento estrutural, não só comportamental.
 - Excluir um livro exclui suas resenhas em cascata (`bookUC.removeBook` + `reviewUC.removeReviewsForBook`, orquestrados em `main.js`).
+
+**Regra #14 — Estante da Meta Anual** (`annualGoalShelf.js`)
+Seleção curada de livros por ano-calendário, independente da contagem automática de `getAnnualStats()` (que conta qualquer livro concluído no ano) — `annualGoal` continua sendo o único número-alvo, nunca lido/alterado por essas funções.
+- `getGoalBookIds(goalBooksByYear, year)` — IDs selecionados de um ano (nunca `undefined`).
+- `addBookToGoal`/`removeBookFromGoal` — puras e imutáveis; `addBookToGoal` não duplica o mesmo livro.
+- `calcGoalShelfStats(books, goalBookIds)` → `{ selected, completed }` — ignora IDs órfãos (livro excluído da biblioteca depois de selecionado) sem quebrar.
+- Persistido em `goalBooksByYear: { [year]: bookId[] }` dentro do mesmo `biblioteca_v1` — cada ano é uma chave própria do mapa, então a seleção de anos anteriores nunca é apagada ao virar o ano (não precisa de passo de migração).
+- Remover da estante (`bookUC.removeFromGoalShelf`) nunca chama `bookUC.removeBook` — o livro nunca é excluído da biblioteca por essa ação.

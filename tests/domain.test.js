@@ -15,6 +15,10 @@ import {
   sortReviewsByPage, sortReviewsByDate, groupReviewsByBook,
 }                                                    from '../domain/services/reviewValidator.js';
 import { makeReviewUseCases }                       from '../application/useCases/reviewUseCases.js';
+import {
+  getGoalBookIds, addBookToGoal, removeBookFromGoal, calcGoalShelfStats,
+}                                                    from '../domain/services/annualGoalShelf.js';
+import { makeBookUseCases }                         from '../application/useCases/bookUseCases.js';
 
 let passed = 0;
 let failed = 0;
@@ -533,6 +537,158 @@ test('livro antigo sem campos novos é normalizado ao carregar resenhas (compati
   const [review] = uc.getReviewsForBook('b1');
   assert.equal(review.text, 'resenha antiga');
   assert.equal(review.updatedAt, review.createdAt); // normalizado com default seguro
+});
+
+// ── annualGoalShelf (puro) ──────────────────────────────────────────────────
+console.log('\n[annualGoalShelf]');
+
+test('getGoalBookIds retorna array vazio pra ano sem seleção (e mapa ausente)', () => {
+  assert.deepEqual(getGoalBookIds({}, '2026'), []);
+  assert.deepEqual(getGoalBookIds(null, '2026'), []);
+  assert.deepEqual(getGoalBookIds(undefined, '2026'), []);
+});
+
+test('addBookToGoal adiciona sem duplicar o mesmo livro', () => {
+  let map = {};
+  map = addBookToGoal(map, '2026', 'b1');
+  map = addBookToGoal(map, '2026', 'b1');
+  assert.deepEqual(map['2026'], ['b1']);
+});
+
+test('addBookToGoal não mistura seleção entre anos diferentes', () => {
+  let map = {};
+  map = addBookToGoal(map, '2025', 'b1');
+  map = addBookToGoal(map, '2026', 'b2');
+  assert.deepEqual(map['2025'], ['b1']);
+  assert.deepEqual(map['2026'], ['b2']);
+});
+
+test('removeBookFromGoal remove só o livro indicado, preserva os demais', () => {
+  let map = { '2026': ['b1', 'b2', 'b3'] };
+  map = removeBookFromGoal(map, '2026', 'b2');
+  assert.deepEqual(map['2026'], ['b1', 'b3']);
+});
+
+test('calcGoalShelfStats ignora IDs órfãos sem quebrar', () => {
+  const books = [{ id: 'b1', status: 'done' }];
+  const stats = calcGoalShelfStats(books, ['b1', 'id-que-nao-existe-mais']);
+  assert.equal(stats.selected, 1);
+  assert.equal(stats.completed, 1);
+});
+
+test('calcGoalShelfStats conta selecionados e concluídos corretamente', () => {
+  const books = [
+    { id: 'b1', status: 'done' },
+    { id: 'b2', status: 'reading' },
+    { id: 'b3', status: 'done' },
+  ];
+  const stats = calcGoalShelfStats(books, ['b1', 'b2', 'b3']);
+  assert.equal(stats.selected, 3);
+  assert.equal(stats.completed, 2);
+});
+
+// ── bookUseCases — Estante da Meta Anual (aplicação) ────────────────────────
+console.log('\n[bookUseCases — Estante da Meta Anual]');
+
+function _fakeBookRepo(initial = null) {
+  let data = initial;
+  return { load: () => data, save: (d) => { data = d; } };
+}
+function _noopPlayerUC() { return { addXp: () => ({ gained: 0, didLevelUp: false, newLevel: 1 }) }; }
+function _noopNotifier() { return { notify: () => {} }; }
+
+test('addToGoalShelf/getGoalShelf: seleção persiste e retorna os livros certos', () => {
+  const repo = _fakeBookRepo({
+    books: [
+      { id: 'b1', title: 'A', totalPages: 100, pagesRead: 0,   status: 'reading' },
+      { id: 'b2', title: 'B', totalPages: 100, pagesRead: 100, status: 'done' },
+    ],
+    annualGoal: 12,
+  });
+  const uc = makeBookUseCases({ repository: repo, playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+
+  uc.addToGoalShelf('b1', '2026');
+  uc.addToGoalShelf('b2', '2026');
+  const shelf = uc.getGoalShelf('2026');
+  assert.equal(shelf.length, 2);
+});
+
+test('addToGoalShelf não duplica o mesmo livro', () => {
+  const repo = _fakeBookRepo({ books: [{ id: 'b1', title: 'A', totalPages: 100, pagesRead: 0, status: 'reading' }], annualGoal: 12 });
+  const uc = makeBookUseCases({ repository: repo, playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  uc.addToGoalShelf('b1', '2026');
+  uc.addToGoalShelf('b1', '2026');
+  assert.equal(uc.getGoalShelf('2026').length, 1);
+});
+
+test('removeFromGoalShelf não exclui o livro da biblioteca', () => {
+  const repo = _fakeBookRepo({ books: [{ id: 'b1', title: 'A', totalPages: 100, pagesRead: 0, status: 'reading' }], annualGoal: 12 });
+  const uc = makeBookUseCases({ repository: repo, playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  uc.addToGoalShelf('b1', '2026');
+  uc.removeFromGoalShelf('b1', '2026');
+  assert.equal(uc.getGoalShelf('2026').length, 0);
+  assert.equal(uc.getBooks().length, 1, 'o livro continua na biblioteca');
+});
+
+test('seleção de anos diferentes não se mistura (via use case)', () => {
+  const repo = _fakeBookRepo({
+    books: [
+      { id: 'b1', title: 'A', totalPages: 100, pagesRead: 0, status: 'reading' },
+      { id: 'b2', title: 'B', totalPages: 100, pagesRead: 0, status: 'reading' },
+    ],
+    annualGoal: 12,
+  });
+  const uc = makeBookUseCases({ repository: repo, playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  uc.addToGoalShelf('b1', '2025');
+  uc.addToGoalShelf('b2', '2026');
+  assert.deepEqual(uc.getGoalShelf('2025').map((b) => b.id), ['b1']);
+  assert.deepEqual(uc.getGoalShelf('2026').map((b) => b.id), ['b2']);
+});
+
+test('getGoalShelf ignora ID órfão (livro removido da biblioteca) sem quebrar', () => {
+  const repo = _fakeBookRepo({ books: [{ id: 'b1', title: 'A', totalPages: 100, pagesRead: 0, status: 'reading' }], annualGoal: 12 });
+  const uc = makeBookUseCases({ repository: repo, playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  uc.addToGoalShelf('b1', '2026');
+  uc.removeBook('b1'); // exclui o livro da biblioteca inteira
+
+  const shelf = uc.getGoalShelf('2026'); // não pode lançar erro
+  assert.equal(shelf.length, 0);
+  const stats = uc.getGoalShelfStats('2026');
+  assert.equal(stats.selected, 0);
+});
+
+test('getGoalShelfStats conta concluídos entre os selecionados', () => {
+  const repo = _fakeBookRepo({
+    books: [
+      { id: 'b1', title: 'A', totalPages: 100, pagesRead: 100, status: 'done' },
+      { id: 'b2', title: 'B', totalPages: 100, pagesRead: 0,   status: 'reading' },
+    ],
+    annualGoal: 12,
+  });
+  const uc = makeBookUseCases({ repository: repo, playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  uc.addToGoalShelf('b1', '2026');
+  uc.addToGoalShelf('b2', '2026');
+  const stats = uc.getGoalShelfStats('2026');
+  assert.equal(stats.selected, 2);
+  assert.equal(stats.completed, 1);
+});
+
+test('annualGoal e getAnnualStats não mudam de comportamento com a estante curada', () => {
+  const repo = _fakeBookRepo({
+    books: [{ id: 'b1', title: 'A', totalPages: 100, pagesRead: 100, status: 'done', completedAt: new Date().toISOString() }],
+    annualGoal: 12,
+  });
+  const uc = makeBookUseCases({ repository: repo, playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  const before = uc.getAnnualStats();
+  uc.addToGoalShelf('b1', String(new Date().getFullYear()));
+  const after = uc.getAnnualStats();
+  assert.deepEqual(before, after, 'getAnnualStats não pode mudar com a seleção da estante curada');
+});
+
+test('biblioteca_v1 sem goalBooksByYear carrega com estante vazia (compatibilidade)', () => {
+  const repo = _fakeBookRepo({ books: [{ id: 'b1', title: 'A', totalPages: 100, pagesRead: 0, status: 'reading' }], annualGoal: 12 });
+  const uc = makeBookUseCases({ repository: repo, playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  assert.deepEqual(uc.getGoalShelf('2026'), []);
 });
 
 // ── Sumário ──────────────────────────────────────────────────────────────────

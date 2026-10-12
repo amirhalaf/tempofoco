@@ -1,11 +1,18 @@
 import { createBook }                                        from '../../domain/entities/book.js';
 import { applyPages, applyStatusChange, calcBookCompletionBonus } from '../../domain/services/bookProgressCalculator.js';
+import {
+  getGoalBookIds, addBookToGoal, removeBookFromGoal, calcGoalShelfStats,
+}                                                             from '../../domain/services/annualGoalShelf.js';
 import { isValidImageUrl }                                   from '../../shared/utils.js';
 
 const DEFAULT_ANNUAL_GOAL = 12;
 
 function _buildDefault() {
-  return { books: [], annualGoal: DEFAULT_ANNUAL_GOAL };
+  return { books: [], annualGoal: DEFAULT_ANNUAL_GOAL, goalBooksByYear: {} };
+}
+
+function _currentYear() {
+  return String(new Date().getFullYear());
 }
 
 /**
@@ -186,10 +193,49 @@ export function makeBookUseCases({ repository, playerUC, notifier }) {
     _save(data);
   }
 
+  // ── Estante da Meta Anual (Regra #14) ───────────────────────────────────
+  // Seleção curada por ano-calendário, independente de getAnnualStats() —
+  // não lê nem altera `annualGoal`.
+
+  /** Adiciona um livro à seleção de um ano (sem duplicar). */
+  function addToGoalShelf(bookId, year = _currentYear()) {
+    const data = _load();
+    data.goalBooksByYear = addBookToGoal(data.goalBooksByYear, year, bookId);
+    _save(data);
+  }
+
+  /** Remove um livro da seleção — nunca exclui o livro da biblioteca. */
+  function removeFromGoalShelf(bookId, year = _currentYear()) {
+    const data = _load();
+    data.goalBooksByYear = removeBookFromGoal(data.goalBooksByYear, year, bookId);
+    _save(data);
+  }
+
+  /** Livros selecionados para a meta de um ano. IDs órfãos são ignorados. */
+  function getGoalShelf(year = _currentYear()) {
+    const data = _load();
+    const ids  = getGoalBookIds(data.goalBooksByYear, year);
+    return ids.map((id) => data.books.find((b) => b.id === id)).filter(Boolean);
+  }
+
+  /** `{ selected, completed }` — quantos selecionados, quantos concluídos. */
+  function getGoalShelfStats(year = _currentYear()) {
+    const data = _load();
+    const ids  = getGoalBookIds(data.goalBooksByYear, year);
+    return calcGoalShelfStats(data.books, ids);
+  }
+
+  /** Anos com alguma seleção salva, mais recente primeiro. */
+  function getGoalShelfYears() {
+    const data = _load();
+    return Object.keys(data.goalBooksByYear || {}).sort((a, b) => b - a);
+  }
+
   return {
     getBooks, getCurrentBook,
     addBook, removeBook, editBook, reopenBook,
     addPages, setStatus, setRating,
     getAnnualStats, setAnnualGoal,
+    addToGoalShelf, removeFromGoalShelf, getGoalShelf, getGoalShelfStats, getGoalShelfYears,
   };
 }
