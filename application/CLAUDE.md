@@ -59,3 +59,13 @@ uc.doSomething(params); // modifica _state via setState, persiste via repository
 ### gradeUseCases.js
 `makeGradeUseCases(ctx)` → `{ addGrade, removeGrade }`
 - `addGrade` valida: `subject` não vazio, `value >= 0`, `value <= maxValue`, `date` presente
+
+### bookUseCases.js
+`makeBookUseCases({ repository, playerUC, notifier })` → CRUD de livros + bônus de conclusão (Regra #12).
+
+### reviewUseCases.js
+`makeReviewUseCases({ repository, bookUC })` → `{ getReviews, getReviewsForBook, addReview, editReview, removeReview, removeReviewsForBook }` (Regra #13)
+- Recebe só `repository` e `bookUC` (pra validar `bookId`/página) — **deliberadamente sem `playerUC`/`notifier`**: resenha não tem como conceder XP nem disparar notificação de progresso, por construção, não só por convenção.
+- `addReview`/`editReview` validam via `domain/services/reviewValidator.js`; retornam `{ success, review? , error?: 'text'|'page'|'book'|'notfound' }`
+- `editReview` nunca reatribui `createdAt`; sempre atualiza `updatedAt`
+- `removeReviewsForBook(bookId)` é chamado por `main.js` junto de `bookUC.removeBook(id)` — exclusão em cascata orquestrada no composition root, não dentro do use case (evitaria dependência circular `bookUC ↔ reviewUC`)

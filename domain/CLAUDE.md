@@ -16,6 +16,7 @@ Factories que criam objetos de domínio com valores padrão e validação:
 | `session.js` | `createSession(fields)` | `id, taskId, taskName, color, stage, energy, startTime, endTime, sessionMins, date, rescheduled` — também exporta `SESSION_STATES` |
 | `grade.js` | `createGrade(fields)` | `id, subject, value, maxValue, date` |
 | `book.js` | `createBook(fields)` | `id, title, author, totalPages, pagesRead, status, coverUrl, rating, addedAt, completedAt, xpBonusClaimed` — também exporta `BOOK_STATUSES` (`quero_ler\|reading\|done\|abandonado`). Normaliza livros antigos (v1) com defaults seguros para os campos novos. |
+| `review.js` | `createReview(fields)` | `id, bookId, text, page, createdAt, updatedAt` — `page` null = resenha geral; valores inválidos (≤0, decimal) viram `null` na criação. |
 
 `isValidTask(task)` em `task.js` retorna `true` se `name.trim() && hours > 0`.
 
@@ -71,3 +72,10 @@ Ponto único de verdade sobre quando um livro da Biblioteca é considerado concl
 - Idempotência: ambos passam pela mesma checagem de `book.xpBonusClaimed` — o bônus é concedido uma única vez por livro, permanentemente, mesmo que o livro seja reaberto e concluído de novo. `addPages` e `setStatus` em `bookUseCases.js` nunca decidem conclusão por conta própria — sempre delegam a este serviço.
 - Não interfere no XP de progresso diário do hábito "Leitura" (`habitUseCases.js` + `xpCalculator.js`), que continua sendo o único responsável por esse fluxo.
 Busca/filtro/ordenação da estante ficam em `bookFilter.js` (`filterBooks`, `sortBooks`).
+
+**Regra #13 — Resenhas** (`reviewValidator.js`)
+- `isValidReviewText(text)` — obrigatório, não pode ser vazio/só espaços.
+- `isValidReviewPage(page, book)` — `null`/`undefined` é válido (resenha geral); quando informada, precisa ser inteiro positivo e `≤ book.totalPages`.
+- `sortReviewsByPage`/`sortReviewsByDate`/`groupReviewsByBook` — puros, usados pelo painel de detalhe e pela visão geral da Biblioteca.
+- Resenha nunca concede XP nem altera progresso de leitura, metas, hábitos ou ofensiva — `reviewUseCases.js` nem recebe `playerUC`/`notifier` como dependência, isolamento estrutural, não só comportamental.
+- Excluir um livro exclui suas resenhas em cascata (`bookUC.removeBook` + `reviewUC.removeReviewsForBook`, orquestrados em `main.js`).

@@ -14,6 +14,7 @@ import {
   createCalendarRepository,
   createHabitRepository,
   createBookRepository,
+  createReviewRepository,
 } from './adapters/driven/index.js';
 
 import {
@@ -25,6 +26,7 @@ import {
   makePlayerUseCases,
   makeHabitUseCases,
   makeBookUseCases,
+  makeReviewUseCases,
 } from './application/index.js';
 
 import {
@@ -78,6 +80,7 @@ const leituraRepo  = createHabitRepository(HABIT_CONFIGS.leitura.storageKey);
 const academiaRepo = createHabitRepository(HABIT_CONFIGS.academia.storageKey);
 const creatinaRepo = createHabitRepository(HABIT_CONFIGS.creatina.storageKey);
 const bookRepo     = createBookRepository();
+const reviewRepo   = createReviewRepository();
 
 
 // ── Use cases ─────────────────────────────────────────────────────────────────
@@ -93,6 +96,9 @@ const leituraUC  = makeHabitUseCases({ repository: leituraRepo,  config: HABIT_C
 const academiaUC = makeHabitUseCases({ repository: academiaRepo, config: HABIT_CONFIGS.academia, playerUC, notifier });
 const creatinhaUC = makeHabitUseCases({ repository: creatinaRepo, config: HABIT_CONFIGS.creatina, playerUC, notifier });
 const bookUC     = makeBookUseCases({ repository: bookRepo, playerUC, notifier });
+// reviewUC não recebe playerUC/notifier — resenha não pode conceder XP nem
+// disparar notificações de progresso (Regra #13).
+const reviewUC   = makeReviewUseCases({ repository: reviewRepo, bookUC });
 
 
 // ── Renderers (instanciados antes dos use cases que precisam de callback) ─────
@@ -143,7 +149,7 @@ const creatinhaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_
 const saudeWaterRend    = createWaterRenderer({ habitUC: waterUC,     config: HABIT_CONFIGS.water,    containerId: 'saude-water-card'    });
 const saudeAcademiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia, containerId: 'saude-academia-card'  });
 const saudeCreatinaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_CONFIGS.creatina, containerId: 'saude-creatina-card'  });
-const readingVC    = createReadingViewController({ bookUC, habitUC: leituraUC, habitConfig: HABIT_CONFIGS.leitura });
+const readingVC    = createReadingViewController({ bookUC, habitUC: leituraUC, habitConfig: HABIT_CONFIGS.leitura, reviewUC });
 
 const missionsRend = createMissionsRenderer({
   habitSources: () => [
@@ -651,8 +657,9 @@ window.bibSaveEdit  = (id) => {
   leituraRend.render(); // título/progresso do "livro atual" pode ter mudado
 };
 window.bibRemoveBook = (id) => {
-  if (confirm('Remover este livro?')) {
+  if (confirm('Remover este livro? As resenhas desse livro também serão excluídas.')) {
     readingVC.removeBook(id);
+    reviewUC.removeReviewsForBook(id); // exclusão em cascata (Regra #13)
     leituraRend.render(); // livro removido pode ter sido o "livro atual" exibido
   }
 };
@@ -670,6 +677,40 @@ window.bibSetViewMode  = (mode) => readingVC.setViewMode(mode);
 // Painel de detalhe do livro
 window.bibOpenDetail  = (id) => readingVC.openDetail(id);
 window.bibCloseDetail = ()   => readingVC.closeDetail();
+
+// Abas da Biblioteca (Estante / Resenhas)
+window.bibSetTab = (tab) => readingVC.setTab(tab);
+
+// ── Resenhas ────────────────────────────────────────────────────────────────
+function _reviewErrorMessage(error) {
+  if (error === 'text') return 'O texto da resenha é obrigatório.';
+  if (error === 'page') return 'Página inválida — precisa ser um número inteiro positivo, até o total de páginas do livro.';
+  return 'Não foi possível salvar a resenha.';
+}
+
+window.bibOpenReviewForm   = () => readingVC.openReviewForm();
+window.bibCancelReviewForm = () => readingVC.cancelReviewForm();
+window.bibSaveReview = (bookId) => {
+  const text    = document.getElementById('bib-review-text')?.value || '';
+  const pageRaw = document.getElementById('bib-review-page')?.value || '';
+  const page    = pageRaw.trim() === '' ? null : parseInt(pageRaw, 10);
+  const result  = readingVC.saveReview(bookId, text, page);
+  if (!result.success) notifier.notify(_reviewErrorMessage(result.error), 'err');
+};
+
+window.bibEditReview       = (id) => readingVC.openReviewEdit(id);
+window.bibCancelReviewEdit = ()   => readingVC.cancelReviewEdit();
+window.bibSaveReviewEdit = (id) => {
+  const text    = document.getElementById(`bib-review-edit-text-${id}`)?.value || '';
+  const pageRaw = document.getElementById(`bib-review-edit-page-${id}`)?.value || '';
+  const page    = pageRaw.trim() === '' ? null : parseInt(pageRaw, 10);
+  const result  = readingVC.saveReviewEdit(id, text, page);
+  if (!result.success) notifier.notify(_reviewErrorMessage(result.error), 'err');
+};
+window.bibRemoveReview = (id) => {
+  if (confirm('Excluir esta resenha?')) readingVC.removeReview(id);
+};
+window.bibSetReviewSort = (sort) => readingVC.setReviewSort(sort);
 
 // Adicionar páginas via livro — sincroniza também o hábito diário de leitura
 window.bibAddPages = (bookId, pages) => {
@@ -772,13 +813,16 @@ function _raiseUidFloorFromAuxStorage() {
     const bookData  = bookRepo.load();
     const bookIds   = safeIds(bookData?.books, (b) => b.id);
 
+    const reviewData = reviewRepo.load();
+    const reviewIds   = safeIds(reviewData?.reviews, (r) => r.id);
+
     const calEvents = calRepo.load();
     const calIds    = safeIds(calEvents, (e) => e.id);
 
     const habitIds = [waterRepo, leituraRepo, academiaRepo, creatinaRepo]
       .flatMap((repo) => safeIds(repo.load()?.logs, (l) => l.id));
 
-    raiseUidFloor([...bookIds, ...calIds, ...habitIds]);
+    raiseUidFloor([...bookIds, ...reviewIds, ...calIds, ...habitIds]);
   } catch {
     // Pior caso: contador não é elevado por essas fontes neste boot — ainda
     // assim mais seguro do que impedir o app de carregar.

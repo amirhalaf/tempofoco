@@ -69,3 +69,11 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 - `openModal()`, `closeModal()` — toggle classe `.open` em `#confirm-modal`
 - `collapseAll()`, `expandAll()` — adiciona/remove `.collapsed` em todos os `.day-card`
 - `toggleDay(header)` — alterna `.collapsed` no `.day-card` pai do header clicado
+
+### readingViewController.js
+`createReadingViewController({ bookUC, habitUC, habitConfig, reviewUC })`
+- `render()` — duas abas (`setTab('estante'|'resenhas')`): estante (grade/lista, busca/filtro/ordenação, seções por status) ou visão geral de resenhas da biblioteca inteira
+- `openDetail(id)`/`closeDetail()` — painel de detalhe de um livro: capa, avaliação, status, progresso, CRUD de resenhas daquele livro (`openReviewForm`, `saveReview`, `openReviewEdit`, `saveReviewEdit`, `removeReview`, `setReviewSort`)
+- CRUD de livro: `saveBook`, `openEditForm`/`saveEdit`, `removeBook`, `reopenBook`
+- `setQuery`/`setStatusFilter`/`setSortBy`/`setViewMode` — estado da estante; `setQuery` restaura foco/caret do campo de busca após o re-render completo
+- `openDailySettings`/`openAnnualEdit` — edição inline das metas diária/anual (card de resumo, não a estante curada)

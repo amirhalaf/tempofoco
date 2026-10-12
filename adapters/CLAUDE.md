@@ -22,5 +22,11 @@ Implementa `TimerDriver`. Encapsula `_sessionId`, `_interval`, `_remaining` (sub
 - `stop()` → retorna `prevId` (string|null) para o chamador resetar a UI
 - `getActiveSessionId()` → usado por `scheduleRenderer` para renderizar o estado correto do botão
 
+### bookRepository.js
+`load()/save()` genéricos. Chave `'biblioteca_v1'`. Armazena `{ books: Book[], annualGoal: number }`.
+
+### reviewRepository.js
+`load()/save()` genéricos. Chave separada `'biblioteca_resenhas_v1'` — não compartilha chave com `bookRepository.js`. Armazena `{ reviews: Review[] }`.
+
 ## driving/ui/ — Interface de Usuário
 Ver [adapters/driving/ui/CLAUDE.md](driving/ui/CLAUDE.md) para detalhes de cada renderer.

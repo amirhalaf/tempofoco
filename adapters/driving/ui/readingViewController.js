@@ -3,6 +3,7 @@ import { calcTodayAmount }     from '../../../domain/services/habitStreakCalcula
 import { calcBookPct }         from '../../../domain/services/bookProgressCalculator.js';
 import { filterBooks, sortBooks } from '../../../domain/services/bookFilter.js';
 import { BOOK_STATUSES }       from '../../../domain/entities/book.js';
+import { sortReviewsByPage, sortReviewsByDate } from '../../../domain/services/reviewValidator.js';
 
 const STATUS_META = {
   quero_ler:  { icon: '🔖', label: 'Quero ler' },
@@ -16,9 +17,9 @@ const STATUS_META = {
  * (capas, busca, filtros, ordenação, grade/lista) integrada ao RPG existente.
  *
  * Todos os window.* handlers são registrados em main.js.
- * @param {{ bookUC, habitUC, habitConfig }} _
+ * @param {{ bookUC, habitUC, habitConfig, reviewUC }} _
  */
-export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
+export function createReadingViewController({ bookUC, habitUC, habitConfig, reviewUC }) {
 
   let _addFormOpen    = false;
   let _editId         = null;
@@ -29,6 +30,10 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
   let _statusFilter    = 'all';
   let _sortBy          = 'title';
   let _viewMode        = 'grid'; // 'grid' | 'list'
+  let _activeTab       = 'estante'; // 'estante' | 'resenhas'
+  let _reviewFormOpen  = false;
+  let _reviewEditId    = null;
+  let _reviewSort      = 'date'; // 'date' | 'page'
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -41,6 +46,13 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
   function _starsText(rating) {
     if (!rating) return '';
     return '★'.repeat(rating) + '☆'.repeat(5 - rating);
+  }
+
+  function _fmtDateTime(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+      + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   }
 
   /** Markup de capa (imagem ou placeholder) — o caller define o wrapper/tamanho via CSS. */
@@ -139,6 +151,15 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
         <div class="wh-progress-fill" style="width:${Math.round(pct*100)}%;background:var(--success)"></div>
       </div>
       <span style="color:var(--muted);font-size:.8rem">${stats.completed} / ${stats.goal} concluídos</span>
+    </div>`;
+  }
+
+  // ── Abas: Estante / Resenhas ──────────────────────────────────────────────
+
+  function _tabsHTML() {
+    return `<div class="bib-tabs">
+      <button class="bib-tab-btn ${_activeTab === 'estante'  ? 'active' : ''}" onclick="bibSetTab('estante')">📚 Estante</button>
+      <button class="bib-tab-btn ${_activeTab === 'resenhas' ? 'active' : ''}" onclick="bibSetTab('resenhas')">📝 Resenhas</button>
     </div>`;
   }
 
@@ -301,6 +322,116 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
     </div>`;
   }
 
+  // ── Resenhas ───────────────────────────────────────────────────────────────
+
+  function _reviewAddFormHTML(book) {
+    if (!_reviewFormOpen) {
+      return `<button class="btn btn-ghost btn-sm bib-review-add-btn" onclick="bibOpenReviewForm()">+ Nova resenha</button>`;
+    }
+    return `<div class="bib-form bib-review-form" id="bib-review-add-form">
+      <p class="bib-form-title">📝 Nova resenha</p>
+      <div class="field">
+        <label class="lbl">Texto</label>
+        <textarea id="bib-review-text" class="calv-form-input" rows="3" maxlength="2000"
+          placeholder="O que você achou?"></textarea>
+      </div>
+      <div class="field">
+        <label class="lbl">Página (opcional, até ${book.totalPages})</label>
+        <input id="bib-review-page" type="number" class="calv-form-input"
+          min="1" max="${book.totalPages}" placeholder="em branco = resenha geral"/>
+      </div>
+      <div class="bib-form-actions">
+        <button class="btn btn-ghost btn-sm" onclick="bibCancelReviewForm()">Cancelar</button>
+        <button class="btn btn-primary btn-sm" onclick="bibSaveReview('${esc(book.id)}')">Salvar</button>
+      </div>
+    </div>`;
+  }
+
+  function _reviewEditFormHTML(review, book) {
+    return `<div class="bib-form bib-review-form" id="bib-review-edit-form-${esc(review.id)}">
+      <p class="bib-form-title">✏️ Editar resenha</p>
+      <div class="field">
+        <label class="lbl">Texto</label>
+        <textarea id="bib-review-edit-text-${esc(review.id)}" class="calv-form-input" rows="3"
+          maxlength="2000">${esc(review.text)}</textarea>
+      </div>
+      <div class="field">
+        <label class="lbl">Página (opcional, até ${book.totalPages})</label>
+        <input id="bib-review-edit-page-${esc(review.id)}" type="number" class="calv-form-input"
+          min="1" max="${book.totalPages}" value="${review.page ?? ''}"/>
+      </div>
+      <div class="bib-form-actions">
+        <button class="btn btn-ghost btn-sm" onclick="bibCancelReviewEdit()">Cancelar</button>
+        <button class="btn btn-primary btn-sm" onclick="bibSaveReviewEdit('${esc(review.id)}')">Salvar</button>
+      </div>
+    </div>`;
+  }
+
+  function _reviewItemHTML(review, book) {
+    if (_reviewEditId === review.id) return _reviewEditFormHTML(review, book);
+    return `<div class="bib-review-item">
+      <div class="bib-review-item-head">
+        ${review.page
+          ? `<span class="bib-review-page-badge">pág. ${review.page}</span>`
+          : `<span class="bib-review-page-badge bib-review-page-badge--general">geral</span>`}
+        <span class="bib-review-date">${_fmtDateTime(review.createdAt)}${review.updatedAt !== review.createdAt ? ' · editado' : ''}</span>
+      </div>
+      <div class="bib-review-text">${esc(review.text)}</div>
+      <div class="bib-review-actions">
+        <button class="calv-action-btn" onclick="bibEditReview('${esc(review.id)}')">Editar</button>
+        <button class="calv-action-btn calv-action-btn--del" onclick="bibRemoveReview('${esc(review.id)}')">Excluir</button>
+      </div>
+    </div>`;
+  }
+
+  function _reviewsSectionHTML(book) {
+    const raw     = reviewUC.getReviewsForBook(book.id);
+    const reviews = _reviewSort === 'page' ? sortReviewsByPage(raw) : sortReviewsByDate(raw);
+
+    const listHTML = reviews.length === 0
+      ? `<p class="bib-review-empty">Nenhuma resenha ainda.</p>`
+      : reviews.map((r) => _reviewItemHTML(r, book)).join('');
+
+    return `<div class="bib-reviews-block">
+      <div class="bib-reviews-head">
+        <span class="bib-reviews-title">📝 Resenhas (${reviews.length})</span>
+        ${reviews.length > 1 ? `
+          <select class="bib-select bib-select-sm" onchange="bibSetReviewSort(this.value)">
+            <option value="date" ${_reviewSort === 'date' ? 'selected' : ''}>Mais recentes</option>
+            <option value="page" ${_reviewSort === 'page' ? 'selected' : ''}>Por página</option>
+          </select>` : ''}
+      </div>
+      ${listHTML}
+      ${_reviewAddFormHTML(book)}
+    </div>`;
+  }
+
+  /** Visão geral: todas as resenhas da biblioteca, mais recentes primeiro. */
+  function _reviewsOverviewHTML() {
+    const reviews = sortReviewsByDate(reviewUC.getReviews());
+    if (reviews.length === 0) {
+      return `<div class="bib-empty-section">Nenhuma resenha ainda. Abra um livro na Estante e escreva a primeira.</div>`;
+    }
+    const bookById = Object.fromEntries(bookUC.getBooks().map((b) => [b.id, b]));
+
+    return `<div class="bib-reviews-overview">
+      ${reviews.map((r) => {
+        const book  = bookById[r.bookId];
+        const title = book ? esc(book.title) : '(livro removido)';
+        return `<div class="bib-review-card">
+          <div class="bib-review-card-head">
+            ${book
+              ? `<button class="bib-review-book-link" onclick="bibOpenDetail('${esc(r.bookId)}')">${title}</button>`
+              : `<span class="bib-review-book-link bib-review-book-link--gone">${title}</span>`}
+            ${r.page ? `<span class="bib-review-page-badge">pág. ${r.page}</span>` : ''}
+          </div>
+          <div class="bib-review-text">${esc(r.text)}</div>
+          <div class="bib-review-date">${_fmtDateTime(r.createdAt)}${r.updatedAt !== r.createdAt ? ' · editado' : ''}</div>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }
+
   // ── Painel de detalhe do livro ────────────────────────────────────────────────
 
   function _starButtonsHTML(book) {
@@ -371,6 +502,9 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
         <button class="calv-action-btn" onclick="bibEditBook('${esc(book.id)}')">Editar</button>
         <button class="calv-action-btn calv-action-btn--del" onclick="bibRemoveBook('${esc(book.id)}')">Excluir</button>
       </div>
+
+      <div class="bib-detail-divider"></div>
+      ${_reviewsSectionHTML(book)}
     </div>`;
   }
 
@@ -391,12 +525,21 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
       _detailId = null; // livro foi removido — volta pra estante
     }
 
+    if (_activeTab === 'resenhas') {
+      el.innerHTML = `
+        <div class="sched-header"><h2>📚 Biblioteca</h2></div>
+        ${_tabsHTML()}
+        ${_reviewsOverviewHTML()}`;
+      return;
+    }
+
     const filtered = sortBooks(filterBooks(allBooks, { query: _query, status: _statusFilter }), _sortBy);
     const usingDefaultBrowse = _statusFilter === 'all' && !_query.trim();
     const bodyHTML = usingDefaultBrowse ? _sectionsHTML(filtered) : _gridOrListHTML(filtered);
 
     el.innerHTML = `
       <div class="sched-header"><h2>📚 Biblioteca</h2></div>
+      ${_tabsHTML()}
       <div class="bib-summary-row">${_dailyCardHTML()}${_annualCardHTML()}</div>
       ${_toolbarHTML()}
       ${bodyHTML}
@@ -483,9 +626,43 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
     // voltar da tela de detalhe.
     _dailyEditOpen = false;
     _annualEditOpen = false;
+    // Evita carregar formulário de resenha de um livro pro outro.
+    _reviewFormOpen = false;
+    _reviewEditId = null;
     render();
   }
   function closeDetail()   { _detailId = null; render(); }
+
+  function setTab(tab) { _activeTab = tab; _detailId = null; render(); }
+
+  // ── Resenhas ───────────────────────────────────────────────────────────────
+
+  function openReviewForm()   { _reviewFormOpen = true; _reviewEditId = null; render(); }
+  function cancelReviewForm() { _reviewFormOpen = false; render(); }
+
+  function saveReview(bookId, text, page) {
+    const result = reviewUC.addReview({ bookId, text, page });
+    if (result.success) {
+      _reviewFormOpen = false;
+      render();
+    }
+    return result;
+  }
+
+  function openReviewEdit(id) { _reviewEditId = id; _reviewFormOpen = false; render(); }
+  function cancelReviewEdit() { _reviewEditId = null; render(); }
+
+  function saveReviewEdit(id, text, page) {
+    const result = reviewUC.editReview(id, { text, page });
+    if (result.success) {
+      _reviewEditId = null;
+      render();
+    }
+    return result;
+  }
+
+  function removeReview(id) { reviewUC.removeReview(id); render(); }
+  function setReviewSort(sort) { _reviewSort = sort; render(); }
 
   // ── Edição inline de metas ─────────────────────────────────────────────────
 
@@ -523,9 +700,12 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
     openEditForm, cancelEdit, saveEdit,
     removeBook, reopenBook,
     setAnnualGoal,
-    openDetail, closeDetail,
+    openDetail, closeDetail, setTab,
     setQuery, setStatusFilter, setSortBy, setViewMode,
     openDailySettings, closeDailySettings, saveDailySettings,
     openAnnualEdit, closeAnnualEdit, saveAnnualGoal,
+    openReviewForm, cancelReviewForm, saveReview,
+    openReviewEdit, cancelReviewEdit, saveReviewEdit,
+    removeReview, setReviewSort,
   };
 }

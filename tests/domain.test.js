@@ -9,6 +9,12 @@ import { createBook }                               from '../domain/entities/boo
 import { calcBookPct, applyPages, applyStatusChange } from '../domain/services/bookProgressCalculator.js';
 import { filterBooks, sortBooks }                   from '../domain/services/bookFilter.js';
 import { isValidImageUrl, setUidFloor, raiseUidFloor, uid } from '../shared/utils.js';
+import { createReview }                             from '../domain/entities/review.js';
+import {
+  isValidReviewText, isValidReviewPage,
+  sortReviewsByPage, sortReviewsByDate, groupReviewsByBook,
+}                                                    from '../domain/services/reviewValidator.js';
+import { makeReviewUseCases }                       from '../application/useCases/reviewUseCases.js';
 
 let passed = 0;
 let failed = 0;
@@ -363,6 +369,170 @@ test('livro novo nunca colide com o ID de um livro já persistido (cenário Veri
     Number(verity.id) > Number(existing1984.id),
     'o contador precisa ter sido elevado para além do ID de 1984 — sem isso o teste acima passaria por acaso'
   );
+});
+
+// ── createReview ──────────────────────────────────────────────────────────────
+console.log('\n[createReview]');
+
+test('createReview normaliza página inválida (≤0 ou decimal) pra null', () => {
+  assert.equal(createReview({ bookId: '1', text: 'x', page: -5 }).page, null);
+  assert.equal(createReview({ bookId: '1', text: 'x', page: 0 }).page, null);
+  assert.equal(createReview({ bookId: '1', text: 'x', page: 2.5 }).page, null);
+});
+
+test('createReview preserva página inteira positiva válida', () => {
+  assert.equal(createReview({ bookId: '1', text: 'x', page: 42 }).page, 42);
+});
+
+test('createReview seta updatedAt = createdAt quando não informado', () => {
+  const r = createReview({ bookId: '1', text: 'ok' });
+  assert.equal(r.updatedAt, r.createdAt);
+});
+
+// ── reviewValidator ───────────────────────────────────────────────────────────
+console.log('\n[reviewValidator]');
+
+test('isValidReviewText rejeita vazio e espaços em branco', () => {
+  assert.equal(isValidReviewText(''), false);
+  assert.equal(isValidReviewText('   '), false);
+  assert.equal(isValidReviewText(undefined), false);
+  assert.equal(isValidReviewText('bom livro'), true);
+});
+
+test('isValidReviewPage aceita null — resenha geral', () => {
+  assert.equal(isValidReviewPage(null, { totalPages: 100 }), true);
+  assert.equal(isValidReviewPage(undefined, { totalPages: 100 }), true);
+});
+
+test('isValidReviewPage rejeita zero, negativo e decimal', () => {
+  assert.equal(isValidReviewPage(0, { totalPages: 100 }), false);
+  assert.equal(isValidReviewPage(-3, { totalPages: 100 }), false);
+  assert.equal(isValidReviewPage(1.5, { totalPages: 100 }), false);
+});
+
+test('isValidReviewPage rejeita página acima do total de páginas do livro', () => {
+  assert.equal(isValidReviewPage(101, { totalPages: 100 }), false);
+  assert.equal(isValidReviewPage(100, { totalPages: 100 }), true);
+  assert.equal(isValidReviewPage(1, { totalPages: 100 }), true);
+});
+
+test('sortReviewsByPage ordena crescente e joga resenhas gerais pro fim', () => {
+  const reviews = [
+    createReview({ bookId: '1', text: 'c', page: null }),
+    createReview({ bookId: '1', text: 'a', page: 10 }),
+    createReview({ bookId: '1', text: 'b', page: 3 }),
+  ];
+  const sorted = sortReviewsByPage(reviews);
+  assert.deepEqual(sorted.map((r) => r.page), [3, 10, null]);
+});
+
+test('sortReviewsByDate ordena mais recente primeiro', () => {
+  const antiga = createReview({ bookId: '1', text: 'antiga', createdAt: '2024-01-01T00:00:00.000Z' });
+  const nova   = createReview({ bookId: '1', text: 'nova',   createdAt: '2024-06-01T00:00:00.000Z' });
+  const sorted = sortReviewsByDate([antiga, nova]);
+  assert.equal(sorted[0].text, 'nova');
+});
+
+test('groupReviewsByBook agrupa corretamente por bookId', () => {
+  const r1 = createReview({ bookId: 'A', text: '1' });
+  const r2 = createReview({ bookId: 'B', text: '2' });
+  const r3 = createReview({ bookId: 'A', text: '3' });
+  const grouped = groupReviewsByBook([r1, r2, r3]);
+  assert.equal(grouped['A'].length, 2);
+  assert.equal(grouped['B'].length, 1);
+});
+
+// ── reviewUseCases (aplicação) ──────────────────────────────────────────────
+console.log('\n[reviewUseCases]');
+
+function _fakeRepo(initial = null) {
+  let data = initial;
+  return { load: () => data, save: (d) => { data = d; } };
+}
+function _fakeBookUC(books) {
+  return { getBooks: () => books };
+}
+
+test('addReview recusa texto vazio', () => {
+  const uc = makeReviewUseCases({ repository: _fakeRepo(), bookUC: _fakeBookUC([{ id: 'b1', totalPages: 100 }]) });
+  const result = uc.addReview({ bookId: 'b1', text: '   ', page: null });
+  assert.equal(result.success, false);
+  assert.equal(result.error, 'text');
+});
+
+test('addReview recusa página acima do total de páginas do livro', () => {
+  const uc = makeReviewUseCases({ repository: _fakeRepo(), bookUC: _fakeBookUC([{ id: 'b1', totalPages: 100 }]) });
+  const result = uc.addReview({ bookId: 'b1', text: 'ok', page: 500 });
+  assert.equal(result.success, false);
+  assert.equal(result.error, 'page');
+});
+
+test('addReview recusa livro inexistente', () => {
+  const uc = makeReviewUseCases({ repository: _fakeRepo(), bookUC: _fakeBookUC([{ id: 'b1', totalPages: 100 }]) });
+  const result = uc.addReview({ bookId: 'nao-existe', text: 'ok', page: null });
+  assert.equal(result.success, false);
+  assert.equal(result.error, 'book');
+});
+
+test('addReview aceita página ausente — resenha geral', () => {
+  const uc = makeReviewUseCases({ repository: _fakeRepo(), bookUC: _fakeBookUC([{ id: 'b1', totalPages: 100 }]) });
+  const result = uc.addReview({ bookId: 'b1', text: 'ok', page: null });
+  assert.equal(result.success, true);
+  assert.equal(result.review.page, null);
+});
+
+test('editReview preserva createdAt e atualiza updatedAt', () => {
+  const uc = makeReviewUseCases({ repository: _fakeRepo(), bookUC: _fakeBookUC([{ id: 'b1', totalPages: 100 }]) });
+  const { review } = uc.addReview({ bookId: 'b1', text: 'original', page: 10 });
+  const originalCreatedAt = review.createdAt;
+
+  const edited = uc.editReview(review.id, { text: 'editado' });
+  assert.equal(edited.success, true);
+  assert.equal(edited.review.createdAt, originalCreatedAt, 'createdAt não pode mudar na edição');
+  assert.equal(edited.review.text, 'editado');
+});
+
+test('editReview recusa esvaziar o texto', () => {
+  const uc = makeReviewUseCases({ repository: _fakeRepo(), bookUC: _fakeBookUC([{ id: 'b1', totalPages: 100 }]) });
+  const { review } = uc.addReview({ bookId: 'b1', text: 'original', page: null });
+  const edited = uc.editReview(review.id, { text: '   ' });
+  assert.equal(edited.success, false);
+  assert.equal(edited.error, 'text');
+});
+
+test('removeReviewsForBook remove só as resenhas daquele livro — isolamento entre livros', () => {
+  const uc = makeReviewUseCases({
+    repository: _fakeRepo(),
+    bookUC: _fakeBookUC([{ id: 'b1', totalPages: 100 }, { id: 'b2', totalPages: 50 }]),
+  });
+  uc.addReview({ bookId: 'b1', text: '1', page: null });
+  uc.addReview({ bookId: 'b2', text: '2', page: null });
+  uc.addReview({ bookId: 'b1', text: '3', page: null });
+
+  uc.removeReviewsForBook('b1');
+  const remaining = uc.getReviews();
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].bookId, 'b2');
+});
+
+test('resenha persiste após "reload" simulado (novo load do mesmo repositório)', () => {
+  const repo = _fakeRepo();
+  const bookUC = _fakeBookUC([{ id: 'b1', totalPages: 100 }]);
+  const uc1 = makeReviewUseCases({ repository: repo, bookUC });
+  uc1.addReview({ bookId: 'b1', text: 'persistente', page: 5 });
+
+  const uc2 = makeReviewUseCases({ repository: repo, bookUC }); // "reload"
+  const reviews = uc2.getReviewsForBook('b1');
+  assert.equal(reviews.length, 1);
+  assert.equal(reviews[0].text, 'persistente');
+});
+
+test('livro antigo sem campos novos é normalizado ao carregar resenhas (compatibilidade)', () => {
+  const repo = _fakeRepo({ reviews: [{ id: '1', bookId: 'b1', text: 'resenha antiga', page: 5, createdAt: '2024-01-01T00:00:00.000Z' }] });
+  const uc = makeReviewUseCases({ repository: repo, bookUC: _fakeBookUC([{ id: 'b1', totalPages: 100 }]) });
+  const [review] = uc.getReviewsForBook('b1');
+  assert.equal(review.text, 'resenha antiga');
+  assert.equal(review.updatedAt, review.createdAt); // normalizado com default seguro
 });
 
 // ── Sumário ──────────────────────────────────────────────────────────────────

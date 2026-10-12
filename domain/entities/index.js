@@ -6,3 +6,4 @@ export { createPlayer, PLAYER_CLASSES, getPlayerTitle } from './player.js';
 export { createCalendarEvent }                          from './calendarEvent.js';
 export { createHabitLog }                               from './habitLog.js';
 export { createBook }                                   from './book.js';
+export { createReview }                                 from './review.js';

@@ -1009,6 +1009,61 @@ details[open] .bib-done-summary::before { content:'▼ '; }
 }
 .bib-star-btn.filled { color:var(--yellow); }
 
+/* ── Biblioteca — abas (Estante / Resenhas) ── */
+.bib-tabs {
+  display:flex; gap:6px; margin-bottom:18px; border-bottom:1px solid var(--border);
+}
+.bib-tab-btn {
+  background:none; border:none; cursor:pointer; padding:8px 4px; margin-bottom:-1px;
+  font-size:.85rem; font-weight:600; color:var(--muted);
+  border-bottom:2px solid transparent; transition:color .2s, border-color .2s;
+}
+.bib-tab-btn.active { color:var(--primary); border-bottom-color:var(--primary); }
+.bib-tab-btn:not(.active):hover { color:var(--text); }
+
+/* ── Biblioteca — resenhas (dentro do detalhe do livro) ── */
+.bib-detail-divider { border-top:1px solid var(--border); margin:20px 0 16px; }
+
+.bib-reviews-block { margin-top:4px; }
+.bib-reviews-head {
+  display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;
+}
+.bib-reviews-title { font-weight:700; font-size:.88rem; }
+.bib-select-sm { padding:4px 6px; font-size:.75rem; }
+
+.bib-review-empty { color:var(--muted); font-size:.85rem; margin:8px 0; }
+
+.bib-review-item {
+  background:var(--card); border:1px solid var(--border); border-radius:var(--r-sm);
+  padding:12px; margin-bottom:8px; animation:fup .25s ease both;
+}
+.bib-review-item-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
+.bib-review-page-badge {
+  font-size:.7rem; font-weight:700; color:var(--primary);
+  background:rgba(108,99,255,.1); border-radius:var(--r-sm); padding:2px 8px;
+}
+.bib-review-page-badge--general { color:var(--muted); background:var(--border); }
+.bib-review-date { font-size:.7rem; color:var(--muted); }
+.bib-review-text { font-size:.85rem; line-height:1.5; white-space:pre-wrap; word-break:break-word; margin-bottom:8px; }
+.bib-review-actions { display:flex; gap:6px; }
+
+.bib-review-add-btn { margin-top:6px; }
+.bib-review-form { margin-top:10px; }
+
+/* ── Biblioteca — visão geral de resenhas ── */
+.bib-reviews-overview { display:flex; flex-direction:column; gap:10px; }
+.bib-review-card {
+  background:var(--card); border:1px solid var(--border); border-radius:var(--r);
+  padding:14px; animation:fup .3s ease both;
+}
+.bib-review-card-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; }
+.bib-review-book-link {
+  background:none; border:none; cursor:pointer; padding:0; font-weight:700; font-size:.88rem;
+  color:var(--primary); text-align:left;
+}
+.bib-review-book-link:hover { text-decoration:underline; }
+.bib-review-book-link--gone { color:var(--muted); cursor:default; }
+
 /* ── Print ── */
 @media print {
   #sidebar,#menu-toggle,#sidebar-overlay,#confirm-modal,.toast,
