@@ -1,27 +1,36 @@
 import { esc, fmtD }           from '../../../shared/utils.js';
 import { calcTodayAmount }     from '../../../domain/services/habitStreakCalculator.js';
+import { calcBookPct }         from '../../../domain/services/bookProgressCalculator.js';
+import { filterBooks, sortBooks } from '../../../domain/services/bookFilter.js';
+import { BOOK_STATUSES }       from '../../../domain/entities/book.js';
+
+const STATUS_META = {
+  quero_ler:  { icon: '🔖', label: 'Quero ler' },
+  reading:    { icon: '📖', label: 'Lendo' },
+  done:       { icon: '✅', label: 'Concluído' },
+  abandonado: { icon: '🚫', label: 'Abandonado' },
+};
 
 /**
- * Controller da tela completa de Biblioteca.
- * Gerencia a UI de livros, meta diária e meta anual.
+ * Controller da tela completa de Biblioteca — estante visual estilo Skoob
+ * (capas, busca, filtros, ordenação, grade/lista) integrada ao RPG existente.
  *
  * Todos os window.* handlers são registrados em main.js.
  * @param {{ bookUC, habitUC, habitConfig }} _
  */
 export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
 
-  let _addFormOpen       = false;
-  let _editId            = null;
-  let _dailyEditOpen     = false;
-  let _annualEditOpen    = false;
+  let _addFormOpen    = false;
+  let _editId         = null;
+  let _dailyEditOpen  = false;
+  let _annualEditOpen = false;
+  let _detailId        = null;
+  let _query           = '';
+  let _statusFilter    = 'all';
+  let _sortBy          = 'title';
+  let _viewMode        = 'grid'; // 'grid' | 'list'
 
   // ── Helpers ────────────────────────────────────────────────────────────────
-
-  function _pct(book) {
-    return book.totalPages > 0
-      ? Math.round((book.pagesRead / book.totalPages) * 100)
-      : 0;
-  }
 
   function _fmtDate(isoStr) {
     if (!isoStr) return '';
@@ -29,12 +38,27 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
     return d.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' });
   }
 
-  // ── HTML builders ──────────────────────────────────────────────────────────
+  function _starsText(rating) {
+    if (!rating) return '';
+    return '★'.repeat(rating) + '☆'.repeat(5 - rating);
+  }
+
+  /** Markup de capa (imagem ou placeholder) — o caller define o wrapper/tamanho via CSS. */
+  function _coverHTML(book) {
+    const hasCover = !!book.coverUrl;
+    return `
+      <img class="bib-cover-img" src="${esc(book.coverUrl)}" alt="${esc(book.title)}"
+        style="${hasCover ? '' : 'display:none'}"
+        onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"/>
+      <div class="bib-cover-placeholder" style="${hasCover ? 'display:none' : ''}">📖</div>`;
+  }
+
+  // ── HTML builders — resumo (meta diária/anual, inalterados) ─────────────────
 
   function _dailyCardHTML() {
     const today    = fmtD(new Date());
     const data     = habitUC.getData();
-    const goal     = data.goalAmount;     // meta efetiva (personalizada ou padrão)
+    const goal     = data.goalAmount;
     const enabled  = data.enabled;
     const amt      = calcTodayAmount(data.logs, today);
     const pct      = Math.min(amt / goal, 1);
@@ -118,49 +142,101 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
     </div>`;
   }
 
-  function _bookCardHTML(book) {
-    const pct      = _pct(book);
-    const isDone   = book.status === 'done';
-    const barColor = isDone ? 'var(--success)' : 'var(--primary)';
-    const dateNote = isDone && book.completedAt
-      ? `<span style="color:var(--muted);font-size:.72rem">concluído em ${_fmtDate(book.completedAt)}</span>`
-      : '';
+  // ── Toolbar: busca, filtro, ordenação, grade/lista ──────────────────────────
 
-    const actionsHTML = isDone
-      ? `<button class="bib-reopen-btn" onclick="bibReopenBook('${esc(book.id)}')">Reabrir</button>`
-      : `<div class="bib-add-row" id="bib-add-row-${esc(book.id)}">
-          <div class="wh-actions" style="margin-bottom:6px">
-            ${habitConfig.presets.map(p =>
-              `<button class="btn btn-ghost btn-sm wh-preset-btn" onclick="bibAddPages('${esc(book.id)}',${p})">+${p}</button>`
-            ).join('')}
-          </div>
-          <div class="wh-custom-row">
-            <input type="number" id="bib-pages-${esc(book.id)}" class="wh-custom-input"
-              min="1" placeholder="ex: 15"
-              onkeydown="if(event.key==='Enter'){bibAddPagesManual('${esc(book.id)}');event.preventDefault()}"/>
-            <span class="wh-custom-unit">pág</span>
-            <button class="btn btn-primary btn-sm" onclick="bibAddPagesManual('${esc(book.id)}')">Adicionar</button>
-          </div>
-        </div>`;
-
-    return `<div class="bib-book-card${isDone ? ' bib-book-card--done' : ''}" id="bib-book-${esc(book.id)}">
-      <div class="bib-book-head">
-        <div class="bib-book-icon">${isDone ? '✅' : '📖'}</div>
-        <div class="bib-book-info">
-          <div class="bib-book-title">${esc(book.title)}</div>
-          <div class="bib-book-meta">${book.pagesRead} / ${book.totalPages} pág · ${pct}% concluído ${dateNote}</div>
-        </div>
-        <div class="bib-book-actions">
-          <button class="calv-action-btn" onclick="bibEditBook('${esc(book.id)}')">Editar</button>
-          <button class="calv-action-btn calv-action-btn--del" onclick="bibRemoveBook('${esc(book.id)}')">Excluir</button>
-        </div>
+  function _toolbarHTML() {
+    return `<div class="bib-toolbar">
+      <input class="bib-search-input" id="bib-search" type="text" placeholder="🔍 Buscar título ou autor..."
+        value="${esc(_query)}" oninput="bibSearch(this.value)"/>
+      <select class="bib-select" onchange="bibSetFilter(this.value)">
+        <option value="all"        ${_statusFilter === 'all'        ? 'selected' : ''}>Todos</option>
+        <option value="quero_ler"  ${_statusFilter === 'quero_ler'  ? 'selected' : ''}>Quero ler</option>
+        <option value="reading"    ${_statusFilter === 'reading'    ? 'selected' : ''}>Lendo</option>
+        <option value="done"       ${_statusFilter === 'done'       ? 'selected' : ''}>Concluídos</option>
+        <option value="abandonado" ${_statusFilter === 'abandonado' ? 'selected' : ''}>Abandonados</option>
+      </select>
+      <select class="bib-select" onchange="bibSetSort(this.value)">
+        <option value="title"    ${_sortBy === 'title'    ? 'selected' : ''}>Título A-Z</option>
+        <option value="author"   ${_sortBy === 'author'   ? 'selected' : ''}>Autor A-Z</option>
+        <option value="progress" ${_sortBy === 'progress' ? 'selected' : ''}>Progresso</option>
+        <option value="recent"   ${_sortBy === 'recent'   ? 'selected' : ''}>Mais recentes</option>
+      </select>
+      <div class="bib-view-toggle">
+        <button class="bib-view-toggle-btn ${_viewMode === 'grid' ? 'active' : ''}" onclick="bibSetViewMode('grid')" title="Grade">▦</button>
+        <button class="bib-view-toggle-btn ${_viewMode === 'list' ? 'active' : ''}" onclick="bibSetViewMode('list')" title="Lista">☰</button>
       </div>
-      <div class="wh-progress-bar" style="margin:8px 0">
-        <div class="wh-progress-fill" style="width:${pct}%;background:${barColor}"></div>
-      </div>
-      ${_editId === book.id ? _editFormHTML(book) : actionsHTML}
     </div>`;
   }
+
+  // ── Cards da estante ─────────────────────────────────────────────────────────
+
+  function _shelfCardHTML(book) {
+    const pct  = calcBookPct(book);
+    const meta = STATUS_META[book.status] || STATUS_META.reading;
+    return `<div class="bib-shelf-card" onclick="bibOpenDetail('${esc(book.id)}')">
+      <div class="bib-cover-wrap">
+        ${_coverHTML(book)}
+        <div class="bib-cover-status" title="${esc(meta.label)}">${meta.icon}</div>
+      </div>
+      <div class="bib-shelf-title">${esc(book.title)}</div>
+      <div class="bib-shelf-pct">${book.status === 'quero_ler' ? 'Na fila' : pct + '% lido'}</div>
+      ${book.rating ? `<div class="bib-shelf-stars">${_starsText(book.rating)}</div>` : ''}
+    </div>`;
+  }
+
+  function _listRowHTML(book) {
+    const pct  = calcBookPct(book);
+    const meta = STATUS_META[book.status] || STATUS_META.reading;
+    const progressText = book.status === 'quero_ler'
+      ? 'Na fila'
+      : `${pct}% · ${book.pagesRead}/${book.totalPages} pág`;
+    return `<div class="bib-list-row" onclick="bibOpenDetail('${esc(book.id)}')">
+      <div class="bib-list-cover">${_coverHTML(book)}</div>
+      <div class="bib-list-info">
+        <div class="bib-list-title">${meta.icon} ${esc(book.title)}</div>
+        <div class="bib-list-meta">${book.author ? esc(book.author) + ' · ' : ''}${progressText}</div>
+      </div>
+      ${book.rating ? `<div class="bib-shelf-stars">${_starsText(book.rating)}</div>` : ''}
+    </div>`;
+  }
+
+  function _gridOrListHTML(items) {
+    if (items.length === 0) return `<div class="bib-empty-filtered">Nenhum livro encontrado.</div>`;
+    return _viewMode === 'list'
+      ? items.map(_listRowHTML).join('')
+      : `<div class="bib-shelf-grid">${items.map(_shelfCardHTML).join('')}</div>`;
+  }
+
+  /** Modo padrão de navegação (sem busca/filtro ativo): agrupa por status. */
+  function _sectionsHTML(books) {
+    const groups = [
+      { key: 'reading',    label: '📖 Lendo Agora',  collapsed: false },
+      { key: 'quero_ler',  label: '🔖 Quero Ler',    collapsed: false },
+      { key: 'done',       label: '✅ Concluídos',    collapsed: true  },
+      { key: 'abandonado', label: '🚫 Abandonados',   collapsed: true  },
+    ];
+    const rendered = groups.map((g) => {
+      const items = books.filter((b) => b.status === g.key);
+      if (items.length === 0) return '';
+      const body = _gridOrListHTML(items);
+      if (!g.collapsed) {
+        return `<div class="bib-section">
+          <div class="bib-section-head">${g.label} (${items.length})</div>
+          ${body}
+        </div>`;
+      }
+      return `<div class="bib-section">
+        <details class="bib-done-details">
+          <summary class="bib-done-summary">${g.label} (${items.length})</summary>
+          <div class="bib-done-list">${body}</div>
+        </details>
+      </div>`;
+    }).join('');
+
+    return rendered || `<div class="bib-empty-section">Nenhum livro na estante ainda. Adicione um livro abaixo.</div>`;
+  }
+
+  // ── Formulários de adicionar/editar ──────────────────────────────────────────
 
   function _addFormHTML() {
     if (!_addFormOpen) return '';
@@ -171,6 +247,15 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
         <input id="bib-form-title" type="text" class="calv-form-input"
           placeholder="ex: Dom Quixote" maxlength="80"
           onkeydown="if(event.key==='Enter'){bibSaveBook();event.preventDefault()}"/>
+      </div>
+      <div class="field">
+        <label class="lbl">Autor (opcional)</label>
+        <input id="bib-form-author" type="text" class="calv-form-input"
+          placeholder="ex: Cervantes" maxlength="80"/>
+      </div>
+      <div class="field">
+        <label class="lbl">URL da capa (opcional)</label>
+        <input id="bib-form-cover" type="text" class="calv-form-input" placeholder="https://..."/>
       </div>
       <div class="field">
         <label class="lbl">Total de páginas</label>
@@ -195,6 +280,16 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
           value="${esc(book.title)}" maxlength="80"/>
       </div>
       <div class="field">
+        <label class="lbl">Autor (opcional)</label>
+        <input id="bib-edit-author-${esc(book.id)}" type="text" class="calv-form-input"
+          value="${esc(book.author)}" maxlength="80"/>
+      </div>
+      <div class="field">
+        <label class="lbl">URL da capa (opcional)</label>
+        <input id="bib-edit-cover-${esc(book.id)}" type="text" class="calv-form-input"
+          value="${esc(book.coverUrl)}" placeholder="https://..."/>
+      </div>
+      <div class="field">
         <label class="lbl">Total de páginas</label>
         <input id="bib-edit-pages-${esc(book.id)}" type="number" class="calv-form-input"
           value="${book.totalPages}" min="1" max="10000"/>
@@ -206,53 +301,110 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
     </div>`;
   }
 
+  // ── Painel de detalhe do livro ────────────────────────────────────────────────
+
+  function _starButtonsHTML(book) {
+    const stars = [1, 2, 3, 4, 5].map((n) =>
+      `<button class="bib-star-btn ${book.rating >= n ? 'filled' : ''}" onclick="bibSetRating('${esc(book.id)}',${n})" title="${n} estrela(s)">★</button>`
+    ).join('');
+    const clear = book.rating
+      ? `<button class="bib-star-btn" style="margin-left:6px;font-size:.72rem;color:var(--muted)" onclick="bibSetRating('${esc(book.id)}',null)">limpar</button>`
+      : '';
+    return stars + clear;
+  }
+
+  function _detailHTML(book) {
+    if (_editId === book.id) {
+      return `<div class="bib-detail">
+        <button class="bib-detail-back" onclick="bibCancelEdit()">← Voltar aos detalhes</button>
+        ${_editFormHTML(book)}
+      </div>`;
+    }
+
+    const pct    = calcBookPct(book);
+    const isDone = book.status === 'done';
+    const doneNote = isDone && book.completedAt
+      ? `<p style="color:var(--success);font-weight:600;margin:10px 0 2px">✅ Concluído em ${_fmtDate(book.completedAt)}</p>`
+      : '';
+
+    return `<div class="bib-detail">
+      <button class="bib-detail-back" onclick="bibCloseDetail()">← Voltar à estante</button>
+      <div class="bib-detail-head">
+        <div class="bib-detail-cover">${_coverHTML(book)}</div>
+        <div>
+          <div class="bib-detail-title">${esc(book.title)}</div>
+          ${book.author ? `<div class="bib-detail-author">${esc(book.author)}</div>` : ''}
+          <div class="bib-stars">${_starButtonsHTML(book)}</div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="lbl">Status</label>
+        <select class="calv-form-input" onchange="bibSetStatus('${esc(book.id)}', this.value)">
+          ${BOOK_STATUSES.map((s) =>
+            `<option value="${s}" ${book.status === s ? 'selected' : ''}>${STATUS_META[s].icon} ${STATUS_META[s].label}</option>`
+          ).join('')}
+        </select>
+      </div>
+
+      <div class="wh-progress-bar" style="margin:10px 0 4px">
+        <div class="wh-progress-fill" style="width:${pct}%;background:${isDone ? 'var(--success)' : 'var(--primary)'}"></div>
+      </div>
+      <div class="bib-book-meta">${book.pagesRead} / ${book.totalPages} pág · ${pct}% concluído</div>
+      ${doneNote}
+
+      ${!isDone ? `
+        <div class="wh-actions" style="margin:12px 0 6px">
+          ${habitConfig.presets.map((p) =>
+            `<button class="btn btn-ghost btn-sm wh-preset-btn" onclick="bibAddPages('${esc(book.id)}',${p})">+${p}</button>`
+          ).join('')}
+        </div>
+        <div class="wh-custom-row">
+          <input type="number" id="bib-pages-${esc(book.id)}" class="wh-custom-input"
+            min="1" placeholder="ex: 15"
+            onkeydown="if(event.key==='Enter'){bibAddPagesManual('${esc(book.id)}');event.preventDefault()}"/>
+          <span class="wh-custom-unit">pág</span>
+          <button class="btn btn-primary btn-sm" onclick="bibAddPagesManual('${esc(book.id)}')">Adicionar</button>
+        </div>` : ''}
+
+      <div class="bib-form-actions" style="margin-top:16px">
+        <button class="calv-action-btn" onclick="bibEditBook('${esc(book.id)}')">Editar</button>
+        <button class="calv-action-btn calv-action-btn--del" onclick="bibRemoveBook('${esc(book.id)}')">Excluir</button>
+      </div>
+    </div>`;
+  }
+
   // ── Render ─────────────────────────────────────────────────────────────────
 
   function render() {
     const el = document.getElementById('biblioteca-content');
     if (!el) return;
 
-    const books   = bookUC.getBooks();
-    const reading = books.filter(b => b.status === 'reading');
-    const done    = books.filter(b => b.status === 'done');
+    const allBooks = bookUC.getBooks();
 
-    const readingHTML = reading.length > 0
-      ? reading.map(_bookCardHTML).join('')
-      : `<div class="bib-empty-section">Nenhum livro em leitura. Adicione um livro abaixo.</div>`;
+    if (_detailId) {
+      const book = allBooks.find((b) => b.id === _detailId);
+      if (book) {
+        el.innerHTML = _detailHTML(book);
+        return;
+      }
+      _detailId = null; // livro foi removido — volta pra estante
+    }
 
-    const doneHTML = done.length > 0
-      ? done.map(_bookCardHTML).join('')
-      : `<div class="bib-empty-section" style="font-size:.82rem">Nenhum livro concluído ainda.</div>`;
+    const filtered = sortBooks(filterBooks(allBooks, { query: _query, status: _statusFilter }), _sortBy);
+    const usingDefaultBrowse = _statusFilter === 'all' && !_query.trim();
+    const bodyHTML = usingDefaultBrowse ? _sectionsHTML(filtered) : _gridOrListHTML(filtered);
 
     el.innerHTML = `
-      <div class="sched-header">
-        <h2>📚 Biblioteca</h2>
-      </div>
-      <div class="bib-summary-row">
-        ${_dailyCardHTML()}
-        ${_annualCardHTML()}
-      </div>
-
-      <div class="bib-section">
-        <div class="bib-section-head">📖 Lendo Agora</div>
-        ${readingHTML}
-      </div>
-
-      <div class="bib-section">
-        <div class="bib-section-head bib-section-head--done">✅ Concluídos (${done.length})</div>
-        <details class="bib-done-details">
-          <summary class="bib-done-summary">Ver livros concluídos</summary>
-          <div class="bib-done-list">${doneHTML}</div>
-        </details>
-      </div>
-
+      <div class="sched-header"><h2>📚 Biblioteca</h2></div>
+      <div class="bib-summary-row">${_dailyCardHTML()}${_annualCardHTML()}</div>
+      ${_toolbarHTML()}
+      ${bodyHTML}
       ${_addFormHTML()}
-
       <button class="btn btn-primary" style="margin-top:8px" onclick="bibOpenAddForm()">
         + Adicionar Livro
       </button>`;
 
-    // Auto-focus on form if open
     if (_addFormOpen) {
       requestAnimationFrame(() => document.getElementById('bib-form-title')?.focus());
     }
@@ -267,64 +419,73 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  function openAddForm() {
-    _addFormOpen = true;
-    _editId = null;
-    render();
-  }
+  function openAddForm() { _addFormOpen = true; _editId = null; render(); }
+  function cancelForm()  { _addFormOpen = false; render(); }
 
-  function cancelForm() {
-    _addFormOpen = false;
-    render();
-  }
-
-  function saveBook(title, totalPages) {
+  function saveBook(title, totalPages, author, coverUrl) {
     const t = (title || '').trim();
     const p = parseInt(totalPages, 10);
     if (!t) return false;
     if (!p || p < 1) return false;
-    bookUC.addBook({ title: t, totalPages: p });
+    bookUC.addBook({ title: t, totalPages: p, author: author || '', coverUrl: coverUrl || '' });
     _addFormOpen = false;
     render();
     return true;
   }
 
-  function openEditForm(id) {
-    _editId = id;
-    _addFormOpen = false;
-    render();
-  }
+  function openEditForm(id) { _editId = id; _addFormOpen = false; render(); }
+  function cancelEdit()     { _editId = null; render(); }
 
-  function cancelEdit() {
-    _editId = null;
-    render();
-  }
-
-  function saveEdit(id, title, totalPages) {
+  function saveEdit(id, title, totalPages, author, coverUrl) {
     const t = (title || '').trim();
     const p = parseInt(totalPages, 10);
-    if (t)   bookUC.editBook(id, { title: t });
-    if (p > 0) bookUC.editBook(id, { totalPages: p });
+    const fields = { author: author || '', coverUrl: coverUrl || '' };
+    if (t) fields.title = t;
+    if (p > 0) fields.totalPages = p;
+    bookUC.editBook(id, fields);
     _editId = null;
     render();
   }
 
   function removeBook(id) {
     bookUC.removeBook(id);
+    if (_detailId === id) _detailId = null;
     render();
   }
 
-  function reopenBook(id) {
-    bookUC.reopenBook(id);
-    render();
-  }
+  function reopenBook(id) { bookUC.reopenBook(id); render(); }
+  function setAnnualGoal(n) { if (n > 0) { bookUC.setAnnualGoal(n); render(); } }
 
-  function setAnnualGoal(n) {
-    if (n > 0) {
-      bookUC.setAnnualGoal(n);
-      render();
+  // ── Busca, filtro, ordenação, grade/lista ─────────────────────────────────
+
+  function setQuery(q) {
+    _query = q || '';
+    render();
+    // Mantém o foco/caret no campo de busca após o re-render completo.
+    const input = document.getElementById('bib-search');
+    if (input) {
+      input.focus();
+      const len = input.value.length;
+      input.setSelectionRange(len, len);
     }
   }
+  function setStatusFilter(s) { _statusFilter = s; render(); }
+  function setSortBy(s)       { _sortBy = s; render(); }
+  function setViewMode(m)     { _viewMode = m; render(); }
+
+  // ── Painel de detalhe ────────────────────────────────────────────────────
+
+  function openDetail(id) {
+    _detailId = id;
+    _editId = null;
+    _addFormOpen = false;
+    // Evita que um formulário de meta deixado aberto reapareça sozinho ao
+    // voltar da tela de detalhe.
+    _dailyEditOpen = false;
+    _annualEditOpen = false;
+    render();
+  }
+  function closeDetail()   { _detailId = null; render(); }
 
   // ── Edição inline de metas ─────────────────────────────────────────────────
 
@@ -334,12 +495,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
     render();
     requestAnimationFrame(() => document.getElementById('bib-daily-goal')?.focus());
   }
-
-  function closeDailySettings() {
-    _dailyEditOpen = false;
-    render();
-  }
-
+  function closeDailySettings() { _dailyEditOpen = false; render(); }
   function saveDailySettings(goal, enabled) {
     const n = parseInt(goal, 10);
     if (n > 0) habitUC.setGoal(n);
@@ -354,12 +510,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
     render();
     requestAnimationFrame(() => document.getElementById('bib-annual-goal')?.focus());
   }
-
-  function closeAnnualEdit() {
-    _annualEditOpen = false;
-    render();
-  }
-
+  function closeAnnualEdit() { _annualEditOpen = false; render(); }
   function saveAnnualGoal(n) {
     if (n > 0) bookUC.setAnnualGoal(n);
     _annualEditOpen = false;
@@ -372,6 +523,8 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig }) {
     openEditForm, cancelEdit, saveEdit,
     removeBook, reopenBook,
     setAnnualGoal,
+    openDetail, closeDetail,
+    setQuery, setStatusFilter, setSortBy, setViewMode,
     openDailySettings, closeDailySettings, saveDailySettings,
     openAnnualEdit, closeAnnualEdit, saveAnnualGoal,
   };

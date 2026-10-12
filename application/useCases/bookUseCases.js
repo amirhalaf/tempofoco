@@ -1,5 +1,6 @@
-import { createBook } from '../../domain/entities/book.js';
-import { fmtD }       from '../../shared/utils.js';
+import { createBook }                                        from '../../domain/entities/book.js';
+import { applyPages, applyStatusChange, calcBookCompletionBonus } from '../../domain/services/bookProgressCalculator.js';
+import { isValidImageUrl }                                   from '../../shared/utils.js';
 
 const DEFAULT_ANNUAL_GOAL = 12;
 
@@ -9,17 +10,33 @@ function _buildDefault() {
 
 /**
  * Use cases da Biblioteca.
- * @param {{ repository }} _
+ * @param {{ repository, playerUC, notifier }} _
+ * - playerUC/notifier são usados exclusivamente para o bônus de conclusão de
+ *   livro (regra #12) — o XP de progresso diário continua 100% no hábito
+ *   "Leitura" (habitUseCases), que não é tocado por este arquivo.
  */
-export function makeBookUseCases({ repository }) {
+export function makeBookUseCases({ repository, playerUC, notifier }) {
 
   function _load() {
-    const raw = repository.load();
-    return raw ? { ..._buildDefault(), ...raw } : _buildDefault();
+    const raw  = repository.load();
+    const data = raw ? { ..._buildDefault(), ...raw } : _buildDefault();
+    // Normaliza cada livro via createBook: livros antigos (v1) ganham os
+    // campos novos (author/coverUrl/rating/xpBonusClaimed) com default
+    // seguro, sem perder nenhum dado existente.
+    data.books = data.books.map(createBook);
+    return data;
   }
 
   function _save(data) {
     repository.save(data);
+  }
+
+  /** Concede o bônus de conclusão (uma vez por livro) e notifica o jogador. */
+  function _grantCompletionBonus(book) {
+    const bonus = calcBookCompletionBonus();
+    const xpResult = playerUC.addXp(bonus);
+    notifier.notify(`📚 "${book.title}" concluído! +${bonus} XP 🎉`, 'ok');
+    return xpResult;
   }
 
   /** Retorna todos os livros (lista completa). */
@@ -34,9 +51,14 @@ export function makeBookUseCases({ repository }) {
   }
 
   /** Adiciona novo livro. */
-  function addBook({ title, totalPages }) {
+  function addBook({ title, totalPages, author, coverUrl }) {
     const data = _load();
-    const book = createBook({ title, totalPages });
+    const book = createBook({
+      title,
+      totalPages,
+      author,
+      coverUrl: isValidImageUrl(coverUrl) ? coverUrl : '',
+    });
     data.books.push(book);
     _save(data);
     return book;
@@ -51,42 +73,79 @@ export function makeBookUseCases({ repository }) {
 
   /**
    * Adiciona páginas lidas a um livro.
-   * Se totalPages for atingido, marca como concluído.
-   * @returns {{ book: Book, completed: boolean }}
+   * Se totalPages for atingido, marca como concluído e concede o bônus de
+   * XP de conclusão — uma única vez por livro (domain/bookProgressCalculator
+   * garante a idempotência via book.xpBonusClaimed).
+   * @returns {{ book: object|null, completed: boolean, bonusAwarded: boolean, xpResult?: object }}
    */
   function addPages(bookId, pages) {
-    if (!pages || pages <= 0) return { book: null, completed: false };
+    if (!pages || pages <= 0) return { book: null, completed: false, bonusAwarded: false };
     const data = _load();
     const book = data.books.find(b => b.id === bookId);
-    if (!book) return { book: null, completed: false };
+    if (!book) return { book: null, completed: false, bonusAwarded: false };
 
-    book.pagesRead = Math.min(book.pagesRead + pages, book.totalPages);
-
-    let completed = false;
-    if (book.pagesRead >= book.totalPages && book.status === 'reading') {
-      book.status      = 'done';
-      book.completedAt = new Date().toISOString();
-      completed        = true;
-    }
-
+    const result = applyPages(book, pages);
+    Object.assign(book, result.book);
     _save(data);
-    return { book, completed };
+
+    if (result.bonusAwarded) {
+      const xpResult = _grantCompletionBonus(book);
+      return { book, completed: true, bonusAwarded: true, xpResult };
+    }
+    return { book, completed: result.completed, bonusAwarded: false };
   }
 
-  /** Edita título e/ou total de páginas de um livro. */
-  function editBook(id, { title, totalPages }) {
+  /**
+   * Troca o status manualmente (quero_ler | reading | done | abandonado).
+   * Marcar como 'done' passa pela mesma regra de conclusão do addPages —
+   * não é possível ganhar o bônus de novo saindo e voltando para 'done'.
+   * @returns {{ book: object|null, bonusAwarded: boolean, xpResult?: object }}
+   */
+  function setStatus(id, newStatus) {
+    const data = _load();
+    const book = data.books.find(b => b.id === id);
+    if (!book) return { book: null, bonusAwarded: false };
+
+    const result = applyStatusChange(book, newStatus);
+    Object.assign(book, result.book);
+    _save(data);
+
+    if (result.bonusAwarded) {
+      const xpResult = _grantCompletionBonus(book);
+      return { book, bonusAwarded: true, xpResult };
+    }
+    return { book, bonusAwarded: false };
+  }
+
+  /** Define a avaliação pessoal (1-5 estrelas) ou limpa (null). */
+  function setRating(id, stars) {
     const data = _load();
     const book = data.books.find(b => b.id === id);
     if (!book) return;
-    if (title      !== undefined) book.title      = String(title).trim();
+    const n = Number(stars);
+    book.rating = Number.isInteger(n) && n >= 1 && n <= 5 ? n : null;
+    _save(data);
+  }
+
+  /**
+   * Edita título, páginas, autor e/ou capa — correção de dados, não um
+   * evento de conclusão: nunca concede o bônus de XP nem altera
+   * xpBonusClaimed. Só força o status para 'reading' se o livro estava
+   * 'done' e a redução de totalPages o tirou da conclusão; não força
+   * 'reading' em livros 'quero_ler'/'abandonado'.
+   */
+  function editBook(id, { title, totalPages, author, coverUrl }) {
+    const data = _load();
+    const book = data.books.find(b => b.id === id);
+    if (!book) return;
+    if (title      !== undefined) book.title  = String(title).trim();
+    if (author     !== undefined) book.author = String(author || '').trim();
+    if (coverUrl   !== undefined) book.coverUrl = isValidImageUrl(coverUrl) ? coverUrl.trim() : '';
     if (totalPages !== undefined) {
       const pages = Math.max(Number(totalPages) || 1, 1);
       book.totalPages = pages;
       book.pagesRead  = Math.min(book.pagesRead, pages);
-      if (book.pagesRead >= pages) {
-        book.status      = 'done';
-        book.completedAt = book.completedAt ?? new Date().toISOString();
-      } else {
+      if (book.pagesRead < pages && book.status === 'done') {
         book.status      = 'reading';
         book.completedAt = null;
       }
@@ -94,7 +153,7 @@ export function makeBookUseCases({ repository }) {
     _save(data);
   }
 
-  /** Marca livro como lendo (reabre um concluído). */
+  /** Marca livro como lendo (reabre um concluído ou um item da wishlist). */
   function reopenBook(id) {
     const data = _load();
     const book = data.books.find(b => b.id === id);
@@ -130,7 +189,7 @@ export function makeBookUseCases({ repository }) {
   return {
     getBooks, getCurrentBook,
     addBook, removeBook, editBook, reopenBook,
-    addPages,
+    addPages, setStatus, setRating,
     getAnnualStats, setAnnualGoal,
   };
 }

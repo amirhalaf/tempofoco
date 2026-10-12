@@ -59,9 +59,10 @@ export const PRIO_WEIGHT = { alta: 3, media: 2, baixa: 1 };
 
 // XP concedido por ação de gamificação
 export const XP_CONFIG = {
-  STAGE:          { pesquisa: 12, leitura: 10, escrita: 10, revisao: 8 },
-  POMODORO_BONUS: 5,
-  XP_PER_LEVEL:   100, // xpNecessario = level * XP_PER_LEVEL
+  STAGE:                  { pesquisa: 12, leitura: 10, escrita: 10, revisao: 8 },
+  POMODORO_BONUS:         5,
+  XP_PER_LEVEL:           100, // xpNecessario = level * XP_PER_LEVEL
+  BOOK_COMPLETION_BONUS:  100, // bônus único por livro concluído na Biblioteca
 };
 
 /**

@@ -15,6 +15,7 @@ Factories que criam objetos de domínio com valores padrão e validação:
 | `energySlot.js` | `createEnergySlot(fields)` | `id, start, end, level` — também exporta `DEFAULT_ENERGY_SLOTS` (7 faixas cobrindo 24h) |
 | `session.js` | `createSession(fields)` | `id, taskId, taskName, color, stage, energy, startTime, endTime, sessionMins, date, rescheduled` — também exporta `SESSION_STATES` |
 | `grade.js` | `createGrade(fields)` | `id, subject, value, maxValue, date` |
+| `book.js` | `createBook(fields)` | `id, title, author, totalPages, pagesRead, status, coverUrl, rating, addedAt, completedAt, xpBonusClaimed` — também exporta `BOOK_STATUSES` (`quero_ler\|reading\|done\|abandonado`). Normaliza livros antigos (v1) com defaults seguros para os campos novos. |
 
 `isValidTask(task)` em `task.js` retorna `true` se `name.trim() && hours > 0`.
 
@@ -62,3 +63,11 @@ Janela permitida: 06:00–23:00 (840 a 1380 min). Encontra gaps entre blocos de 
 **Algoritmo principal** (`scheduleGenerator.js`)
 `generateSchedule({ tasks, routine, energy, cfg })` → `ScheduleDay[]`
 Passos: ordenar por urgência → expandir em units → pré-calcular slots por dia → distribuir por targetPerDay → alocar com pickBestUnit.
+
+**Regra #12 — Progresso e conclusão de livros** (`bookProgressCalculator.js`)
+Ponto único de verdade sobre quando um livro da Biblioteca é considerado concluído e quando o bônus de XP de conclusão (`XP_CONFIG.BOOK_COMPLETION_BONUS`) pode ser pago.
+- `applyPages(book, pages)` — soma páginas lidas (nunca excede `totalPages`); se cruzar o total, marca `status: 'done'`.
+- `applyStatusChange(book, newStatus)` — troca manual de status; marcar como `'done'` força `pagesRead = totalPages`.
+- Idempotência: ambos passam pela mesma checagem de `book.xpBonusClaimed` — o bônus é concedido uma única vez por livro, permanentemente, mesmo que o livro seja reaberto e concluído de novo. `addPages` e `setStatus` em `bookUseCases.js` nunca decidem conclusão por conta própria — sempre delegam a este serviço.
+- Não interfere no XP de progresso diário do hábito "Leitura" (`habitUseCases.js` + `xpCalculator.js`), que continua sendo o único responsável por esse fluxo.
+Busca/filtro/ordenação da estante ficam em `bookFilter.js` (`filterBooks`, `sortBooks`).

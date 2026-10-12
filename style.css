@@ -920,6 +920,95 @@ details[open] .bib-done-summary::before { content:'▼ '; }
   display:flex; gap:8px; justify-content:flex-end; margin-top:12px;
 }
 
+/* ── Biblioteca — toolbar (busca, filtro, ordenação, grade/lista) ── */
+.bib-toolbar {
+  display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px;
+}
+.bib-search-input {
+  flex:1; min-width:160px; padding:8px 12px; border:1px solid var(--border);
+  border-radius:var(--r-sm); background:var(--card); color:var(--text); font-size:.85rem;
+}
+.bib-search-input:focus { border-color:var(--primary); outline:none; }
+.bib-select {
+  padding:8px 10px; border:1px solid var(--border); border-radius:var(--r-sm);
+  background:var(--card); color:var(--text); font-size:.82rem; cursor:pointer;
+}
+.bib-view-toggle { display:flex; gap:4px; }
+.bib-view-toggle-btn {
+  padding:7px 10px; border:1px solid var(--border); border-radius:var(--r-sm);
+  background:var(--card); color:var(--muted); cursor:pointer; font-size:.85rem;
+  transition:all .2s;
+}
+.bib-view-toggle-btn.active { color:var(--primary); border-color:var(--primary); background:rgba(108,99,255,.1); }
+
+/* ── Biblioteca — estante visual (grade) ── */
+.bib-shelf-grid {
+  display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:14px;
+}
+.bib-shelf-card {
+  cursor:pointer; background:var(--card); border:1px solid var(--border);
+  border-radius:var(--r); padding:10px; transition:border-color .2s, transform .2s;
+  animation:fup .3s ease both;
+}
+.bib-shelf-card:hover { border-color:var(--primary); transform:translateY(-2px); }
+.bib-shelf-title {
+  font-size:.8rem; font-weight:700; margin-bottom:4px;
+  display:-webkit-box; -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+.bib-shelf-pct   { font-size:.7rem; color:var(--muted); }
+.bib-shelf-stars { font-size:.72rem; color:var(--yellow); margin-top:2px; letter-spacing:1px; }
+
+.bib-cover-wrap {
+  position:relative; width:100%; aspect-ratio:2/3; border-radius:var(--r-sm);
+  overflow:hidden; background:var(--border); margin-bottom:8px;
+}
+.bib-cover-img { width:100%; height:100%; object-fit:cover; display:block; }
+.bib-cover-placeholder {
+  width:100%; height:100%; display:flex; align-items:center; justify-content:center;
+  font-size:2rem; background:linear-gradient(135deg, rgba(108,99,255,.18), rgba(79,172,254,.18));
+  color:var(--primary);
+}
+.bib-cover-status {
+  position:absolute; top:6px; right:6px; font-size:.95rem;
+  background:rgba(0,0,0,.45); border-radius:50%; width:24px; height:24px;
+  display:flex; align-items:center; justify-content:center;
+}
+
+/* ── Biblioteca — visualização em lista ── */
+.bib-list-row {
+  display:flex; align-items:center; gap:12px; cursor:pointer;
+  background:var(--card); border:1px solid var(--border); border-radius:var(--r);
+  padding:10px 14px; margin-bottom:8px; transition:border-color .2s;
+}
+.bib-list-row:hover { border-color:var(--primary); }
+.bib-list-cover { width:36px; height:52px; border-radius:4px; overflow:hidden; flex-shrink:0; position:relative; }
+.bib-list-info  { flex:1; min-width:0; }
+.bib-list-title { font-weight:700; font-size:.88rem; }
+.bib-list-meta  { font-size:.72rem; color:var(--muted); }
+
+.bib-empty-filtered { text-align:center; color:var(--muted); font-size:.87rem; padding:28px 0; }
+
+/* ── Biblioteca — painel de detalhe do livro ── */
+.bib-detail {
+  background:var(--card); border:1px solid var(--border); border-radius:var(--r);
+  padding:20px; animation:fup .3s ease both;
+}
+.bib-detail-back {
+  background:none; border:none; color:var(--muted); cursor:pointer;
+  font-size:.82rem; margin-bottom:14px; padding:0;
+}
+.bib-detail-back:hover { color:var(--primary); }
+.bib-detail-head  { display:flex; gap:16px; margin-bottom:16px; }
+.bib-detail-cover { width:100px; flex-shrink:0; aspect-ratio:2/3; border-radius:var(--r-sm); overflow:hidden; position:relative; }
+.bib-detail-title  { font-size:1.05rem; font-weight:700; margin-bottom:2px; }
+.bib-detail-author { font-size:.85rem; color:var(--muted); margin-bottom:8px; }
+
+.bib-stars { display:inline-flex; gap:2px; align-items:center; }
+.bib-star-btn {
+  background:none; border:none; cursor:pointer; font-size:1.1rem; color:var(--border); padding:0; line-height:1;
+}
+.bib-star-btn.filled { color:var(--yellow); }
+
 /* ── Print ── */
 @media print {
   #sidebar,#menu-toggle,#sidebar-overlay,#confirm-modal,.toast,

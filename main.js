@@ -2,7 +2,7 @@
 // Único arquivo que conhece todas as camadas.
 // Responsabilidade: instanciar, injetar dependências e expor handlers globais.
 
-import { fmtD }                           from './shared/index.js';
+import { fmtD, raiseUidFloor }            from './shared/index.js';
 import { calcTodayAmount }               from './domain/services/habitStreakCalculator.js';
 import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
 import { DEFAULT_ENERGY_SLOTS, createPlayer, calcSessionXp, PLAYER_CLASSES } from './domain/index.js';
@@ -92,7 +92,7 @@ const waterUC    = makeHabitUseCases({ repository: waterRepo,    config: HABIT_C
 const leituraUC  = makeHabitUseCases({ repository: leituraRepo,  config: HABIT_CONFIGS.leitura,  playerUC, notifier });
 const academiaUC = makeHabitUseCases({ repository: academiaRepo, config: HABIT_CONFIGS.academia, playerUC, notifier });
 const creatinhaUC = makeHabitUseCases({ repository: creatinaRepo, config: HABIT_CONFIGS.creatina, playerUC, notifier });
-const bookUC     = makeBookUseCases({ repository: bookRepo });
+const bookUC     = makeBookUseCases({ repository: bookRepo, playerUC, notifier });
 
 
 // ── Renderers (instanciados antes dos use cases que precisam de callback) ─────
@@ -630,31 +630,73 @@ window.leituraClaim = () => {
 window.bibOpenAddForm = () => readingVC.openAddForm();
 window.bibCancelForm  = () => readingVC.cancelForm();
 window.bibSaveBook    = () => {
-  const title = document.getElementById('bib-form-title')?.value || '';
-  const pages = document.getElementById('bib-form-pages')?.value || '';
-  if (!readingVC.saveBook(title, pages)) {
+  const title    = document.getElementById('bib-form-title')?.value  || '';
+  const pages    = document.getElementById('bib-form-pages')?.value  || '';
+  const author   = document.getElementById('bib-form-author')?.value || '';
+  const coverUrl = document.getElementById('bib-form-cover')?.value  || '';
+  if (!readingVC.saveBook(title, pages, author, coverUrl)) {
     notifier.notify('Preencha título e número de páginas.', 'err');
+    return;
   }
+  leituraRend.render(); // "livro atual" na aside pode ter mudado
 };
 window.bibEditBook  = (id) => readingVC.openEditForm(id);
 window.bibCancelEdit = () => readingVC.cancelEdit();
 window.bibSaveEdit  = (id) => {
-  const title = document.getElementById(`bib-edit-title-${id}`)?.value || '';
-  const pages = document.getElementById(`bib-edit-pages-${id}`)?.value || '';
-  readingVC.saveEdit(id, title, pages);
+  const title    = document.getElementById(`bib-edit-title-${id}`)?.value  || '';
+  const pages    = document.getElementById(`bib-edit-pages-${id}`)?.value  || '';
+  const author   = document.getElementById(`bib-edit-author-${id}`)?.value || '';
+  const coverUrl = document.getElementById(`bib-edit-cover-${id}`)?.value  || '';
+  readingVC.saveEdit(id, title, pages, author, coverUrl);
+  leituraRend.render(); // título/progresso do "livro atual" pode ter mudado
 };
 window.bibRemoveBook = (id) => {
-  if (confirm('Remover este livro?')) readingVC.removeBook(id);
+  if (confirm('Remover este livro?')) {
+    readingVC.removeBook(id);
+    leituraRend.render(); // livro removido pode ter sido o "livro atual" exibido
+  }
 };
-window.bibReopenBook = (id) => readingVC.reopenBook(id);
+window.bibReopenBook = (id) => {
+  readingVC.reopenBook(id);
+  leituraRend.render();
+};
+
+// Busca, filtro, ordenação e alternância grade/lista da estante
+window.bibSearch       = (q)    => readingVC.setQuery(q);
+window.bibSetFilter    = (s)    => readingVC.setStatusFilter(s);
+window.bibSetSort      = (s)    => readingVC.setSortBy(s);
+window.bibSetViewMode  = (mode) => readingVC.setViewMode(mode);
+
+// Painel de detalhe do livro
+window.bibOpenDetail  = (id) => readingVC.openDetail(id);
+window.bibCloseDetail = ()   => readingVC.closeDetail();
 
 // Adicionar páginas via livro — sincroniza também o hábito diário de leitura
 window.bibAddPages = (bookId, pages) => {
-  const { book, completed } = bookUC.addPages(bookId, pages);
-  leituraUC.addAmount(pages);         // sincroniza meta diária
+  // Sincroniza a meta diária primeiro: se o livro também completar (bônus de
+  // conclusão), o toast do bônus — mais raro e importante — é o que fica
+  // visível por último (o toast é único, sem fila).
+  leituraUC.addAmount(pages);
+  const { bonusAwarded, xpResult } = bookUC.addPages(bookId, pages);
   leituraRend.render();
   readingVC.render();
-  if (completed) notifier.notify(`📚 "${book.title}" concluído! 🎉`, 'ok');
+  // bonusAwarded: bônus de conclusão (+100 XP, uma vez por livro) já foi
+  // concedido e notificado pelo próprio bookUC — só atualiza o painel do jogador.
+  if (bonusAwarded) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
+};
+
+// Troca manual de status (quero_ler | reading | done | abandonado)
+window.bibSetStatus = (bookId, status) => {
+  const { bonusAwarded, xpResult } = bookUC.setStatus(bookId, status);
+  leituraRend.render();
+  readingVC.render();
+  if (bonusAwarded) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
+};
+
+// Avaliação pessoal (1-5 estrelas)
+window.bibSetRating = (bookId, stars) => {
+  bookUC.setRating(bookId, stars);
+  readingVC.render();
 };
 window.bibAddPagesManual = (bookId) => {
   const input = document.getElementById(`bib-pages-${bookId}`);
@@ -710,10 +752,44 @@ window.toggleTheme = function () {
 
 // ── Bootstrap ─────────────────────────────────────────────────────────────────
 
+/**
+ * Regra #11 (anti-colisão de IDs) estende-se além do sched_v2: livros,
+ * hábitos e eventos do Calendário vivem em chaves de storage separadas e
+ * também usam uid() — sem elevar o contador por eles aqui, um reload pode
+ * reemitir um ID já usado por um registro existente nessas chaves (bug:
+ * dois livros com o mesmo id fazem o painel de detalhe sempre abrir o
+ * primeiro que bate no find(), não o livro clicado).
+ */
+function _raiseUidFloorFromAuxStorage() {
+  // Defensivo: cada .load() devolve o que estiver salvo, sem validar forma —
+  // se alguma chave estiver corrompida (ex: localStorage editado à mão) o
+  // formato pode não ser um array. Isso roda no boot, então um throw aqui
+  // trava o app inteiro — mais vale ignorar a fonte corrompida do que
+  // quebrar a inicialização.
+  const safeIds = (arr, pick) => (Array.isArray(arr) ? arr.map(pick).filter(Boolean) : []);
+
+  try {
+    const bookData  = bookRepo.load();
+    const bookIds   = safeIds(bookData?.books, (b) => b.id);
+
+    const calEvents = calRepo.load();
+    const calIds    = safeIds(calEvents, (e) => e.id);
+
+    const habitIds = [waterRepo, leituraRepo, academiaRepo, creatinaRepo]
+      .flatMap((repo) => safeIds(repo.load()?.logs, (l) => l.id));
+
+    raiseUidFloor([...bookIds, ...calIds, ...habitIds]);
+  } catch {
+    // Pior caso: contador não é elevado por essas fontes neste boot — ainda
+    // assim mais seguro do que impedir o app de carregar.
+  }
+}
+
 (function init() {
   _initTheme();
   const saved = repository.load();
   if (saved) setState({ ..._state, ...saved, player: { ...createPlayer(), ...saved.player } });
+  _raiseUidFloorFromAuxStorage();
 
   const today = new Date();
   if (!getState().cfg.start || !getState().cfg.exam) {

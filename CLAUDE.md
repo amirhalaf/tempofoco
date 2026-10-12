@@ -89,3 +89,4 @@ All `onclick="..."` attributes in `index.html` call `window.*` functions. **All*
 | 9 | Grade: ≥70% green, 50–69% yellow, <50% red | `gradeAnalyzer.js` |
 | 10 | Single Pomodoro timer, auto-done on zero, no re-render on tick | `intervalTimerDriver.js` + `timerUseCases.js` |
 | 11 | localStorage key `sched_v2`, anti-collision ID floor on load | `localStorageRepository.js` |
+| 12 | Book progress/completion is the single source of truth for the one-time +100 XP completion bonus (idempotent via `xpBonusClaimed`); daily reading XP stays owned by the "Leitura" habit | `bookProgressCalculator.js` |

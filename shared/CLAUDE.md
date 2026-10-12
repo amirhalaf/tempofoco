@@ -19,7 +19,8 @@ Constantes imutáveis globais da aplicação:
 ## utils.js
 Funções puras sem efeitos colaterais:
 - `uid()` — gera ID incremental único como string (ex: `"42"`)
-- `setUidFloor(state)` — após carregar do localStorage, lê todos os IDs do estado e avança o contador interno para evitar colisão (Regra #11)
+- `raiseUidFloor(ids)` — eleva o contador interno acima do maior ID de uma lista plana; nunca abaixa. Usado por `setUidFloor` e, no boot de `main.js`, para qualquer fonte de dados fora do `sched_v2` (livros, hábitos, calendário) — sem isso, IDs dessas fontes podem colidir após um reload (Regra #11)
+- `setUidFloor(state)` — após carregar do localStorage, lê todos os IDs do estado principal (`sched_v2`) e chama `raiseUidFloor` (Regra #11)
 - `t2m(hhmm)` — converte `"HH:MM"` para minutos desde meia-noite
 - `m2t(mins)` — converte minutos desde meia-noite para `"HH:MM"`
 - `addM(hhmm, mins)` — soma minutos a um horário, retorna `"HH:MM"`
