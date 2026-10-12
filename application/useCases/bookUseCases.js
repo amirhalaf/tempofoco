@@ -3,7 +3,7 @@ import { applyPages, applyStatusChange, calcBookCompletionBonus } from '../../do
 import {
   getGoalBookIds, addBookToGoal, removeBookFromGoal, calcGoalShelfStats,
 }                                                             from '../../domain/services/annualGoalShelf.js';
-import { isValidImageUrl }                                   from '../../shared/utils.js';
+import { isValidImageUrl, asArray }                          from '../../shared/utils.js';
 
 const DEFAULT_ANNUAL_GOAL = 12;
 
@@ -30,7 +30,9 @@ export function makeBookUseCases({ repository, playerUC, notifier }) {
     // Normaliza cada livro via createBook: livros antigos (v1) ganham os
     // campos novos (author/coverUrl/rating/xpBonusClaimed) com default
     // seguro, sem perder nenhum dado existente.
-    data.books = data.books.map(createBook);
+    // asArray() + filter(null) protegem contra `books` corrompido (não-array,
+    // ou contendo elementos null) sem lançar exceção (BUG-02 da auditoria).
+    data.books = asArray(data.books).filter((b) => b != null).map(createBook);
     return data;
   }
 

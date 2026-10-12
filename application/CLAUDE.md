@@ -65,6 +65,7 @@ uc.doSomething(params); // modifica _state via setState, persiste via repository
 - `addToGoalShelf(bookId, year?)`/`removeFromGoalShelf(bookId, year?)` — `year` default é o ano corrente (`String(new Date().getFullYear())`)
 - `getGoalShelf(year?)` → `Book[]` dos selecionados (filtra IDs órfãos); `getGoalShelfStats(year?)` → `{ selected, completed }`; `getGoalShelfYears()` → anos com seleção salva
 - Nunca lê nem altera `annualGoal`/`getAnnualStats()` — são dois indicadores independentes sobre o mesmo `biblioteca_v1`
+- `_load()` normaliza `books` via `asArray()` (`shared/utils.js`) + descarta elementos `null` antes de `createBook` — formato corrompido em `localStorage` (não-array, string, número, elemento `null`) recupera pra biblioteca vazia em vez de lançar exceção (BUG-02 da auditoria técnica)
 
 ### reviewUseCases.js
 `makeReviewUseCases({ repository, bookUC })` → `{ getReviews, getReviewsForBook, addReview, editReview, removeReview, removeReviewsForBook }` (Regra #13)
@@ -72,10 +73,12 @@ uc.doSomething(params); // modifica _state via setState, persiste via repository
 - `addReview`/`editReview` validam via `domain/services/reviewValidator.js`; retornam `{ success, review? , error?: 'text'|'page'|'book'|'notfound' }`
 - `editReview` nunca reatribui `createdAt`; sempre atualiza `updatedAt`
 - `removeReviewsForBook(bookId)` é chamado por `main.js` junto de `bookUC.removeBook(id)` — exclusão em cascata orquestrada no composition root, não dentro do use case (evitaria dependência circular `bookUC ↔ reviewUC`)
+- `_load()` normaliza `reviews` via `asArray()` + descarta elementos `null` — mesma proteção de `bookUseCases.js` contra formato corrompido (BUG-02 da auditoria técnica)
 
 ### habitUseCases.js
 `makeHabitUseCases({ repository, config, playerUC, notifier })` → genérico, compartilhado por água/leitura/academia/creatina.
 - `addAmount(amount, meta?)` — `meta.sourceBookId` é opcional (Regra #15); só o hábito "Leitura" o usa, via `main.js` (`bibAddPages`). Água/academia/creatina continuam chamando `addAmount(amount)` sem segundo argumento, comportamento idêntico ao de antes — o parâmetro nunca entra em `calcProgressXp`/`calcXpReward`.
+- `_load()` normaliza `logs` e `completedDates` via `asArray()` (`logs` também descarta elementos `null`) — formato corrompido em `localStorage` recupera pro estado vazio em vez de lançar exceção (BUG-02 da auditoria técnica)
 
 ### readingHistoryUseCases.js
 `makeReadingHistoryUseCases({ leituraUC, bookUC })` → `{ getDailyHistory, getMonthlyHistory, getAverageOnActiveDays, getRecentEntries, getBooksCompletedThisYear }` (Regra #15)

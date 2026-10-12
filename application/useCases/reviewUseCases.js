@@ -1,5 +1,6 @@
 import { createReview }                      from '../../domain/entities/review.js';
 import { isValidReviewText, isValidReviewPage } from '../../domain/services/reviewValidator.js';
+import { asArray }                           from '../../shared/utils.js';
 
 function _buildDefault() {
   return { reviews: [] };
@@ -18,8 +19,9 @@ export function makeReviewUseCases({ repository, bookUC }) {
     const raw  = repository.load();
     const data = raw ? { ..._buildDefault(), ...raw } : _buildDefault();
     // Normaliza cada resenha via createReview — mesma estratégia de
-    // retrocompatibilidade usada em bookUseCases._load().
-    data.reviews = data.reviews.map(createReview);
+    // retrocompatibilidade usada em bookUseCases._load(). asArray() +
+    // filter(null) protegem contra `reviews` corrompido (BUG-02 da auditoria).
+    data.reviews = asArray(data.reviews).filter((r) => r != null).map(createReview);
     return data;
   }
 

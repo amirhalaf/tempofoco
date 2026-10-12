@@ -5,7 +5,7 @@ import {
 } from '../../domain/services/habitStreakCalculator.js';
 import { calcXpReward, calcProgressXp } from '../../domain/services/xpCalculator.js';
 import { createHabitLog } from '../../domain/entities/habitLog.js';
-import { fmtD }           from '../../shared/utils.js';
+import { fmtD, asArray }  from '../../shared/utils.js';
 
 /**
  * Use case genérico de hábitos.
@@ -17,6 +17,12 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
   function _load() {
     const raw  = repository.load();
     const data = raw ? { ...buildDefaultHabitData(), ...raw } : buildDefaultHabitData();
+    // asArray() + filter(null) protegem contra `logs`/`completedDates`
+    // corrompidos (não-array, ou elementos null) sem lançar exceção — os
+    // demais campos são números/strings simples, já tolerantes a formato
+    // inesperado nas contas onde entram (BUG-02 da auditoria).
+    data.logs           = asArray(data.logs).filter((l) => l != null);
+    data.completedDates = asArray(data.completedDates);
     return checkStreakReset(data, fmtD(new Date()));
   }
 

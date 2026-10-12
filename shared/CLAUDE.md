@@ -27,3 +27,4 @@ Funções puras sem efeitos colaterais:
 - `fmtTime(totalMins)` — formata duração como `"Xh Ymin"` ou `"Ymin"`
 - `fmtD(date)` — formata `Date` para `"YYYY-MM-DD"` (compatível com `<input type="date">`)
 - `esc(str)` — escapa caracteres HTML (`<>&"`) para uso seguro em innerHTML
+- `asArray(value)` — normaliza qualquer valor pra array (não-array vira `[]`), sem lançar exceção; usado pelos `_load()` de `bookUseCases.js`/`reviewUseCases.js`/`habitUseCases.js` pra resistir a formato corrompido em `localStorage` (BUG-02 da auditoria técnica)

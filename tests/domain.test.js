@@ -8,7 +8,7 @@ import { expandTaskToUnits }                        from '../domain/services/tas
 import { createBook }                               from '../domain/entities/book.js';
 import { calcBookPct, applyPages, applyStatusChange, calcPagesToApply } from '../domain/services/bookProgressCalculator.js';
 import { filterBooks, sortBooks }                   from '../domain/services/bookFilter.js';
-import { isValidImageUrl, setUidFloor, raiseUidFloor, uid } from '../shared/utils.js';
+import { isValidImageUrl, setUidFloor, raiseUidFloor, uid, asArray } from '../shared/utils.js';
 import { createReview }                             from '../domain/entities/review.js';
 import {
   isValidReviewText, isValidReviewPage,
@@ -374,6 +374,21 @@ test('rejeita string vazia ou inválida', () => {
   assert.equal(isValidImageUrl('nem-url'), false);
 });
 
+// ── asArray (BUG-02, auditoria) ──────────────────────────────────────────────
+console.log('\n[asArray]');
+
+test('asArray preserva um array válido', () => {
+  assert.deepEqual(asArray([1, 2, 3]), [1, 2, 3]);
+});
+
+test('asArray normaliza null/undefined/string/número/objeto pra array vazio', () => {
+  assert.deepEqual(asArray(null), []);
+  assert.deepEqual(asArray(undefined), []);
+  assert.deepEqual(asArray('oops'), []);
+  assert.deepEqual(asArray(42), []);
+  assert.deepEqual(asArray({ a: 1 }), []);
+});
+
 // ── Regressão — colisão de IDs entre sched_v2 e dados fora dele ─────────────
 // Bug real reportado: dois livros ("Verity" e "1984") acabaram com o mesmo
 // `id` depois de um reload, porque setUidFloor() só conhecia o sched_v2 e
@@ -579,6 +594,29 @@ test('livro antigo sem campos novos é normalizado ao carregar resenhas (compati
   assert.equal(review.updatedAt, review.createdAt); // normalizado com default seguro
 });
 
+// ── reviewUseCases — resiliência a dado corrompido (BUG-02, auditoria) ─────
+console.log('\n[reviewUseCases — resiliência a dado corrompido]');
+
+test('reviews: null não lança exceção — recupera pra lista vazia', () => {
+  const uc = makeReviewUseCases({ repository: _fakeRepo({ reviews: null }), bookUC: _fakeBookUC([{ id: 'b1', totalPages: 100 }]) });
+  assert.deepEqual(uc.getReviews(), []);
+});
+
+test('reviews: número não lança exceção — recupera pra lista vazia', () => {
+  const uc = makeReviewUseCases({ repository: _fakeRepo({ reviews: 99 }), bookUC: _fakeBookUC([{ id: 'b1', totalPages: 100 }]) });
+  assert.deepEqual(uc.getReviews(), []);
+});
+
+test('reviews: array com elemento null não lança exceção — descarta só o elemento inválido', () => {
+  const uc = makeReviewUseCases({
+    repository: _fakeRepo({ reviews: [null, { id: 'r1', bookId: 'b1', text: 'válida', page: null }] }),
+    bookUC: _fakeBookUC([{ id: 'b1', totalPages: 100 }]),
+  });
+  const reviews = uc.getReviews();
+  assert.equal(reviews.length, 1);
+  assert.equal(reviews[0].text, 'válida');
+});
+
 // ── annualGoalShelf (puro) ──────────────────────────────────────────────────
 console.log('\n[annualGoalShelf]');
 
@@ -731,6 +769,52 @@ test('biblioteca_v1 sem goalBooksByYear carrega com estante vazia (compatibilida
   assert.deepEqual(uc.getGoalShelf('2026'), []);
 });
 
+// ── bookUseCases — resiliência a dado corrompido (BUG-02, auditoria) ───────
+// Formato inesperado em `books` (não-array, ou elementos null) não pode
+// lançar exceção não tratada — recupera pro estado vazio, sem apagar nada
+// que fosse válido.
+console.log('\n[bookUseCases — resiliência a dado corrompido]');
+
+test('books: null não lança exceção — recupera pra biblioteca vazia', () => {
+  const uc = makeBookUseCases({ repository: _fakeBookRepo({ books: null }), playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  assert.deepEqual(uc.getBooks(), []);
+});
+
+test('books: string não lança exceção — recupera pra biblioteca vazia', () => {
+  const uc = makeBookUseCases({ repository: _fakeBookRepo({ books: 'corrompido' }), playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  assert.deepEqual(uc.getBooks(), []);
+});
+
+test('books: número não lança exceção — recupera pra biblioteca vazia', () => {
+  const uc = makeBookUseCases({ repository: _fakeBookRepo({ books: 42 }), playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  assert.deepEqual(uc.getBooks(), []);
+});
+
+test('books: array com elemento null não lança exceção — descarta só o elemento inválido', () => {
+  const uc = makeBookUseCases({
+    repository: _fakeBookRepo({ books: [null, { id: 'b1', title: 'Válido', totalPages: 10, pagesRead: 0, status: 'reading' }] }),
+    playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  const books = uc.getBooks();
+  assert.equal(books.length, 1);
+  assert.equal(books[0].title, 'Válido');
+});
+
+test('repositório sem dado nenhum (primeira vez) continua funcionando normalmente', () => {
+  const uc = makeBookUseCases({ repository: _fakeBookRepo(null), playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  assert.deepEqual(uc.getBooks(), []);
+  assert.equal(uc.getAnnualStats().goal, 12);
+});
+
+test('dado antigo válido continua carregando normalmente após a normalização (compatibilidade)', () => {
+  const repo = _fakeBookRepo({ books: [{ id: 'b1', title: 'Dom Casmurro', totalPages: 200, pagesRead: 50, status: 'reading' }], annualGoal: 12 });
+  const uc = makeBookUseCases({ repository: repo, playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  const books = uc.getBooks();
+  assert.equal(books.length, 1);
+  assert.equal(books[0].title, 'Dom Casmurro');
+  assert.equal(books[0].pagesRead, 50);
+});
+
 // ── habitLog — sourceBookId (Regra #15) ─────────────────────────────────────
 console.log('\n[habitLog — sourceBookId]');
 
@@ -852,6 +936,59 @@ test('água/academia/creatina continuam funcionando normalmente sem o parâmetro
   const result = uc.addAmount(500); // chamada exatamente como antes, sem segundo argumento
   assert.ok(result.xpGranted >= 0);
   assert.equal(uc.getData().logs[0].sourceBookId, null);
+});
+
+// ── habitUseCases — resiliência a dado corrompido (BUG-02, auditoria) ──────
+console.log('\n[habitUseCases — resiliência a dado corrompido]');
+
+test('logs: null não lança exceção — addAmount funciona normalmente a partir do zero', () => {
+  const uc = makeHabitUseCases({
+    repository: _fakeHabitRepo({ logs: null }), config: HABIT_CONFIGS.water, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  const result = uc.addAmount(500);
+  assert.ok(result.xpGranted >= 0);
+  assert.equal(uc.getData().logs.length, 1);
+});
+
+test('logs: string não lança exceção em getData', () => {
+  const uc = makeHabitUseCases({
+    repository: _fakeHabitRepo({ logs: 'corrompido' }), config: HABIT_CONFIGS.water, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  assert.deepEqual(uc.getData().logs, []);
+});
+
+test('logs: array com elemento null não lança exceção — descarta só o elemento inválido', () => {
+  const uc = makeHabitUseCases({
+    repository: _fakeHabitRepo({ logs: [null, { id: '1', date: '2026-01-01', amount: 5 }] }),
+    config: HABIT_CONFIGS.water, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  assert.equal(uc.getData().logs.length, 1);
+});
+
+test('completedDates: número não lança exceção em getData', () => {
+  const uc = makeHabitUseCases({
+    repository: _fakeHabitRepo({ completedDates: 42 }), config: HABIT_CONFIGS.water, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  assert.deepEqual(uc.getData().completedDates, []);
+});
+
+test('repositório sem dado nenhum (primeira vez) continua funcionando normalmente', () => {
+  const uc = makeHabitUseCases({
+    repository: _fakeHabitRepo(null), config: HABIT_CONFIGS.water, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  const result = uc.addAmount(300);
+  assert.ok(result.xpGranted >= 0);
+});
+
+test('dado antigo válido continua carregando normalmente após a normalização (compatibilidade)', () => {
+  const uc = makeHabitUseCases({
+    repository: _fakeHabitRepo({ logs: [{ id: '1', date: '2026-01-01', amount: 250 }], streak: 3, bestStreak: 5 }),
+    config: HABIT_CONFIGS.water, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  const data = uc.getData();
+  assert.equal(data.logs.length, 1);
+  assert.equal(data.streak, 3);
+  assert.equal(data.bestStreak, 5);
 });
 
 // ── bibAddPages (main.js) — coerência livro/hábito (BUG-01, auditoria) ──────

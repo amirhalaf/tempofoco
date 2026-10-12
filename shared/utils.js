@@ -84,6 +84,17 @@ export function esc(str) {
 }
 
 /**
+ * Garante um array — normaliza valores corrompidos/inesperados (null,
+ * string, número, objeto solto) para array vazio, sem lançar exceção.
+ * Usado pelos `_load()` dos use cases que persistem listas em localStorage
+ * (livros, resenhas, logs de hábito) pra não deixar um formato inesperado
+ * derrubar a tela inteira com um `.map`/`.filter` sobre algo que não é array.
+ */
+export function asArray(value) {
+  return Array.isArray(value) ? value : [];
+}
+
+/**
  * Valida URL de capa de livro: precisa ser http(s) bem formada.
  * Rejeita esquemas como javascript:/data: antes de ir para o atributo src.
  */
