@@ -70,7 +70,8 @@ Passos: ordenar por urgência → expandir em units → pré-calcular slots por 
 Ponto único de verdade sobre quando um livro da Biblioteca é considerado concluído e quando o bônus de XP de conclusão (`XP_CONFIG.BOOK_COMPLETION_BONUS`) pode ser pago.
 - `applyPages(book, pages)` — soma páginas lidas (nunca excede `totalPages`); se cruzar o total, marca `status: 'done'`.
 - `applyStatusChange(book, newStatus)` — troca manual de status; marcar como `'done'` força `pagesRead = totalPages`.
-- Idempotência: ambos passam pela mesma checagem de `book.xpBonusClaimed` — o bônus é concedido uma única vez por livro, permanentemente, mesmo que o livro seja reaberto e concluído de novo. `addPages` e `setStatus` em `bookUseCases.js` nunca decidem conclusão por conta própria — sempre delegam a este serviço.
+- `calcPagesToApply(book, pages)` — quantas páginas de `pages` realmente avançam o livro (nunca mais do que falta pra `totalPages`); mesma conta usada internamente por `applyPages`, exposta separadamente pra `main.js` poder registrar no hábito "Leitura" só o progresso real, nunca o valor bruto de um preset/input que excede o que resta no livro (correção do BUG-01 da auditoria — ver Regra #15).
+- Idempotência: ambos (`applyPages`/`applyStatusChange`) passam pela mesma checagem de `book.xpBonusClaimed` — o bônus é concedido uma única vez por livro, permanentemente, mesmo que o livro seja reaberto e concluído de novo. `addPages` e `setStatus` em `bookUseCases.js` nunca decidem conclusão por conta própria — sempre delegam a este serviço.
 - Não interfere no XP de progresso diário do hábito "Leitura" (`habitUseCases.js` + `xpCalculator.js`), que continua sendo o único responsável por esse fluxo.
 Busca/filtro/ordenação da estante ficam em `bookFilter.js` (`filterBooks`, `sortBooks`).
 
@@ -95,4 +96,5 @@ Deriva 100% dos `HabitLog[]` já persistidos pelo hábito "Leitura" — não é 
 - `calcAverageOnActiveDays(logs)` — média só sobre os dias em que houve leitura; nunca divide por dias de calendário sem registro (sem fingir dado que não existe).
 - `recentLogs(logs, limit)` — últimos registros, mais novo primeiro.
 - `HabitLog.sourceBookId` (opcional, `domain/entities/habitLog.js`) — informativo, preenchido só quando a página vem de um livro específico (`bibAddPages`, via `habitUseCases.addAmount(amount, { sourceBookId })`). Registros antigos e os feitos pelo card genérico de hábito continuam com `sourceBookId: null` — aparecem como "leitura geral", nunca um vínculo inventado. Nenhum cálculo de XP, ofensiva ou checkpoint (`xpCalculator.js`, `habitStreakCalculator.js`) lê esse campo.
+- O `amount` registrado via livro nunca pode exceder o que o livro realmente tinha de páginas restantes — `main.js` usa `calcPagesToApply()` (Regra #12) pra calcular o delta real antes de chamar `habitUseCases.addAmount()`, evitando páginas "fantasma" no histórico (BUG-01 da auditoria técnica).
 - `getBooksCompletedThisYear()` (no use case) delega 100% para `bookUC.getAnnualStats()` — não recalcula nada.

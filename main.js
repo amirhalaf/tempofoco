@@ -4,6 +4,7 @@
 
 import { fmtD, raiseUidFloor }            from './shared/index.js';
 import { calcTodayAmount }               from './domain/services/habitStreakCalculator.js';
+import { calcPagesToApply }              from './domain/services/bookProgressCalculator.js';
 import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
 import { DEFAULT_ENERGY_SLOTS, createPlayer, calcSessionXp, PLAYER_CLASSES } from './domain/index.js';
 
@@ -725,12 +726,21 @@ window.bibSetReviewSort = (sort) => readingVC.setReviewSort(sort);
 
 // Adicionar páginas via livro — sincroniza também o hábito diário de leitura
 window.bibAddPages = (bookId, pages) => {
+  // BUG-01 (auditoria): o registro no hábito "Leitura" não pode exceder o que
+  // o livro realmente tem de páginas restantes — senão o Diário do Leitor
+  // (Regra #15) grava páginas que não existem no livro, e o XP de progresso
+  // do hábito é calculado sobre esse excesso fictício. calcPagesToApply()
+  // (bookProgressCalculator.js) é a mesma conta que applyPages() usa pra
+  // limitar pagesRead — fonte única de verdade sobre progresso real.
+  const book      = bookUC.getBooks().find((b) => b.id === bookId);
+  const realPages = calcPagesToApply(book, pages);
+
   // Sincroniza a meta diária primeiro: se o livro também completar (bônus de
   // conclusão), o toast do bônus — mais raro e importante — é o que fica
   // visível por último (o toast é único, sem fila).
   // sourceBookId é só informativo (Diário do Leitor, Regra #15) — não entra
   // em nenhum cálculo de XP/checkpoint/ofensiva.
-  leituraUC.addAmount(pages, { sourceBookId: bookId });
+  if (realPages > 0) leituraUC.addAmount(realPages, { sourceBookId: bookId });
   const { bonusAwarded, xpResult } = bookUC.addPages(bookId, pages);
   leituraRend.render();
   readingVC.render();

@@ -6,7 +6,7 @@ import { gradePct, gradeLevel, groupGradesBySubject } from '../domain/services/g
 import { getEnergyAt }                              from '../domain/services/slotCalculator.js';
 import { expandTaskToUnits }                        from '../domain/services/taskExpander.js';
 import { createBook }                               from '../domain/entities/book.js';
-import { calcBookPct, applyPages, applyStatusChange } from '../domain/services/bookProgressCalculator.js';
+import { calcBookPct, applyPages, applyStatusChange, calcPagesToApply } from '../domain/services/bookProgressCalculator.js';
 import { filterBooks, sortBooks }                   from '../domain/services/bookFilter.js';
 import { isValidImageUrl, setUidFloor, raiseUidFloor, uid } from '../shared/utils.js';
 import { createReview }                             from '../domain/entities/review.js';
@@ -285,6 +285,39 @@ test('applyPages ignora quantidade inválida (<=0)', () => {
   const { book: updated, bonusAwarded } = applyPages(book, -5);
   assert.equal(updated.pagesRead, 10);
   assert.equal(bonusAwarded, false);
+});
+
+// BUG-01 (auditoria) — calcPagesToApply nunca deixa registrar no hábito de
+// leitura mais páginas do que o livro realmente tinha pra avançar.
+test('calcPagesToApply: caso normal, dentro do limite, retorna o valor cheio', () => {
+  const book = createBook({ title: 'X', totalPages: 100, pagesRead: 10 });
+  assert.equal(calcPagesToApply(book, 20), 20);
+});
+
+test('calcPagesToApply: conclusão exata (pages bate certinho com o restante)', () => {
+  const book = createBook({ title: 'X', totalPages: 100, pagesRead: 90 });
+  assert.equal(calcPagesToApply(book, 10), 10);
+});
+
+test('calcPagesToApply: excesso é limitado ao que resta — cenário do BUG-01 (livro de 10 páginas, +20)', () => {
+  const book = createBook({ title: 'X', totalPages: 10, pagesRead: 0 });
+  assert.equal(calcPagesToApply(book, 20), 10);
+});
+
+test('calcPagesToApply: livro já concluído (0 restante) retorna 0, mesmo com pages > 0', () => {
+  const book = createBook({ title: 'X', totalPages: 100, pagesRead: 100, status: 'done' });
+  assert.equal(calcPagesToApply(book, 20), 0);
+});
+
+test('calcPagesToApply: pages inválido (<=0 ou não-finito) retorna 0', () => {
+  const book = createBook({ title: 'X', totalPages: 100, pagesRead: 10 });
+  assert.equal(calcPagesToApply(book, 0), 0);
+  assert.equal(calcPagesToApply(book, -5), 0);
+  assert.equal(calcPagesToApply(book, NaN), 0);
+});
+
+test('calcPagesToApply: livro ausente (não encontrado) retorna 0', () => {
+  assert.equal(calcPagesToApply(null, 20), 0);
 });
 
 // ── bookFilter ────────────────────────────────────────────────────────────────
@@ -819,6 +852,79 @@ test('água/academia/creatina continuam funcionando normalmente sem o parâmetro
   const result = uc.addAmount(500); // chamada exatamente como antes, sem segundo argumento
   assert.ok(result.xpGranted >= 0);
   assert.equal(uc.getData().logs[0].sourceBookId, null);
+});
+
+// ── bibAddPages (main.js) — coerência livro/hábito (BUG-01, auditoria) ──────
+// Reproduz exatamente a orquestração de window.bibAddPages: calcula o
+// delta real via calcPagesToApply() ANTES de chamar leituraUC.addAmount(),
+// depois chama bookUC.addPages() com o valor bruto (que o domínio já limita
+// internamente). Simula em fake repos, sem DOM — mesmo padrão dos demais
+// testes de use case.
+console.log('\n[bibAddPages — coerência livro/hábito]');
+
+function _simulateBibAddPages(bookUC, leituraUC, bookId, pages) {
+  const book      = bookUC.getBooks().find((b) => b.id === bookId);
+  const realPages = calcPagesToApply(book, pages);
+  if (realPages > 0) leituraUC.addAmount(realPages, { sourceBookId: bookId });
+  return bookUC.addPages(bookId, pages);
+}
+
+test('cenário do BUG-01: livro de 10 páginas + registro de 20 — só 10 páginas contabilizadas no hábito', () => {
+  const bookUC = makeBookUseCases({ repository: _fakeBookRepo({ books: [] }), playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  const leituraUC = makeHabitUseCases({
+    repository: _fakeHabitRepo(), config: HABIT_CONFIGS.leitura, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  const book = bookUC.addBook({ title: 'Livro Curto', totalPages: 10 });
+
+  const result = _simulateBibAddPages(bookUC, leituraUC, book.id, 20);
+
+  assert.equal(result.book.pagesRead, 10, 'livro nunca excede totalPages');
+  assert.equal(result.completed, true);
+  assert.equal(result.bonusAwarded, true);
+
+  const [log] = leituraUC.getData().logs;
+  assert.equal(log.amount, 10, 'o hábito só registra as 10 páginas que de fato avançaram — não as 20 do clique');
+  assert.equal(log.sourceBookId, book.id);
+});
+
+test('caso normal: registro dentro do limite grava o valor cheio no hábito', () => {
+  const bookUC = makeBookUseCases({ repository: _fakeBookRepo({ books: [] }), playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  const leituraUC = makeHabitUseCases({
+    repository: _fakeHabitRepo(), config: HABIT_CONFIGS.leitura, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  const book = bookUC.addBook({ title: 'Livro Longo', totalPages: 300 });
+
+  _simulateBibAddPages(bookUC, leituraUC, book.id, 20);
+
+  const [log] = leituraUC.getData().logs;
+  assert.equal(log.amount, 20);
+});
+
+test('conclusão exata: páginas registradas batem certinho com o restante do livro', () => {
+  const bookUC = makeBookUseCases({ repository: _fakeBookRepo({ books: [{ id: 'b1', title: 'X', totalPages: 100, pagesRead: 90, status: 'reading' }] }), playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+  const leituraUC = makeHabitUseCases({
+    repository: _fakeHabitRepo(), config: HABIT_CONFIGS.leitura, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+
+  const result = _simulateBibAddPages(bookUC, leituraUC, 'b1', 10);
+
+  assert.equal(result.book.pagesRead, 100);
+  const [log] = leituraUC.getData().logs;
+  assert.equal(log.amount, 10);
+});
+
+test('livro já concluído: clicar em um preset não registra páginas fantasma no hábito', () => {
+  const bookUC = makeBookUseCases({
+    repository: _fakeBookRepo({ books: [{ id: 'b1', title: 'X', totalPages: 100, pagesRead: 100, status: 'done', xpBonusClaimed: true }] }),
+    playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+  const leituraUC = makeHabitUseCases({
+    repository: _fakeHabitRepo(), config: HABIT_CONFIGS.leitura, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+
+  _simulateBibAddPages(bookUC, leituraUC, 'b1', 20);
+
+  assert.equal(leituraUC.getData().logs.length, 0, 'nenhum log deve ser criado — não houve progresso real');
 });
 
 // ── readingHistoryUseCases ───────────────────────────────────────────────────

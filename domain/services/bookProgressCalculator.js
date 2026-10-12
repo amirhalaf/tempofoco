@@ -27,6 +27,23 @@ export function calcBookCompletionBonus() {
 }
 
 /**
+ * Quantas páginas de `pages` realmente avançam o livro (nunca mais do que o
+ * que falta para `totalPages`). Fonte única de verdade sobre o progresso
+ * "real" de um livro — usada para manter o HabitLog da "Leitura" (e, por
+ * consequência, o Diário do Leitor e o XP de progresso) coerente com o que
+ * de fato foi lido, mesmo quando o registro (ex: um preset de hábito) excede
+ * as páginas restantes.
+ * @param {object} book
+ * @param {number} pages - quantidade de páginas a registrar
+ * @returns {number} páginas efetivamente aplicadas (0 a `pages`)
+ */
+export function calcPagesToApply(book, pages) {
+  if (!book || !Number.isFinite(pages) || pages <= 0) return 0;
+  const remaining = Math.max(book.totalPages - book.pagesRead, 0);
+  return Math.min(pages, remaining);
+}
+
+/**
  * Aplica o registro de páginas lidas a um livro.
  * @param {object} book
  * @param {number} pages - quantidade de páginas a somar (deve ser > 0)
