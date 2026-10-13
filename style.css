@@ -1195,6 +1195,31 @@ details[open] .bib-done-summary::before { content:'▼ '; }
 }
 .msc-group-chip.selected { border-color:var(--primary); color:var(--primary); background:rgba(108,99,255,.1); }
 
+/* ── Musculação — Diário de Treino (sessão ativa) ── */
+.msc-session-head {
+  display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:6px;
+  margin-bottom:16px;
+}
+.msc-session-entry {
+  background:var(--card); border:1px solid var(--border); border-radius:var(--r);
+  padding:12px 14px; margin-bottom:12px; animation:fup .25s ease both;
+}
+.msc-set-row-list { display:flex; flex-direction:column; gap:6px; margin:10px 0 8px; }
+.msc-set-row {
+  display:grid; grid-template-columns:20px 1fr 1fr 1fr auto auto;
+  gap:6px; align-items:center;
+}
+.msc-set-row > * { min-width:0; }
+.msc-set-row .calv-form-input { padding:7px 8px; font-size:.82rem; }
+.msc-set-num { font-size:.72rem; font-weight:700; color:var(--muted); text-align:center; }
+.msc-set-add-row { margin-top:2px; }
+@media (max-width:480px) {
+  .msc-set-row { grid-template-columns:14px 1fr 1fr 1fr auto auto; gap:4px; }
+  .msc-set-row .calv-form-input { padding:6px 4px; font-size:.76rem; }
+  .msc-set-row .calv-action-btn { padding:3px 7px; }
+}
+.msc-session-start .bib-diary-section-title:first-child { margin-top:0; }
+
 /* ── Print ── */
 @media print {
   #sidebar,#menu-toggle,#sidebar-overlay,#confirm-modal,.toast,

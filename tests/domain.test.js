@@ -8,7 +8,7 @@ import { expandTaskToUnits }                        from '../domain/services/tas
 import { createBook }                               from '../domain/entities/book.js';
 import { calcBookPct, applyPages, applyStatusChange, calcPagesToApply } from '../domain/services/bookProgressCalculator.js';
 import { filterBooks, sortBooks }                   from '../domain/services/bookFilter.js';
-import { isValidImageUrl, setUidFloor, raiseUidFloor, uid, asArray } from '../shared/utils.js';
+import { isValidImageUrl, setUidFloor, raiseUidFloor, uid, asArray, fmtD } from '../shared/utils.js';
 import { createReview }                             from '../domain/entities/review.js';
 import {
   isValidReviewText, isValidReviewPage,
@@ -35,6 +35,11 @@ import {
 import { filterExercises }                          from '../domain/services/exerciseCatalogFilter.js';
 import { makeWorkoutPlanUseCases }                  from '../application/useCases/workoutPlanUseCases.js';
 import { makeExerciseUseCases }                     from '../application/useCases/exerciseUseCases.js';
+import { createWorkoutSession, normalizeSessionEntry, normalizeSet } from '../domain/entities/workoutSession.js';
+import { isValidReps, isValidLoad, isValidLoadUnit, validateSet } from '../domain/services/workoutSetValidator.js';
+import { finishSessionTransition, reopenSessionTransition } from '../domain/services/workoutSessionStateMachine.js';
+import { buildSessionFromPlan, buildAdhocSession }  from '../domain/services/workoutSessionBuilder.js';
+import { makeWorkoutSessionUseCases }               from '../application/useCases/workoutSessionUseCases.js';
 
 let passed = 0;
 let failed = 0;
@@ -1503,6 +1508,478 @@ test('workoutPlanUseCases resiste a dado corrompido (plans: null/string/elemento
 test('musculacao_fichas_v1 ausente (primeira vez) carrega com lista vazia (compatibilidade)', () => {
   const uc = makeWorkoutPlanUseCases({ repository: _fakePlanRepo(null) });
   assert.deepEqual(uc.getPlans(), []);
+});
+
+// ── createWorkoutSession / normalizeSessionEntry / normalizeSet ─────────────
+console.log('\n[createWorkoutSession]');
+
+test('createWorkoutSession aplica defaults seguros', () => {
+  const s = createWorkoutSession({});
+  assert.equal(s.status, 'em_andamento');
+  assert.deepEqual(s.entries, []);
+  assert.equal(s.academiaHabitClaimed, false);
+  assert.equal(s.planId, null);
+  assert.ok(s.id);
+});
+
+test('normalizeSet gera id, aplica defaults a dado corrompido/antigo', () => {
+  const set = normalizeSet({ load: -5, reps: -1 });
+  assert.equal(set.load, null);
+  assert.equal(set.reps, 0);
+  assert.ok(set.id);
+  assert.equal(set.completed, true);
+});
+
+test('normalizeSet preserva valores válidos', () => {
+  const set = normalizeSet({ id: 's1', load: 40, loadUnit: 'kg', reps: 10, completed: false });
+  assert.equal(set.load, 40);
+  assert.equal(set.loadUnit, 'kg');
+  assert.equal(set.reps, 10);
+  assert.equal(set.completed, false);
+});
+
+test('normalizeSessionEntry preserva planejado válido e descarta inválido', () => {
+  const valid = normalizeSessionEntry({ exerciseId: 'e1', plannedSets: 3, plannedReps: 10, plannedLoad: 40, plannedLoadUnit: 'kg' });
+  assert.equal(valid.plannedSets, 3);
+  const invalid = normalizeSessionEntry({ exerciseId: 'e1', plannedSets: -1 });
+  assert.equal(invalid.plannedSets, null);
+});
+
+// ── workoutSetValidator ───────────────────────────────────────────────────────
+console.log('\n[workoutSetValidator]');
+
+test('isValidReps aceita 0, rejeita negativo e decimal', () => {
+  assert.equal(isValidReps(0), true);
+  assert.equal(isValidReps(10), true);
+  assert.equal(isValidReps(-1), false);
+  assert.equal(isValidReps(2.5), false);
+});
+
+test('isValidLoad aceita ausência (peso corporal) e rejeita negativo', () => {
+  assert.equal(isValidLoad(null), true);
+  assert.equal(isValidLoad(undefined), true);
+  assert.equal(isValidLoad(0), true);
+  assert.equal(isValidLoad(-1), false);
+});
+
+test('isValidLoadUnit aceita ausência e rejeita string vazia', () => {
+  assert.equal(isValidLoadUnit(null), true);
+  assert.equal(isValidLoadUnit(''), false);
+  assert.equal(isValidLoadUnit('kg'), true);
+});
+
+test('validateSet recusa reps inválido', () => {
+  assert.equal(validateSet({ reps: -1, load: null, loadUnit: null }), 'reps');
+});
+
+test('validateSet recusa load negativo', () => {
+  assert.equal(validateSet({ reps: 10, load: -5, loadUnit: 'kg' }), 'load');
+});
+
+test('validateSet recusa load sem unidade — nunca inventa unidade', () => {
+  assert.equal(validateSet({ reps: 10, load: 40, loadUnit: null }), 'unit');
+});
+
+test('validateSet aceita série sem carga (peso corporal), sem exigir unidade', () => {
+  assert.equal(validateSet({ reps: 12, load: null, loadUnit: null }), null);
+});
+
+test('validateSet aceita série completa e válida', () => {
+  assert.equal(validateSet({ reps: 10, load: 40, loadUnit: 'kg' }), null);
+});
+
+// ── workoutSessionStateMachine ────────────────────────────────────────────────
+console.log('\n[workoutSessionStateMachine]');
+
+test('finishSessionTransition muda status e marca finishedAt', () => {
+  const session = createWorkoutSession({});
+  const after = finishSessionTransition(session);
+  assert.equal(after.status, 'finalizado');
+  assert.ok(after.finishedAt);
+});
+
+test('finishSessionTransition é idempotente — segunda chamada não muda finishedAt', () => {
+  const session = createWorkoutSession({});
+  const first = finishSessionTransition(session);
+  const second = finishSessionTransition(first);
+  assert.equal(second.finishedAt, first.finishedAt);
+});
+
+test('reopenSessionTransition volta pra em_andamento e limpa finishedAt', () => {
+  const finished = finishSessionTransition(createWorkoutSession({}));
+  const reopened = reopenSessionTransition(finished);
+  assert.equal(reopened.status, 'em_andamento');
+  assert.equal(reopened.finishedAt, null);
+});
+
+test('reopenSessionTransition nunca toca academiaHabitClaimed', () => {
+  const finished = { ...finishSessionTransition(createWorkoutSession({})), academiaHabitClaimed: true };
+  const reopened = reopenSessionTransition(finished);
+  assert.equal(reopened.academiaHabitClaimed, true);
+});
+
+// ── workoutSessionBuilder ──────────────────────────────────────────────────────
+console.log('\n[workoutSessionBuilder]');
+
+test('buildSessionFromPlan copia nomes resolvidos e valores planejados', () => {
+  const plan = { id: 'p1', name: 'Treino A', exercises: [{ exerciseId: 'e1', targetSets: 3, targetReps: 10, targetLoad: 40, targetLoadUnit: 'kg' }] };
+  const built = buildSessionFromPlan(plan, () => 'Supino Reto');
+  assert.equal(built.planId, 'p1');
+  assert.equal(built.planName, 'Treino A');
+  assert.equal(built.entries[0].exerciseName, 'Supino Reto');
+  assert.equal(built.entries[0].plannedSets, 3);
+});
+
+test('buildAdhocSession começa sem ficha e sem exercícios', () => {
+  const built = buildAdhocSession();
+  assert.equal(built.planId, null);
+  assert.deepEqual(built.entries, []);
+});
+
+// ── workoutSessionUseCases ──────────────────────────────────────────────────────
+console.log('\n[workoutSessionUseCases]');
+
+function _fakeSessionRepo(initial = null) {
+  let data = initial;
+  return { load: () => data, save: (d) => { data = d; } };
+}
+
+function _setupSessionUC(sessionsInitial = { sessions: [] }) {
+  const planRepo = _fakePlanRepo({ plans: [] });
+  const planUC = makeWorkoutPlanUseCases({ repository: planRepo });
+  const exerciseUC = makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: [] }), planUC });
+  const sessionUC = makeWorkoutSessionUseCases({ repository: _fakeSessionRepo(sessionsInitial), planUC, exerciseUC });
+  return { planUC, exerciseUC, sessionUC };
+}
+
+test('startSessionFromPlan copia exercícios e valores planejados da ficha', () => {
+  const { planUC, exerciseUC, sessionUC } = _setupSessionUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Supino' });
+  const { plan } = planUC.addPlan({ name: 'Treino A', exercises: [{ exerciseId: exercise.id, targetSets: 3, targetReps: 10, targetLoad: 40, targetLoadUnit: 'kg' }] });
+
+  const result = sessionUC.startSessionFromPlan(plan.id);
+  assert.equal(result.success, true);
+  assert.equal(result.session.entries[0].exerciseName, 'Supino');
+  assert.equal(result.session.entries[0].plannedSets, 3);
+});
+
+test('editar a ficha depois de iniciada a sessão não altera a sessão já criada', () => {
+  const { planUC, exerciseUC, sessionUC } = _setupSessionUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Supino' });
+  const { plan } = planUC.addPlan({ name: 'Treino A', exercises: [{ exerciseId: exercise.id, targetSets: 3, targetReps: 10 }] });
+  const { session } = sessionUC.startSessionFromPlan(plan.id);
+
+  planUC.editPlan(plan.id, { exercises: [{ exerciseId: exercise.id, targetSets: 99, targetReps: 99 }] });
+
+  const reloaded = sessionUC.getSession(session.id);
+  assert.equal(reloaded.entries[0].plannedSets, 3, 'sessão preserva o valor planejado original');
+});
+
+test('startSessionFromPlan recusa com reason "notfound" pra ficha inexistente', () => {
+  const { sessionUC } = _setupSessionUC();
+  const result = sessionUC.startSessionFromPlan('ficha-que-nao-existe');
+  assert.equal(result.success, false);
+  assert.equal(result.reason, 'notfound');
+});
+
+test('startAdhocSession cria sessão vazia sem ficha', () => {
+  const { sessionUC } = _setupSessionUC();
+  const result = sessionUC.startAdhocSession();
+  assert.equal(result.success, true);
+  assert.equal(result.session.planId, null);
+});
+
+test('só uma sessão em andamento por vez — startSessionFromPlan recusa com a outra ativa', () => {
+  const { planUC, exerciseUC, sessionUC } = _setupSessionUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Supino' });
+  const { plan } = planUC.addPlan({ name: 'Treino A', exercises: [{ exerciseId: exercise.id, targetSets: 3, targetReps: 10 }] });
+  sessionUC.startSessionFromPlan(plan.id);
+
+  const second = sessionUC.startAdhocSession();
+  assert.equal(second.success, false);
+  assert.equal(second.reason, 'already_in_progress');
+});
+
+test('reopenSession recusa se já existir outra sessão em andamento diferente', () => {
+  const { planUC, exerciseUC, sessionUC } = _setupSessionUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Supino' });
+  const { plan } = planUC.addPlan({ name: 'Treino A', exercises: [{ exerciseId: exercise.id, targetSets: 3, targetReps: 10 }] });
+  const { session: s1 } = sessionUC.startSessionFromPlan(plan.id);
+  sessionUC.finishSession(s1.id);
+  sessionUC.markHabitSynced(s1.id);
+  const { session: s2 } = sessionUC.startAdhocSession(); // s2 fica em_andamento
+
+  const result = sessionUC.reopenSession(s1.id);
+  assert.equal(result.success, false);
+  assert.equal(result.reason, 'already_in_progress');
+  assert.equal(s2.status, 'em_andamento');
+});
+
+test('addEntry adiciona exercício fora do planejado, sem valores planejados', () => {
+  const { exerciseUC, sessionUC } = _setupSessionUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Rosca Direta' });
+  const { session } = sessionUC.startAdhocSession();
+  const result = sessionUC.addEntry(session.id, exercise.id);
+  assert.equal(result.success, true);
+  assert.equal(result.session.entries[0].plannedSets, null);
+  assert.equal(result.session.entries[0].exerciseName, 'Rosca Direta');
+});
+
+test('addEntry recusa numa sessão que não está em andamento', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  sessionUC.finishSession(session.id);
+  const result = sessionUC.addEntry(session.id, 'e1');
+  assert.equal(result.success, false);
+  assert.equal(result.reason, 'not_active');
+});
+
+test('addSet recusa reps/load/unit inválidos sem persistir', () => {
+  const { exerciseUC, sessionUC } = _setupSessionUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Supino' });
+  const { session } = sessionUC.startAdhocSession();
+  sessionUC.addEntry(session.id, exercise.id);
+
+  assert.equal(sessionUC.addSet(session.id, exercise.id, { reps: -1, load: null, loadUnit: null }).reason, 'reps');
+  assert.equal(sessionUC.addSet(session.id, exercise.id, { reps: 10, load: -5, loadUnit: 'kg' }).reason, 'load');
+  assert.equal(sessionUC.addSet(session.id, exercise.id, { reps: 10, load: 40, loadUnit: null }).reason, 'unit');
+  assert.equal(sessionUC.getSession(session.id).entries[0].sets.length, 0, 'nada foi persistido');
+});
+
+test('addSet válido persiste imediatamente — "reload" simulado confirma', () => {
+  const { exerciseUC, sessionUC } = _setupSessionUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Supino' });
+  const { session } = sessionUC.startAdhocSession();
+  sessionUC.addEntry(session.id, exercise.id);
+  sessionUC.addSet(session.id, exercise.id, { reps: 10, load: 40, loadUnit: 'kg' });
+
+  const reloaded = sessionUC.getActiveSession(); // nova leitura, simula reabrir o app
+  assert.equal(reloaded.entries[0].sets.length, 1);
+  assert.equal(reloaded.entries[0].sets[0].reps, 10);
+});
+
+test('updateSet edita em lugar sem duplicar, preserva campos não enviados', () => {
+  const { exerciseUC, sessionUC } = _setupSessionUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Supino' });
+  const { session } = sessionUC.startAdhocSession();
+  sessionUC.addEntry(session.id, exercise.id);
+  const { set } = sessionUC.addSet(session.id, exercise.id, { reps: 10, load: 40, loadUnit: 'kg' });
+
+  const result = sessionUC.updateSet(session.id, exercise.id, set.id, { reps: 12 });
+  assert.equal(result.success, true);
+  assert.equal(result.set.reps, 12);
+  assert.equal(result.set.load, 40, 'carga não enviada permanece a mesma');
+  assert.equal(sessionUC.getSession(session.id).entries[0].sets.length, 1, 'não duplicou');
+});
+
+test('removeSet remove só a série indicada', () => {
+  const { exerciseUC, sessionUC } = _setupSessionUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Supino' });
+  const { session } = sessionUC.startAdhocSession();
+  sessionUC.addEntry(session.id, exercise.id);
+  const { set: set1 } = sessionUC.addSet(session.id, exercise.id, { reps: 10, load: 40, loadUnit: 'kg' });
+  sessionUC.addSet(session.id, exercise.id, { reps: 8, load: 42, loadUnit: 'kg' });
+
+  sessionUC.removeSet(session.id, exercise.id, set1.id);
+  const remaining = sessionUC.getSession(session.id).entries[0].sets;
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].reps, 8);
+});
+
+test('addSet/updateSet/removeSet recusados numa sessão finalizada', () => {
+  const { exerciseUC, sessionUC } = _setupSessionUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Supino' });
+  const { session } = sessionUC.startAdhocSession();
+  sessionUC.addEntry(session.id, exercise.id);
+  const { set } = sessionUC.addSet(session.id, exercise.id, { reps: 10, load: 40, loadUnit: 'kg' });
+  sessionUC.finishSession(session.id);
+
+  assert.equal(sessionUC.addSet(session.id, exercise.id, { reps: 5, load: null, loadUnit: null }).reason, 'not_active');
+  assert.equal(sessionUC.updateSet(session.id, exercise.id, set.id, { reps: 5 }).reason, 'not_active');
+  assert.equal(sessionUC.removeSet(session.id, exercise.id, set.id).reason, 'not_active');
+});
+
+test('discardSession só funciona em sessão em_andamento', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  sessionUC.finishSession(session.id);
+  const result = sessionUC.discardSession(session.id);
+  assert.equal(result.success, false);
+  assert.equal(result.reason, 'not_active');
+});
+
+test('discardSession remove o rascunho em andamento', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  const result = sessionUC.discardSession(session.id);
+  assert.equal(result.success, true);
+  assert.equal(sessionUC.getActiveSession(), null);
+});
+
+test('exercício excluído depois de referenciado na sessão não quebra getSession (nome snapshot preservado)', () => {
+  const { exerciseUC, sessionUC } = _setupSessionUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Rosca Concentrada' });
+  const { session } = sessionUC.startAdhocSession();
+  sessionUC.addEntry(session.id, exercise.id);
+  exerciseUC.removeExercise(exercise.id); // não está em nenhuma ficha, exclusão permitida
+
+  const reloaded = sessionUC.getSession(session.id);
+  assert.equal(reloaded.entries[0].exerciseName, 'Rosca Concentrada', 'nome snapshot preservado mesmo após exclusão');
+});
+
+test('workoutSessionUseCases resiste a dado corrompido (sessions: null/string/elemento null) sem lançar exceção', () => {
+  const { planUC: p1, exerciseUC: e1 } = _setupSessionUC();
+  assert.deepEqual(makeWorkoutSessionUseCases({ repository: _fakeSessionRepo({ sessions: null }), planUC: p1, exerciseUC: e1 }).getSessions(), []);
+  assert.deepEqual(makeWorkoutSessionUseCases({ repository: _fakeSessionRepo({ sessions: 'oops' }), planUC: p1, exerciseUC: e1 }).getSessions(), []);
+  const uc = makeWorkoutSessionUseCases({
+    repository: _fakeSessionRepo({ sessions: [null, { id: 's1', status: 'em_andamento', entries: [] }] }),
+    planUC: p1, exerciseUC: e1,
+  });
+  assert.equal(uc.getSessions().length, 1);
+});
+
+test('musculacao_sessoes_v1 ausente (primeira vez) carrega vazio (compatibilidade)', () => {
+  const { planUC: p1, exerciseUC: e1 } = _setupSessionUC();
+  const uc = makeWorkoutSessionUseCases({ repository: _fakeSessionRepo(null), planUC: p1, exerciseUC: e1 });
+  assert.deepEqual(uc.getSessions(), []);
+  assert.equal(uc.getActiveSession(), null);
+});
+
+// ── Integração: idempotência XP/Academia ao finalizar sessão ───────────────
+// Simula exatamente a orquestração de window.mscFinishSession (main.js):
+// finishSession() calcula needsHabitSync; só se true, tenta claimReward();
+// markHabitSynced() SÓ é chamado se claimReward() retornar normalmente
+// (sucesso ou success:false) — nunca se lançar uma exceção inesperada.
+console.log('\n[workoutSessionUseCases — idempotência XP/Academia]');
+
+function _simulateFinishSession(sessionUC, claimRewardFn, id) {
+  const result = sessionUC.finishSession(id);
+  if (!result.success) return result;
+  let claimResult = null;
+  let threw = false;
+  if (result.needsHabitSync) {
+    try {
+      claimResult = claimRewardFn();
+      sessionUC.markHabitSynced(id);
+    } catch {
+      threw = true;
+    }
+  }
+  return { ...result, claimResult, threw };
+}
+
+test('finalização normal: claimReward bem-sucedido marca a flag permanentemente', () => {
+  const { exerciseUC, sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  const out = _simulateFinishSession(sessionUC, () => ({ success: true, xpResult: {} }), session.id);
+  assert.equal(out.claimResult.success, true);
+  assert.equal(out.threw, false);
+  assert.equal(sessionUC.getSession(session.id).academiaHabitClaimed, true);
+});
+
+test('meta diária já cumprida (claimReward retorna success:false): flag ainda marcada, sem exceção, sem retry', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  const out = _simulateFinishSession(sessionUC, () => ({ success: false }), session.id);
+  assert.equal(out.claimResult.success, false);
+  assert.equal(out.threw, false);
+  assert.equal(sessionUC.getSession(session.id).academiaHabitClaimed, true);
+
+  // reabrir + finalizar de novo não tenta mais uma vez (needsHabitSync já é false)
+  sessionUC.reopenSession(session.id);
+  const second = sessionUC.finishSession(session.id);
+  assert.equal(second.needsHabitSync, false);
+});
+
+test('duas sessões finalizadas no mesmo dia: 1ª concede XP, 2ª recebe success:false — nenhuma exceção, ambas marcadas', () => {
+  const { sessionUC } = _setupSessionUC();
+  let claimed = false;
+  const fakeClaimReward = () => {
+    if (claimed) return { success: false }; // meta do dia já cumprida pela 1ª sessão
+    claimed = true;
+    return { success: true, xpResult: {} };
+  };
+
+  const { session: s1 } = sessionUC.startAdhocSession();
+  const out1 = _simulateFinishSession(sessionUC, fakeClaimReward, s1.id);
+  const { session: s2 } = sessionUC.startAdhocSession();
+  const out2 = _simulateFinishSession(sessionUC, fakeClaimReward, s2.id);
+
+  assert.equal(out1.claimResult.success, true);
+  assert.equal(out2.claimResult.success, false);
+  assert.equal(out1.threw, false);
+  assert.equal(out2.threw, false);
+  assert.equal(sessionUC.getSession(s1.id).academiaHabitClaimed, true);
+  assert.equal(sessionUC.getSession(s2.id).academiaHabitClaimed, true);
+});
+
+test('hábito já marcado manualmente antes de finalizar: mesmo resultado — flag marcada, sem erro', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  // simula que o usuário já clicou "Treinou hoje?" manualmente — claimReward já retornaria false
+  const out = _simulateFinishSession(sessionUC, () => ({ success: false }), session.id);
+  assert.equal(out.threw, false);
+  assert.equal(sessionUC.getSession(session.id).academiaHabitClaimed, true);
+});
+
+test('exceção inesperada durante claimReward: flag NÃO é marcada — sessão continua elegível pra nova tentativa', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  const throwingClaimReward = () => { throw new Error('falha inesperada simulada'); };
+
+  const out = _simulateFinishSession(sessionUC, throwingClaimReward, session.id);
+  assert.equal(out.threw, true);
+  assert.equal(sessionUC.getSession(session.id).academiaHabitClaimed, false, 'flag NÃO marcada após exceção — nunca afirma sincronização concluída sem verificar');
+});
+
+test('após exceção, reabrir + finalizar de novo tenta sincronizar outra vez — e dessa vez funciona', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  const throwingClaimReward = () => { throw new Error('falha inesperada simulada'); };
+  _simulateFinishSession(sessionUC, throwingClaimReward, session.id);
+  assert.equal(sessionUC.getSession(session.id).academiaHabitClaimed, false);
+
+  sessionUC.reopenSession(session.id);
+  const retry = _simulateFinishSession(sessionUC, () => ({ success: true, xpResult: {} }), session.id);
+  assert.equal(retry.threw, false);
+  assert.equal(retry.claimResult.success, true);
+  assert.equal(sessionUC.getSession(session.id).academiaHabitClaimed, true, 'nova tentativa concedeu XP e marcou a flag normalmente');
+});
+
+test('reabrir e refinalizar (mesmo simulando outro dia) nunca gera uma 2ª tentativa depois de já sincronizada', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  let attempts = 0;
+  const countingClaimReward = () => { attempts++; return { success: true, xpResult: {} }; };
+
+  _simulateFinishSession(sessionUC, countingClaimReward, session.id);
+  sessionUC.reopenSession(session.id);
+  _simulateFinishSession(sessionUC, countingClaimReward, session.id); // "outro dia" simulado — flag já true, needsHabitSync é false
+
+  assert.equal(attempts, 1, 'claimReward só foi chamado uma vez, mesmo reabrindo e finalizando de novo');
+});
+
+// Regressão (só foi pega pela validação ao vivo, não pelos testes com fake
+// claimReward acima): o hábito "academia" é modo booleano — claimReward()
+// sozinho NÃO concede XP, porque exige a meta diária (todayAmt >= goalAmount)
+// já cumprida. window.mscFinishSession precisa do mesmo pré-passo que
+// window.habitClaim já faz pra hábitos booleanos: addAmount(1) antes de
+// claimReward(), só se ainda não cumprida hoje.
+test('integração real com o hábito booleano "academia": precisa de addAmount(1) antes de claimReward() pra conceder XP', () => {
+  const academiaUC = makeHabitUseCases({
+    repository: _fakeHabitRepo(), config: HABIT_CONFIGS.academia, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+
+  function claimAcademiaForSession() {
+    if (academiaUC.getData().claimedDate !== fmtD(new Date())) academiaUC.addAmount(1);
+    return academiaUC.claimReward();
+  }
+
+  const withoutPrestep = academiaUC.claimReward();
+  assert.equal(withoutPrestep.success, false, 'sem o pré-passo, claimReward() sozinho não concede nada pra hábito booleano');
+
+  const withPrestep = claimAcademiaForSession();
+  assert.equal(withPrestep.success, true, 'com addAmount(1) prévio, claimReward() concede a recompensa normalmente');
 });
 
 // ── Sumário ──────────────────────────────────────────────────────────────────

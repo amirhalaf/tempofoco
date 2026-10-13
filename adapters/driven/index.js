@@ -7,3 +7,4 @@ export { createBookRepository }         from './bookRepository.js';
 export { createReviewRepository }       from './reviewRepository.js';
 export { createExerciseRepository }     from './exerciseRepository.js';
 export { createWorkoutPlanRepository }  from './workoutPlanRepository.js';
+export { createWorkoutSessionRepository } from './workoutSessionRepository.js';

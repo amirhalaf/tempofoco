@@ -99,3 +99,12 @@ uc.doSomething(params); // modifica _state via setState, persiste via repository
 - `editExercise`/`archiveExercise`/`unarchiveExercise`/`removeExercise` operam só sobre `data.custom` — um id de exercício do catálogo seed sempre retorna `{ success:false, reason:'notfound' }`, por construção (nunca está em `data.custom`).
 - `removeExercise` recusa com `reason:'in_use'` se o exercício estiver em alguma ficha; Etapa 2 (Diário de Treino) vai estender essa checagem pra sessões históricas também, antes de permitir exclusão definitiva.
 - `_load()` normaliza `custom` via `asArray()` + descarta elementos `null` (mesma proteção do BUG-02).
+
+### workoutSessionUseCases.js
+`makeWorkoutSessionUseCases({ repository, planUC, exerciseUC })` → `{ getActiveSession, getSession, getSessions, startSessionFromPlan, startAdhocSession, addEntry, addSet, updateSet, removeSet, finishSession, markHabitSynced, reopenSession, discardSession }` (Regra #18)
+- `planUC`/`exerciseUC` usados só pra leitura (resolver ficha e nomes de exercício ao iniciar) — mesmo padrão unidirecional de `reviewUseCases`→`bookUC`. Deliberadamente SEM `playerUC`/`notifier`/`habitUC`.
+- `startSessionFromPlan`/`startAdhocSession`/`reopenSession` recusam com `reason:'already_in_progress'` se já existir (outra) sessão `em_andamento`.
+- `addSet`/`updateSet`/`removeSet` só funcionam em sessão `em_andamento` (`reason:'not_active'` senão); validam via `workoutSetValidator.js` antes de persistir — cada chamada já salva imediatamente (autosave).
+- `finishSession(id)` é puramente a transição de estado + calcula `needsHabitSync: !session.academiaHabitClaimed` — **não** chama nem marca nada sobre o hábito Academia. `markHabitSynced(id)` é um método separado, chamado por `main.js` só depois de `academiaUC.claimReward()` retornar sem lançar — ver Regra #18 pro porquê dessa separação (diferenciar `success:false` normal de uma exceção inesperada).
+- `discardSession` só funciona em sessão `em_andamento` (`reason:'not_active'` numa já finalizada).
+- `_load()` normaliza `sessions` via `asArray()` + descarta elementos `null` (BUG-02), desde o primeiro commit.

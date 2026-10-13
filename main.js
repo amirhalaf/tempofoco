@@ -18,6 +18,7 @@ import {
   createReviewRepository,
   createExerciseRepository,
   createWorkoutPlanRepository,
+  createWorkoutSessionRepository,
 } from './adapters/driven/index.js';
 
 import {
@@ -33,6 +34,7 @@ import {
   makeReadingHistoryUseCases,
   makeWorkoutPlanUseCases,
   makeExerciseUseCases,
+  makeWorkoutSessionUseCases,
 } from './application/index.js';
 
 import {
@@ -53,6 +55,7 @@ import {
   createReadingViewController,
   createHabitRenderer,
   createWorkoutPlanController,
+  createWorkoutSessionController,
 } from './adapters/driving/ui/index.js';
 
 
@@ -90,6 +93,7 @@ const bookRepo     = createBookRepository();
 const reviewRepo   = createReviewRepository();
 const planRepo     = createWorkoutPlanRepository();
 const exerciseRepo = createExerciseRepository();
+const sessionRepo  = createWorkoutSessionRepository();
 
 
 // ── Use cases ─────────────────────────────────────────────────────────────────
@@ -116,6 +120,11 @@ const readingHistoryUC = makeReadingHistoryUseCases({ leituraUC, bookUC });
 // um exercício customizado) — mesmo padrão unidirecional de reviewUC/bookUC.
 const planUC     = makeWorkoutPlanUseCases({ repository: planRepo });
 const exerciseUC = makeExerciseUseCases({ repository: exerciseRepo, planUC });
+// workoutSessionUC não recebe playerUC/notifier/habitUC — a decisão de
+// QUANDO sincronizar com o hábito Academia (needsHabitSync) é calculada
+// aqui dentro, mas a execução da tentativa e a confirmação de que ela
+// terminou sem lançar exceção são orquestradas abaixo, em window.mscFinishSession.
+const workoutSessionUC = makeWorkoutSessionUseCases({ repository: sessionRepo, planUC, exerciseUC });
 
 
 // ── Renderers (instanciados antes dos use cases que precisam de callback) ─────
@@ -167,7 +176,19 @@ const saudeWaterRend    = createWaterRenderer({ habitUC: waterUC,     config: HA
 const saudeAcademiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia, containerId: 'saude-academia-card'  });
 const saudeCreatinaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_CONFIGS.creatina, containerId: 'saude-creatina-card'  });
 const readingVC    = createReadingViewController({ bookUC, habitUC: leituraUC, habitConfig: HABIT_CONFIGS.leitura, reviewUC, readingHistoryUC });
-const workoutPlanVC = createWorkoutPlanController({ planUC, exerciseUC });
+
+// workoutPlanVC é dono da casca de abas da Musculação e precisa de
+// workoutSessionVC pra delegar a aba "Treino"; workoutSessionVC precisa
+// disparar o re-render de workoutPlanVC a cada ação (onChange). Declarado
+// com `let` pra resolver essa referência cruzada — a arrow function só lê
+// workoutPlanVC quando de fato é CHAMADA (em alguma interação do usuário),
+// não na criação, então a ordem de atribuição abaixo é segura.
+let workoutPlanVC;
+const workoutSessionVC = createWorkoutSessionController({
+  sessionUC: workoutSessionUC, planUC, exerciseUC,
+  onChange: () => workoutPlanVC.render(),
+});
+workoutPlanVC = createWorkoutPlanController({ planUC, exerciseUC, sessionVC: workoutSessionVC });
 
 const missionsRend = createMissionsRenderer({
   habitSources: () => [
@@ -871,6 +892,115 @@ window.mscRemoveExerciseFromCatalog = (id) => {
   if (!result.success) notifier.notify(_exerciseErrorMessage(result.reason), 'err');
 };
 
+// ── Musculação — Diário de Treino (Etapa 2) ──────────────────────────────────
+
+function _sessionErrorMessage(reason) {
+  if (reason === 'already_in_progress') return 'Já existe um treino em andamento — continue-o ou descarte antes de iniciar outro.';
+  if (reason === 'notfound')      return 'Não foi possível encontrar o treino ou a ficha.';
+  if (reason === 'not_active')    return 'Essa sessão não está em andamento — reabra primeiro.';
+  if (reason === 'entry_notfound') return 'Exercício não encontrado nessa sessão.';
+  if (reason === 'set_notfound')  return 'Série não encontrada.';
+  if (reason === 'reps')          return 'Repetições precisam ser um número inteiro (0 ou mais).';
+  if (reason === 'load')          return 'Carga inválida.';
+  if (reason === 'unit')          return 'Informe a unidade da carga (ex: kg).';
+  return 'Não foi possível concluir a ação.';
+}
+
+window.mscStartSessionFromPlan = (planId) => {
+  const result = workoutSessionVC.startSessionFromPlan(planId);
+  if (!result.success) notifier.notify(_sessionErrorMessage(result.reason), 'err');
+};
+window.mscStartAdhocSession = () => {
+  const result = workoutSessionVC.startAdhocSession();
+  if (!result.success) notifier.notify(_sessionErrorMessage(result.reason), 'err');
+};
+
+window.mscAddSet = (sessionId, exerciseId, entryIdx) => {
+  const load = document.getElementById(`msc-set-new-load-${entryIdx}`)?.value;
+  const unit = document.getElementById(`msc-set-new-unit-${entryIdx}`)?.value;
+  const reps = document.getElementById(`msc-set-new-reps-${entryIdx}`)?.value;
+  const result = workoutSessionVC.addSet(sessionId, exerciseId, {
+    load: load === undefined || load === '' ? null : parseFloat(load),
+    loadUnit: unit || null,
+    reps: parseInt(reps, 10),
+  });
+  if (!result.success) notifier.notify(_sessionErrorMessage(result.reason), 'err');
+};
+
+window.mscUpdateSet = (sessionId, exerciseId, setId, entryIdx, setIdx) => {
+  const load = document.getElementById(`msc-set-load-${entryIdx}-${setIdx}`)?.value;
+  const unit = document.getElementById(`msc-set-unit-${entryIdx}-${setIdx}`)?.value;
+  const reps = document.getElementById(`msc-set-reps-${entryIdx}-${setIdx}`)?.value;
+  const result = workoutSessionVC.updateSet(sessionId, exerciseId, setId, {
+    load: load === undefined || load === '' ? null : parseFloat(load),
+    loadUnit: unit || null,
+    reps: parseInt(reps, 10),
+  });
+  if (!result.success) notifier.notify(_sessionErrorMessage(result.reason), 'err');
+};
+
+window.mscRemoveSet = (sessionId, exerciseId, setId) => {
+  const result = workoutSessionVC.removeSet(sessionId, exerciseId, setId);
+  if (!result.success) notifier.notify(_sessionErrorMessage(result.reason), 'err');
+};
+
+window.mscOpenAddEntryPicker   = () => workoutSessionVC.openAddEntryPicker();
+window.mscCloseAddEntryPicker  = () => workoutSessionVC.closeAddEntryPicker();
+window.mscSearchAddEntryPicker = (q) => workoutSessionVC.searchAddEntryPicker(q);
+window.mscSelectEntryExercise  = (id) => workoutSessionVC.selectEntryExercise(id);
+
+window.mscReopenSession = (id) => {
+  const result = workoutSessionVC.reopenSession(id);
+  if (!result.success) notifier.notify(_sessionErrorMessage(result.reason), 'err');
+};
+window.mscDiscardSession = (id) => {
+  if (!confirm('Descartar este treino em andamento? As séries registradas serão perdidas — essa ação não pode ser desfeita.')) return;
+  const result = workoutSessionVC.discardSession(id);
+  if (!result.success) notifier.notify(_sessionErrorMessage(result.reason), 'err');
+};
+
+/**
+ * Finalizar treino + integração idempotente com o hábito Academia (Regra #18).
+ * - needsHabitSync:false (já sincronizada antes) → não tenta de novo, sem erro.
+ * - claimReward() retorna normalmente (success:true OU false) → markHabitSynced
+ *   confirma a flag permanentemente; success:false aqui é ESPERADO (meta do
+ *   dia já cumprida por outra via) — nenhum toast de erro.
+ * - claimReward() lança uma exceção inesperada → NÃO chama markHabitSynced;
+ *   a sessão continua elegível (reabrir + finalizar tenta de novo); usuário
+ *   é avisado que o treino foi salvo mas a sincronização falhou.
+ */
+/**
+ * Hábito "academia" é modo booleano (HABIT_CONFIGS.academia.mode === 'boolean')
+ * — claimReward() só concede a recompensa se a meta diária já estiver
+ * cumprida (todayAmt >= goalAmount). Replica o mesmo pré-passo que
+ * window.habitClaim já faz pra hábitos booleanos: só marca addAmount(1) se
+ * ainda não foi cumprida hoje (por essa ou por qualquer outra via) — evita
+ * registrar um log redundante quando a meta já está satisfeita.
+ */
+function _claimAcademiaForSession() {
+  if (academiaUC.getData().claimedDate !== fmtD(new Date())) {
+    academiaUC.addAmount(1);
+  }
+  return academiaUC.claimReward();
+}
+
+window.mscFinishSession = (id) => {
+  const result = workoutSessionVC.finishSession(id);
+  if (!result.success) { notifier.notify(_sessionErrorMessage(result.reason), 'err'); return; }
+
+  if (result.needsHabitSync) {
+    try {
+      const { success, xpResult } = _claimAcademiaForSession();
+      workoutSessionVC.markHabitSynced(id);
+      if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
+    } catch (err) {
+      notifier.notify('Treino finalizado, mas não foi possível sincronizar com o hábito Academia — reabra e finalize de novo pra tentar outra vez.', 'err');
+    }
+  }
+  _renderSaudeIfActive();
+  workoutPlanVC.render();
+};
+
 
 // ── Tema ─────────────────────────────────────────────────────────────────────
 
@@ -934,7 +1064,15 @@ function _raiseUidFloorFromAuxStorage() {
     // seed-* do DEFAULT_EXERCISE_CATALOG nunca entra aqui — são strings fixas,
     // nunca geradas por uid(), não participam do contador anti-colisão.
 
-    raiseUidFloor([...bookIds, ...reviewIds, ...calIds, ...habitIds, ...planIds, ...exerciseIds]);
+    const sessionData = sessionRepo.load();
+    const sessions     = Array.isArray(sessionData?.sessions) ? sessionData.sessions : [];
+    const sessionIds   = safeIds(sessions, (s) => s.id);
+    // Séries (sets) também usam uid() — aninhadas dentro de entries[].sets[].
+    const setIds = sessions.flatMap((s) =>
+      (Array.isArray(s?.entries) ? s.entries : []).flatMap((e) => safeIds(e?.sets, (st) => st.id))
+    );
+
+    raiseUidFloor([...bookIds, ...reviewIds, ...calIds, ...habitIds, ...planIds, ...exerciseIds, ...sessionIds, ...setIds]);
   } catch {
     // Pior caso: contador não é elevado por essas fontes neste boot — ainda
     // assim mais seguro do que impedir o app de carregar.

@@ -9,3 +9,4 @@ export { createBook }                                   from './book.js';
 export { createReview }                                 from './review.js';
 export { createExercise }                               from './exercise.js';
 export { createWorkoutPlan, normalizePlanExercise }      from './workoutPlan.js';
+export { createWorkoutSession, normalizeSessionEntry, normalizeSet, SESSION_STATUSES } from './workoutSession.js';

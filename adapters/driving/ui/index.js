@@ -15,3 +15,4 @@ export { createLeituraRenderer }        from './leituraRenderer.js';
 export { createReadingViewController }  from './readingViewController.js';
 export { createHabitRenderer }          from './habitRenderer.js';
 export { createWorkoutPlanController }  from './workoutPlanController.js';
+export { createWorkoutSessionController } from './workoutSessionController.js';

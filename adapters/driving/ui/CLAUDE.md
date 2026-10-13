@@ -80,10 +80,17 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 - `openDailySettings`/`openAnnualEdit` — edição inline das metas diária/anual (card de resumo automático, não a estante curada)
 
 ### workoutPlanController.js
-`createWorkoutPlanController({ planUC, exerciseUC })` — Musculação, Etapa 1 (Regras #16/#17)
-- Dono do shell de 3 abas (`setTab('fichas'|'treino'|'evolucao')`) — Treino e Evolução mostram placeholder até as Etapas 2/3 introduzirem `workoutSessionController.js`/`workoutProgressController.js` próprios; nenhuma casca vazia é construída antecipadamente pra funcionalidade ainda não aprovada.
+`createWorkoutPlanController({ planUC, exerciseUC, sessionVC? })` — Musculação, Etapa 1 (Regras #16/#17)
+- Dono do shell de 3 abas (`setTab('fichas'|'treino'|'evolucao')`) — a aba "Treino" delega pra `sessionVC.renderBody()` (Etapa 2) quando `sessionVC` é injetado; sem ele, mostra placeholder. Evolução (Etapa 3) segue como placeholder fixo. Evita duplicar a marcação das 3 abas em cada controller de área.
 - Editor de ficha (criar/editar compartilham o mesmo estado, `_editPlanId` null = criando): `openCreateForm`/`openEditForm(id)`/`cancelEditor`/`saveEditor()` → `{success, reason?}` pro handler notificar o motivo exato de uma recusa (nome vazio, sem exercícios, séries/reps inválidos).
 - Edição dos exercícios da ficha é um **rascunho em memória** (`_draftName`/`_draftExercises`) — nada é persistido até `saveEditor()`. `_syncDraftFromDOM()` lê os inputs atuais (séries/reps/carga/unidade por linha) antes de qualquer ação que force um re-render (`moveExercise`, `removeExerciseFromDraft`, `openPicker`), pra nunca perder edição em outra linha.
 - `moveExercise(idx, direction)` — reordena só o rascunho em memória; `reorderExercise` do use case só é chamado em contextos futuros (Etapa 2) onde a persistência já existe por série autossalva.
 - Seletor de exercício (`openPicker`/`closePicker`/`searchPicker`/`setPickerMuscleGroup`/`togglePickerArchived`): busca + filtro no catálogo (seed + customizados), cadastro manual inline (`openManualExerciseForm`/`saveManualExercise` — grava via `exerciseUC.addExercise` e já seleciona pra ficha), e ações de arquivar/desarquivar/excluir por exercício customizado — exercícios do catálogo seed nunca mostram essas ações (nunca são customizados).
 - Layout mobile-first desde a Etapa 1: cartões empilhados (nunca `<table>`), grid de 4 campos por linha de exercício colapsa pra 2 colunas em telas estreitas (`@media max-width:560px`).
+
+### workoutSessionController.js
+`createWorkoutSessionController({ sessionUC, planUC, exerciseUC, onChange })` — Musculação, Etapa 2 (Regra #18)
+- Não é dono de view/DOM: expõe `renderBody()` (retorna HTML, nunca escreve no DOM) pra `workoutPlanController` embutir na aba "Treino". Toda ação mutante chama `onChange()` (injetado por `main.js` como `() => workoutPlanVC.render()`) em vez de se auto-renderizar — evita acoplamento direto entre os dois controllers.
+- Quase sem estado próprio: como cada ação já persiste imediatamente (autosave), a sessão ativa é sempre lida fresca de `sessionUC.getActiveSession()` a cada render — não existe "rascunho em memória" como no editor de fichas. Único estado local é de UI (seletor de "adicionar exercício fora do planejado" aberto/query).
+- `finishSession`/`markHabitSynced` são repassados crus pro use case, **sem** chamar `onChange()` — `main.js` orquestra a sincronização com o hábito Academia antes de disparar o render final (evita piscar a tela duas vezes). Ver Regra #18 pra idempotência completa.
+- Tela sem sessão ativa mostra fichas disponíveis pra iniciar + "Treino livre" + até 5 sessões finalizadas recentes com opção de reabrir.
