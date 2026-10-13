@@ -40,6 +40,11 @@ import { isValidReps, isValidLoad, isValidLoadUnit, validateSet } from '../domai
 import { finishSessionTransition, reopenSessionTransition } from '../domain/services/workoutSessionStateMachine.js';
 import { buildSessionFromPlan, buildAdhocSession }  from '../domain/services/workoutSessionBuilder.js';
 import { makeWorkoutSessionUseCases }               from '../application/useCases/workoutSessionUseCases.js';
+import {
+  validSets, groupSetsByUnit, calcSessionVolume, getExerciseSessions,
+  getLastLoad, getMaxLoadByUnit, getLoadHistoryByUnit, getVolumeHistory, compareSessions,
+}                                                    from '../domain/services/workoutProgressAnalyzer.js';
+import { makeWorkoutProgressUseCases }              from '../application/useCases/workoutProgressUseCases.js';
 
 let passed = 0;
 let failed = 0;
@@ -1980,6 +1985,255 @@ test('integração real com o hábito booleano "academia": precisa de addAmount(
 
   const withPrestep = claimAcademiaForSession();
   assert.equal(withPrestep.success, true, 'com addAmount(1) prévio, claimReward() concede a recompensa normalmente');
+});
+
+// ── workoutProgressAnalyzer ───────────────────────────────────────────────────
+console.log('\n[workoutProgressAnalyzer]');
+
+function _set(fields) { return normalizeSet(fields); }
+function _entry(exerciseId, sets) { return normalizeSessionEntry({ exerciseId, sets }); }
+function _finSession(fields) {
+  return createWorkoutSession({ status: 'finalizado', finishedAt: new Date().toISOString(), ...fields });
+}
+
+test('validSets exclui séries com completed:false', () => {
+  const sets = [_set({ reps: 10 }), { ..._set({ reps: 8 }), completed: false }];
+  assert.equal(validSets(sets).length, 1);
+});
+
+test('groupSetsByUnit separa por unidade; sets sem carga ficam em grupo próprio, nunca misturados', () => {
+  const sets = [_set({ load: 40, loadUnit: 'kg', reps: 10 }), _set({ load: 90, loadUnit: 'lb', reps: 10 }), _set({ load: null, reps: 15 })];
+  const groups = groupSetsByUnit(sets);
+  assert.equal(groups['kg'].length, 1);
+  assert.equal(groups['lb'].length, 1);
+  assert.equal(groups['__sem_carga__'].length, 1);
+});
+
+test('calcSessionVolume soma só por unidade, ignora sets sem carga e completed:false', () => {
+  const entry = _entry('e1', [
+    _set({ load: 40, loadUnit: 'kg', reps: 10 }),
+    _set({ load: 40, loadUnit: 'kg', reps: 8 }),
+    { ..._set({ load: 100, loadUnit: 'kg', reps: 100 }), completed: false },
+    _set({ load: null, reps: 15 }),
+  ]);
+  const volume = calcSessionVolume(entry);
+  assert.deepEqual(volume, { kg: 720 }); // 40*10 + 40*8 — nunca inclui a série não confirmada nem a sem carga
+});
+
+test('getExerciseSessions retorna só finalizadas, ordenadas por startedAt', () => {
+  const s1 = _finSession({ startedAt: '2026-01-02T00:00:00.000Z', entries: [_entry('e1', [])] });
+  const s2 = _finSession({ startedAt: '2026-01-01T00:00:00.000Z', entries: [_entry('e1', [])] });
+  const draft = createWorkoutSession({ status: 'em_andamento', entries: [_entry('e1', [])] });
+  const result = getExerciseSessions([s1, s2, draft], 'e1');
+  assert.equal(result.length, 2);
+  assert.equal(result[0].startedAt, '2026-01-01T00:00:00.000Z', 'mais antiga primeiro');
+});
+
+test('getLastLoad pega a carga mais recente, nunca mistura unidade', () => {
+  const s1 = _finSession({ startedAt: '2026-01-01T00:00:00.000Z', entries: [_entry('e1', [_set({ load: 40, loadUnit: 'kg', reps: 10 })])] });
+  const s2 = _finSession({ startedAt: '2026-01-02T00:00:00.000Z', entries: [_entry('e1', [_set({ load: 45, loadUnit: 'kg', reps: 10 })])] });
+  const last = getLastLoad([s1, s2], 'e1');
+  assert.equal(last.load, 45);
+  assert.equal(last.loadUnit, 'kg');
+});
+
+test('getMaxLoadByUnit calcula máximo separadamente por unidade — nunca compara kg com lb', () => {
+  const s1 = _finSession({ startedAt: '2026-01-01T00:00:00.000Z', entries: [_entry('e1', [_set({ load: 40, loadUnit: 'kg', reps: 10 }), _set({ load: 90, loadUnit: 'lb', reps: 10 })])] });
+  const s2 = _finSession({ startedAt: '2026-01-02T00:00:00.000Z', entries: [_entry('e1', [_set({ load: 35, loadUnit: 'kg', reps: 10 }), _set({ load: 95, loadUnit: 'lb', reps: 10 })])] });
+  const max = getMaxLoadByUnit([s1, s2], 'e1');
+  assert.equal(max.kg.load, 40, 'máximo em kg é 40, da primeira sessão, não comparado com lb');
+  assert.equal(max.lb.load, 95);
+});
+
+test('getVolumeHistory inclui totalReps/totalSets mesmo sem nenhuma carga registrada', () => {
+  const s1 = _finSession({ startedAt: '2026-01-01T00:00:00.000Z', entries: [_entry('e1', [_set({ load: null, reps: 15 }), _set({ load: null, reps: 12 })])] });
+  const history = getVolumeHistory([s1], 'e1');
+  assert.deepEqual(history[0].volumeByUnit, {});
+  assert.equal(history[0].totalReps, 27);
+  assert.equal(history[0].totalSets, 2);
+});
+
+test('compareSessions: mesma unidade — carga e volume comparáveis', () => {
+  const s1 = _finSession({ startedAt: '2026-01-01T00:00:00.000Z', entries: [_entry('e1', [_set({ load: 40, loadUnit: 'kg', reps: 10 })])] });
+  const s2 = _finSession({ startedAt: '2026-01-02T00:00:00.000Z', entries: [_entry('e1', [_set({ load: 45, loadUnit: 'kg', reps: 10 })])] });
+  const result = compareSessions(s1, s2, 'e1');
+  assert.equal(result.comparable, true);
+  assert.equal(result.load.comparable, true);
+  assert.equal(result.load.deltaMax, 5);
+});
+
+test('compareSessions: unidades incompatíveis — carga/volume não comparável, motivo explícito', () => {
+  const s1 = _finSession({ entries: [_entry('e1', [_set({ load: 40, loadUnit: 'kg', reps: 10 })])] });
+  const s2 = _finSession({ entries: [_entry('e1', [_set({ load: 90, loadUnit: 'lb', reps: 10 })])] });
+  const result = compareSessions(s1, s2, 'e1');
+  assert.equal(result.comparable, true, 'reps/séries ainda são comparáveis');
+  assert.equal(result.load.comparable, false);
+  assert.equal(result.load.reason, 'incompatible_units');
+});
+
+test('compareSessions: uma sessão sem carga nenhuma — "no_load_data"', () => {
+  const s1 = _finSession({ entries: [_entry('e1', [_set({ load: null, reps: 15 })])] });
+  const s2 = _finSession({ entries: [_entry('e1', [_set({ load: 40, loadUnit: 'kg', reps: 10 })])] });
+  const result = compareSessions(s1, s2, 'e1');
+  assert.equal(result.load.comparable, false);
+  assert.equal(result.load.reason, 'no_load_data');
+});
+
+test('compareSessions: exercício ausente numa das sessões — "exercise_not_in_session"', () => {
+  const s1 = _finSession({ entries: [_entry('e1', [_set({ reps: 10 })])] });
+  const s2 = _finSession({ entries: [_entry('e2', [_set({ reps: 10 })])] });
+  const result = compareSessions(s1, s2, 'e1');
+  assert.equal(result.comparable, false);
+  assert.equal(result.reason, 'exercise_not_in_session');
+});
+
+test('compareSessions: só séries com completed:false — "no_valid_sets"', () => {
+  const s1 = _finSession({ entries: [_entry('e1', [{ ..._set({ reps: 10 }), completed: false }])] });
+  const s2 = _finSession({ entries: [_entry('e1', [_set({ reps: 10 })])] });
+  const result = compareSessions(s1, s2, 'e1');
+  assert.equal(result.comparable, false);
+  assert.equal(result.reason, 'no_valid_sets');
+});
+
+test('compareSessions: exclui séries completed:false do cálculo de reps/séries', () => {
+  const s1 = _finSession({ entries: [_entry('e1', [_set({ reps: 10 }), { ..._set({ reps: 99 }), completed: false }])] });
+  const s2 = _finSession({ entries: [_entry('e1', [_set({ reps: 10 })])] });
+  const result = compareSessions(s1, s2, 'e1');
+  assert.equal(result.reps.a, 10, 'a série não confirmada (99 reps) nunca entra na soma');
+});
+
+// ── workoutProgressUseCases ──────────────────────────────────────────────────
+console.log('\n[workoutProgressUseCases]');
+
+function _setupProgressUC() {
+  const planRepo = _fakePlanRepo({ plans: [] });
+  const planUC = makeWorkoutPlanUseCases({ repository: planRepo });
+  const exerciseUC = makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: [] }), planUC });
+  const sessionUC = makeWorkoutSessionUseCases({ repository: _fakeSessionRepo({ sessions: [] }), planUC, exerciseUC });
+  const progressUC = makeWorkoutProgressUseCases({ sessionUC, exerciseUC });
+  return { planUC, exerciseUC, sessionUC, progressUC };
+}
+
+test('getExercisesWithHistory agrupa por exerciseId, nunca por nome — dois exercícios de nome igual nunca se combinam', () => {
+  const { exerciseUC, sessionUC, progressUC } = _setupProgressUC();
+  const { exercise: dup1 } = exerciseUC.addExercise({ name: 'Rosca' });
+  const { exercise: dup2 } = exerciseUC.addExercise({ name: 'Rosca' }); // mesmo nome, id diferente
+  assert.notEqual(dup1.id, dup2.id);
+
+  const { session: s1 } = sessionUC.startAdhocSession();
+  sessionUC.addEntry(s1.id, dup1.id);
+  sessionUC.addSet(s1.id, dup1.id, { reps: 10, load: null, loadUnit: null });
+  sessionUC.finishSession(s1.id);
+
+  const { session: s2 } = sessionUC.startAdhocSession();
+  sessionUC.addEntry(s2.id, dup2.id);
+  sessionUC.addSet(s2.id, dup2.id, { reps: 12, load: null, loadUnit: null });
+  sessionUC.finishSession(s2.id);
+
+  const list = progressUC.getExercisesWithHistory();
+  const roscaEntries = list.filter((e) => e.name === 'Rosca');
+  assert.equal(roscaEntries.length, 2, 'dois exercícios com mesmo nome aparecem como 2 entradas distintas, nunca combinadas');
+  assert.notEqual(roscaEntries[0].exerciseId, roscaEntries[1].exerciseId);
+});
+
+test('getExercisesWithHistory: exercício arquivado continua aparecendo, com nome do catálogo', () => {
+  const { exerciseUC, sessionUC, progressUC } = _setupProgressUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Supino' });
+  const { session } = sessionUC.startAdhocSession();
+  sessionUC.addEntry(session.id, exercise.id);
+  sessionUC.addSet(session.id, exercise.id, { reps: 10, load: null, loadUnit: null });
+  sessionUC.finishSession(session.id);
+  exerciseUC.archiveExercise(exercise.id);
+
+  const entry = progressUC.getExercisesWithHistory().find((e) => e.exerciseId === exercise.id);
+  assert.ok(entry, 'exercício arquivado continua navegável no histórico');
+  assert.equal(entry.archived, true);
+  assert.equal(entry.name, 'Supino');
+});
+
+test('getExercisesWithHistory: exercício excluído do catálogo aparece com o nome do snapshot (deleted:true)', () => {
+  const { exerciseUC, sessionUC, planUC, progressUC } = _setupProgressUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Rosca Concentrada' });
+  const { session } = sessionUC.startAdhocSession();
+  sessionUC.addEntry(session.id, exercise.id);
+  sessionUC.addSet(session.id, exercise.id, { reps: 10, load: null, loadUnit: null });
+  sessionUC.finishSession(session.id);
+  exerciseUC.removeExercise(exercise.id); // não está em nenhuma ficha, exclusão permitida
+
+  const entry = progressUC.getExercisesWithHistory().find((e) => e.exerciseId === exercise.id);
+  assert.ok(entry);
+  assert.equal(entry.deleted, true);
+  assert.equal(entry.name, 'Rosca Concentrada', 'nome vem do snapshot da sessão, não do catálogo (que não tem mais o exercício)');
+});
+
+test('getExerciseStats: sessão em_andamento não entra nas estatísticas, mas sinaliza hasActiveEdit', () => {
+  const { exerciseUC, sessionUC, progressUC } = _setupProgressUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Supino' });
+  const { session } = sessionUC.startAdhocSession();
+  sessionUC.addEntry(session.id, exercise.id);
+  sessionUC.addSet(session.id, exercise.id, { reps: 10, load: 40, loadUnit: 'kg' });
+  // sessão permanece em_andamento — nunca finalizada
+
+  const stats = progressUC.getExerciseStats(exercise.id);
+  assert.equal(stats.sessionCount, 0, 'sessão em andamento não conta nas estatísticas');
+  assert.equal(stats.hasActiveEdit, true);
+});
+
+test('getExerciseStats: sessão reaberta some do histórico até ser finalizada de novo', () => {
+  const { exerciseUC, sessionUC, progressUC } = _setupProgressUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Supino' });
+  const { session } = sessionUC.startAdhocSession();
+  sessionUC.addEntry(session.id, exercise.id);
+  sessionUC.addSet(session.id, exercise.id, { reps: 10, load: 40, loadUnit: 'kg' });
+  sessionUC.finishSession(session.id);
+
+  assert.equal(progressUC.getExerciseStats(exercise.id).sessionCount, 1);
+
+  sessionUC.reopenSession(session.id);
+  assert.equal(progressUC.getExerciseStats(exercise.id).sessionCount, 0, 'some do histórico enquanto está sendo editada');
+  assert.equal(progressUC.getExerciseStats(exercise.id).hasActiveEdit, true);
+
+  sessionUC.finishSession(session.id);
+  assert.equal(progressUC.getExerciseStats(exercise.id).sessionCount, 1, 'reaparece ao finalizar de novo');
+});
+
+test('getExerciseStats: sem nenhuma sessão finalizada retorna stats vazias, sem lançar exceção', () => {
+  const { progressUC } = _setupProgressUC();
+  const stats = progressUC.getExerciseStats('exercicio-sem-historico');
+  assert.equal(stats.sessionCount, 0);
+  assert.equal(stats.lastLoad, null);
+  assert.deepEqual(stats.maxLoadByUnit, {});
+  assert.deepEqual(stats.volumeHistory, []);
+});
+
+test('compareTwoSessions recusa sessão inexistente', () => {
+  const { progressUC } = _setupProgressUC();
+  const result = progressUC.compareTwoSessions('nao-existe-a', 'nao-existe-b', 'e1');
+  assert.equal(result.comparable, false);
+  assert.equal(result.reason, 'session_not_found');
+});
+
+test('compareTwoSessions recusa sessão não finalizada', () => {
+  const { exerciseUC, sessionUC, progressUC } = _setupProgressUC();
+  const { exercise } = exerciseUC.addExercise({ name: 'Supino' });
+  const { session: s1 } = sessionUC.startAdhocSession();
+  sessionUC.addEntry(s1.id, exercise.id);
+  sessionUC.addSet(s1.id, exercise.id, { reps: 10, load: 40, loadUnit: 'kg' });
+  sessionUC.finishSession(s1.id);
+  const { session: s2 } = sessionUC.startAdhocSession(); // continua em_andamento
+
+  const result = progressUC.compareTwoSessions(s1.id, s2.id, exercise.id);
+  assert.equal(result.comparable, false);
+  assert.equal(result.reason, 'session_not_finalized');
+});
+
+test('workoutProgressUseCases não lança mesmo com dado corrompido herdado de musculacao_sessoes_v1', () => {
+  const planUC = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const exerciseUC = makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: [] }), planUC });
+  const sessionUC = makeWorkoutSessionUseCases({ repository: _fakeSessionRepo({ sessions: 'oops' }), planUC, exerciseUC });
+  const progressUC = makeWorkoutProgressUseCases({ sessionUC, exerciseUC });
+  assert.deepEqual(progressUC.getExercisesWithHistory(), []);
+  assert.equal(progressUC.getExerciseStats('qualquer').sessionCount, 0);
 });
 
 // ── Sumário ──────────────────────────────────────────────────────────────────

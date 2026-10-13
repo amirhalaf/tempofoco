@@ -80,8 +80,8 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 - `openDailySettings`/`openAnnualEdit` — edição inline das metas diária/anual (card de resumo automático, não a estante curada)
 
 ### workoutPlanController.js
-`createWorkoutPlanController({ planUC, exerciseUC, sessionVC? })` — Musculação, Etapa 1 (Regras #16/#17)
-- Dono do shell de 3 abas (`setTab('fichas'|'treino'|'evolucao')`) — a aba "Treino" delega pra `sessionVC.renderBody()` (Etapa 2) quando `sessionVC` é injetado; sem ele, mostra placeholder. Evolução (Etapa 3) segue como placeholder fixo. Evita duplicar a marcação das 3 abas em cada controller de área.
+`createWorkoutPlanController({ planUC, exerciseUC, sessionVC?, progressVC? })` — Musculação, Etapa 1 (Regras #16/#17)
+- Dono do shell de 3 abas (`setTab('fichas'|'treino'|'evolucao')`) — "Treino" delega pra `sessionVC.renderBody()` (Etapa 2) e "Evolução" pra `progressVC.renderBody()` (Etapa 3), cada um só quando injetado; sem o respectivo controller, mostra placeholder. Evita duplicar a marcação das 3 abas em cada controller de área.
 - Editor de ficha (criar/editar compartilham o mesmo estado, `_editPlanId` null = criando): `openCreateForm`/`openEditForm(id)`/`cancelEditor`/`saveEditor()` → `{success, reason?}` pro handler notificar o motivo exato de uma recusa (nome vazio, sem exercícios, séries/reps inválidos).
 - Edição dos exercícios da ficha é um **rascunho em memória** (`_draftName`/`_draftExercises`) — nada é persistido até `saveEditor()`. `_syncDraftFromDOM()` lê os inputs atuais (séries/reps/carga/unidade por linha) antes de qualquer ação que force um re-render (`moveExercise`, `removeExerciseFromDraft`, `openPicker`), pra nunca perder edição em outra linha.
 - `moveExercise(idx, direction)` — reordena só o rascunho em memória; `reorderExercise` do use case só é chamado em contextos futuros (Etapa 2) onde a persistência já existe por série autossalva.
@@ -94,3 +94,10 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 - Quase sem estado próprio: como cada ação já persiste imediatamente (autosave), a sessão ativa é sempre lida fresca de `sessionUC.getActiveSession()` a cada render — não existe "rascunho em memória" como no editor de fichas. Único estado local é de UI (seletor de "adicionar exercício fora do planejado" aberto/query).
 - `finishSession`/`markHabitSynced` são repassados crus pro use case, **sem** chamar `onChange()` — `main.js` orquestra a sincronização com o hábito Academia antes de disparar o render final (evita piscar a tela duas vezes). Ver Regra #18 pra idempotência completa.
 - Tela sem sessão ativa mostra fichas disponíveis pra iniciar + "Treino livre" + até 5 sessões finalizadas recentes com opção de reabrir.
+
+### workoutProgressController.js
+`createWorkoutProgressController({ progressUC, onChange })` — Musculação, Etapa 3 (Regra #19)
+- Mesmo padrão de `workoutSessionController.js`: `renderBody()` retorna HTML, nunca escreve no DOM; toda ação mutante (seleção de exercício, comparação) chama `onChange()`.
+- Lista inicial deriva de `progressUC.getExercisesWithHistory()` — mostra badge "arquivado"/"removido do catálogo" quando aplicável, sem esconder o exercício.
+- Tela de estatísticas: cartões de última/maior carga (um valor por unidade, nunca combinados), gráfico de barras por unidade (reaproveita `.bib-diary-bars`/`.bib-diary-bar` — mesmo CSS do Diário do Leitor, zero dependência nova), nota explícita quando `stats.hasActiveEdit` é true, histórico recente com datas curtas (`_fmtShortDate`, formato `dd/mm` — **não** o formato longo `_fmtDate`, que estoura a largura fixa de `.bib-diary-entry-date`).
+- Seletores de "Comparar sessões" (A/B) só aparecem com ≥2 sessões finalizadas; o resultado sempre passa por `_compareReasonLabel()` quando `comparable:false`, traduzindo o motivo (`incompatible_units`, `no_load_data`, etc.) pro usuário em vez de só esconder a comparação.

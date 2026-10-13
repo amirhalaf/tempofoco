@@ -35,6 +35,7 @@ import {
   makeWorkoutPlanUseCases,
   makeExerciseUseCases,
   makeWorkoutSessionUseCases,
+  makeWorkoutProgressUseCases,
 } from './application/index.js';
 
 import {
@@ -56,6 +57,7 @@ import {
   createHabitRenderer,
   createWorkoutPlanController,
   createWorkoutSessionController,
+  createWorkoutProgressController,
 } from './adapters/driving/ui/index.js';
 
 
@@ -125,6 +127,9 @@ const exerciseUC = makeExerciseUseCases({ repository: exerciseRepo, planUC });
 // aqui dentro, mas a execução da tentativa e a confirmação de que ela
 // terminou sem lançar exceção são orquestradas abaixo, em window.mscFinishSession.
 const workoutSessionUC = makeWorkoutSessionUseCases({ repository: sessionRepo, planUC, exerciseUC });
+// Evolução (Regra #19) — só leitura, zero repositório próprio; deriva tudo
+// de workoutSessionUC (sessões finalizadas). Nunca lê/altera XP ou hábitos.
+const workoutProgressUC = makeWorkoutProgressUseCases({ sessionUC: workoutSessionUC, exerciseUC });
 
 
 // ── Renderers (instanciados antes dos use cases que precisam de callback) ─────
@@ -188,7 +193,11 @@ const workoutSessionVC = createWorkoutSessionController({
   sessionUC: workoutSessionUC, planUC, exerciseUC,
   onChange: () => workoutPlanVC.render(),
 });
-workoutPlanVC = createWorkoutPlanController({ planUC, exerciseUC, sessionVC: workoutSessionVC });
+const workoutProgressVC = createWorkoutProgressController({
+  progressUC: workoutProgressUC,
+  onChange: () => workoutPlanVC.render(),
+});
+workoutPlanVC = createWorkoutPlanController({ planUC, exerciseUC, sessionVC: workoutSessionVC, progressVC: workoutProgressVC });
 
 const missionsRend = createMissionsRenderer({
   habitSources: () => [
@@ -1000,6 +1009,13 @@ window.mscFinishSession = (id) => {
   _renderSaudeIfActive();
   workoutPlanVC.render();
 };
+
+// ── Musculação — Evolução (Etapa 3) ──────────────────────────────────────────
+
+window.mscSelectProgressExercise = (exerciseId) => workoutProgressVC.selectExercise(exerciseId);
+window.mscBackToProgressList     = () => workoutProgressVC.backToList();
+window.mscSetCompareA = (sessionId) => workoutProgressVC.setCompareA(sessionId);
+window.mscSetCompareB = (sessionId) => workoutProgressVC.setCompareB(sessionId);
 
 
 // ── Tema ─────────────────────────────────────────────────────────────────────

@@ -11,3 +11,4 @@ export { makeReadingHistoryUseCases } from './readingHistoryUseCases.js';
 export { makeWorkoutPlanUseCases }    from './workoutPlanUseCases.js';
 export { makeExerciseUseCases }       from './exerciseUseCases.js';
 export { makeWorkoutSessionUseCases } from './workoutSessionUseCases.js';
+export { makeWorkoutProgressUseCases } from './workoutProgressUseCases.js';

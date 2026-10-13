@@ -108,3 +108,11 @@ uc.doSomething(params); // modifica _state via setState, persiste via repository
 - `finishSession(id)` é puramente a transição de estado + calcula `needsHabitSync: !session.academiaHabitClaimed` — **não** chama nem marca nada sobre o hábito Academia. `markHabitSynced(id)` é um método separado, chamado por `main.js` só depois de `academiaUC.claimReward()` retornar sem lançar — ver Regra #18 pro porquê dessa separação (diferenciar `success:false` normal de uma exceção inesperada).
 - `discardSession` só funciona em sessão `em_andamento` (`reason:'not_active'` numa já finalizada).
 - `_load()` normaliza `sessions` via `asArray()` + descarta elementos `null` (BUG-02), desde o primeiro commit.
+
+### workoutProgressUseCases.js
+`makeWorkoutProgressUseCases({ sessionUC, exerciseUC })` → `{ getExercisesWithHistory, getExerciseStats, compareTwoSessions }` (Regra #19)
+- Só leitura, **zero repositório próprio** — tudo deriva de `sessionUC.getSessions()` (sessões finalizadas). `exerciseUC` é usado só pra resolver o nome de exibição mais atual na lista de exercícios navegáveis; identidade em todo o resto é sempre `exerciseId`.
+- `getExercisesWithHistory()` agrupa por `exerciseId` num `Map` — nunca por nome; exercício arquivado/excluído do catálogo continua aparecendo (nome do catálogo se existir, senão do snapshot mais recente salvo nas sessões).
+- `getExerciseStats(exerciseId)` — `sessionCount`/`lastLoad`/`maxLoadByUnit`/`loadHistoryByUnit`/`volumeHistory` contam só sessões `finalizado`; `hasActiveEdit: boolean` sinaliza quando existe uma sessão `em_andamento` (inclusive reaberta) com esse exercício, pra UI explicar por que ela não está contabilizada — nunca esconde silenciosamente.
+- `compareTwoSessions(sessionIdA, sessionIdB, exerciseId)` recusa com `reason:'session_not_found'`/`'session_not_finalized'` antes mesmo de chegar em `compareSessions()` (domain).
+- Nenhuma escrita, nenhum acesso a `playerUC`/`habitUC`/XP — isolamento estrutural igual `reviewUseCases`/`readingHistoryUseCases`.

@@ -4,16 +4,17 @@ import { filterExercises } from '../../../domain/services/exerciseCatalogFilter.
 
 /**
  * Controller da Musculação — dono do shell de 3 abas (Fichas / Treino /
- * Evolução). Fichas e Catálogo são tratados aqui (Etapa 1); o conteúdo da
- * aba "Treino" é delegado a `sessionVC.renderBody()` (Etapa 2) — esse
- * controller nunca escreve no DOM, só devolve HTML, mantendo a separação
- * entre fichas/execução/evolução sem duplicar a marcação das 3 abas em
- * cada um dos três arquivos. Evolução (Etapa 3) segue como placeholder.
+ * Evolução). Fichas e Catálogo são tratados aqui (Etapa 1); o conteúdo das
+ * abas "Treino" (Etapa 2) e "Evolução" (Etapa 3) é delegado a
+ * `sessionVC.renderBody()`/`progressVC.renderBody()` — nenhum dos dois
+ * controllers escreve no DOM, só devolvem HTML, mantendo a separação entre
+ * fichas/execução/evolução sem duplicar a marcação das 3 abas em cada um
+ * dos três arquivos.
  *
  * Todos os window.* handlers são registrados em main.js.
- * @param {{ planUC, exerciseUC, sessionVC? }} _
+ * @param {{ planUC, exerciseUC, sessionVC?, progressVC? }} _
  */
-export function createWorkoutPlanController({ planUC, exerciseUC, sessionVC }) {
+export function createWorkoutPlanController({ planUC, exerciseUC, sessionVC, progressVC }) {
 
   let _activeTab = 'fichas'; // 'fichas' | 'treino' | 'evolucao'
 
@@ -255,7 +256,7 @@ export function createWorkoutPlanController({ planUC, exerciseUC, sessionVC }) {
     if (_activeTab === 'treino') {
       body = sessionVC ? sessionVC.renderBody() : _placeholderHTML('🏋️ Treino');
     } else if (_activeTab === 'evolucao') {
-      body = _placeholderHTML('📈 Evolução');
+      body = progressVC ? progressVC.renderBody() : _placeholderHTML('📈 Evolução');
     } else if (_editorOpen) {
       body = _editorHTML();
     } else {
