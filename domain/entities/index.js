@@ -7,3 +7,5 @@ export { createCalendarEvent }                          from './calendarEvent.js
 export { createHabitLog }                               from './habitLog.js';
 export { createBook }                                   from './book.js';
 export { createReview }                                 from './review.js';
+export { createExercise }                               from './exercise.js';
+export { createWorkoutPlan, normalizePlanExercise }      from './workoutPlan.js';

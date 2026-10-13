@@ -25,7 +25,16 @@ import {
   aggregateByDay, aggregateByMonth, calcAverageOnActiveDays, recentLogs,
 }                                                    from '../domain/services/readingHistoryAnalyzer.js';
 import { makeReadingHistoryUseCases }               from '../application/useCases/readingHistoryUseCases.js';
-import { HABIT_CONFIGS }                            from '../shared/constants.js';
+import { HABIT_CONFIGS, DEFAULT_EXERCISE_CATALOG, MUSCLE_GROUPS } from '../shared/constants.js';
+import { createExercise }                           from '../domain/entities/exercise.js';
+import { createWorkoutPlan, normalizePlanExercise } from '../domain/entities/workoutPlan.js';
+import {
+  isValidPlanName, isValidPlanExercises, isValidTargetSets, isValidTargetReps, isValidTargetLoad,
+  validatePlanExercise, validatePlan, reorderExercises,
+}                                                    from '../domain/services/workoutPlanValidator.js';
+import { filterExercises }                          from '../domain/services/exerciseCatalogFilter.js';
+import { makeWorkoutPlanUseCases }                  from '../application/useCases/workoutPlanUseCases.js';
+import { makeExerciseUseCases }                     from '../application/useCases/exerciseUseCases.js';
 
 let passed = 0;
 let failed = 0;
@@ -1103,6 +1112,397 @@ test('histórico vazio não quebra nenhuma das funções (sem inventar dado)', (
   assert.deepEqual(uc.getMonthlyHistory(), []);
   assert.equal(uc.getAverageOnActiveDays(), 0);
   assert.deepEqual(uc.getRecentEntries(5), []);
+});
+
+// ── createExercise ───────────────────────────────────────────────────────────
+console.log('\n[createExercise]');
+
+test('createExercise normaliza campos ausentes com defaults seguros', () => {
+  const e = createExercise({ name: 'Supino' });
+  assert.deepEqual(e.muscleGroups, []);
+  assert.equal(e.archived, false);
+  assert.equal(e.isCustom, true);
+  assert.ok(e.id);
+});
+
+test('createExercise preserva valores informados', () => {
+  const e = createExercise({ id: 'x1', name: 'Agachamento', muscleGroups: ['quadriceps'], equipment: 'barra', archived: true, isCustom: false });
+  assert.equal(e.id, 'x1');
+  assert.deepEqual(e.muscleGroups, ['quadriceps']);
+  assert.equal(e.equipment, 'barra');
+  assert.equal(e.archived, true);
+  assert.equal(e.isCustom, false);
+});
+
+test('createExercise filtra elementos não-string de muscleGroups', () => {
+  const e = createExercise({ name: 'X', muscleGroups: ['peito', 42, null, 'costas'] });
+  assert.deepEqual(e.muscleGroups, ['peito', 'costas']);
+});
+
+// ── createWorkoutPlan / normalizePlanExercise ────────────────────────────────
+console.log('\n[createWorkoutPlan]');
+
+test('normalizePlanExercise aplica defaults seguros a dado corrompido/antigo', () => {
+  const ex = normalizePlanExercise({ exerciseId: 'e1', targetSets: 0, targetReps: -5, targetLoad: 'x' });
+  assert.equal(ex.targetSets, 1);
+  assert.equal(ex.targetReps, 1);
+  assert.equal(ex.targetLoad, null);
+});
+
+test('normalizePlanExercise preserva valores válidos', () => {
+  const ex = normalizePlanExercise({ exerciseId: 'e1', targetSets: 4, targetReps: 8, targetLoad: 40, targetLoadUnit: 'kg' });
+  assert.equal(ex.targetSets, 4);
+  assert.equal(ex.targetReps, 8);
+  assert.equal(ex.targetLoad, 40);
+  assert.equal(ex.targetLoadUnit, 'kg');
+});
+
+test('createWorkoutPlan preserva a ordem exata dos exercícios', () => {
+  const plan = createWorkoutPlan({
+    name: 'Treino A',
+    exercises: [{ exerciseId: 'e3' }, { exerciseId: 'e1' }, { exerciseId: 'e2' }],
+  });
+  assert.deepEqual(plan.exercises.map((e) => e.exerciseId), ['e3', 'e1', 'e2']);
+});
+
+test('createWorkoutPlan descarta elementos null do array de exercícios sem lançar exceção', () => {
+  const plan = createWorkoutPlan({ name: 'X', exercises: [null, { exerciseId: 'e1' }] });
+  assert.equal(plan.exercises.length, 1);
+});
+
+// ── workoutPlanValidator ──────────────────────────────────────────────────────
+console.log('\n[workoutPlanValidator]');
+
+test('isValidPlanName rejeita vazio e só espaços', () => {
+  assert.equal(isValidPlanName(''), false);
+  assert.equal(isValidPlanName('   '), false);
+  assert.equal(isValidPlanName('Treino A'), true);
+});
+
+test('isValidPlanExercises exige array não vazio', () => {
+  assert.equal(isValidPlanExercises([]), false);
+  assert.equal(isValidPlanExercises(null), false);
+  assert.equal(isValidPlanExercises([{ exerciseId: 'e1' }]), true);
+});
+
+test('isValidTargetSets/isValidTargetReps rejeitam zero, negativo e decimal', () => {
+  assert.equal(isValidTargetSets(0), false);
+  assert.equal(isValidTargetSets(-3), false);
+  assert.equal(isValidTargetSets(2.5), false);
+  assert.equal(isValidTargetSets(3), true);
+  assert.equal(isValidTargetReps(0), false);
+  assert.equal(isValidTargetReps(10), true);
+});
+
+test('isValidTargetLoad aceita ausência (opcional) e rejeita negativo', () => {
+  assert.equal(isValidTargetLoad(null), true);
+  assert.equal(isValidTargetLoad(undefined), true);
+  assert.equal(isValidTargetLoad(0), true);
+  assert.equal(isValidTargetLoad(-1), false);
+  assert.equal(isValidTargetLoad(40), true);
+});
+
+test('validatePlanExercise retorna o motivo exato da recusa', () => {
+  assert.equal(validatePlanExercise({ exerciseId: '', targetSets: 1, targetReps: 1 }), 'exercise');
+  assert.equal(validatePlanExercise({ exerciseId: 'e1', targetSets: 0, targetReps: 1 }), 'sets');
+  assert.equal(validatePlanExercise({ exerciseId: 'e1', targetSets: 1, targetReps: -1 }), 'reps');
+  assert.equal(validatePlanExercise({ exerciseId: 'e1', targetSets: 1, targetReps: 1, targetLoad: -5 }), 'load');
+  assert.equal(validatePlanExercise({ exerciseId: 'e1', targetSets: 1, targetReps: 1 }), null);
+});
+
+test('validatePlan recusa nome vazio com reason "name"', () => {
+  const result = validatePlan({ name: '', exercises: [{ exerciseId: 'e1', targetSets: 1, targetReps: 1 }] });
+  assert.equal(result.valid, false);
+  assert.equal(result.reason, 'name');
+});
+
+test('validatePlan recusa ficha sem exercícios com reason "exercises"', () => {
+  const result = validatePlan({ name: 'Treino A', exercises: [] });
+  assert.equal(result.valid, false);
+  assert.equal(result.reason, 'exercises');
+});
+
+test('validatePlan recusa targetSets inválido sem normalizar silenciosamente — reason "sets" + índice', () => {
+  const result = validatePlan({
+    name: 'Treino A',
+    exercises: [
+      { exerciseId: 'e1', targetSets: 3, targetReps: 10 },
+      { exerciseId: 'e2', targetSets: 0, targetReps: 10 },
+    ],
+  });
+  assert.equal(result.valid, false);
+  assert.equal(result.reason, 'sets');
+  assert.equal(result.exerciseIndex, 1);
+});
+
+test('validatePlan aceita ficha totalmente válida', () => {
+  const result = validatePlan({
+    name: 'Treino A',
+    exercises: [{ exerciseId: 'e1', targetSets: 3, targetReps: 10, targetLoad: 40, targetLoadUnit: 'kg' }],
+  });
+  assert.equal(result.valid, true);
+});
+
+test('reorderExercises move o item pra posição certa, preservando os demais', () => {
+  const arr = [{ exerciseId: 'a' }, { exerciseId: 'b' }, { exerciseId: 'c' }];
+  const reordered = reorderExercises(arr, 0, 2);
+  assert.deepEqual(reordered.map((e) => e.exerciseId), ['b', 'c', 'a']);
+});
+
+test('reorderExercises com índice fora do intervalo devolve o array original sem lançar', () => {
+  const arr = [{ exerciseId: 'a' }, { exerciseId: 'b' }];
+  assert.deepEqual(reorderExercises(arr, 0, 5), arr);
+  assert.deepEqual(reorderExercises(arr, -1, 1), arr);
+  assert.deepEqual(reorderExercises(null, 0, 1), []);
+});
+
+// ── exerciseCatalogFilter ─────────────────────────────────────────────────────
+console.log('\n[exerciseCatalogFilter]');
+
+const _sampleExercises = [
+  createExercise({ id: 'x1', name: 'Supino reto', muscleGroups: ['peito'], archived: false }),
+  createExercise({ id: 'x2', name: 'Agachamento', muscleGroups: ['quadriceps'], archived: false }),
+  createExercise({ id: 'x3', name: 'Crucifixo arquivado', muscleGroups: ['peito'], archived: true }),
+];
+
+test('filterExercises busca por nome (case-insensitive)', () => {
+  const result = filterExercises(_sampleExercises, { query: 'supino' });
+  assert.deepEqual(result.map((e) => e.id), ['x1']);
+});
+
+test('filterExercises filtra por grupo muscular', () => {
+  const result = filterExercises(_sampleExercises, { muscleGroup: 'quadriceps' });
+  assert.deepEqual(result.map((e) => e.id), ['x2']);
+});
+
+test('filterExercises oculta arquivados por padrão e inclui com includeArchived:true', () => {
+  const hidden  = filterExercises(_sampleExercises, {});
+  const visible = filterExercises(_sampleExercises, { includeArchived: true });
+  assert.equal(hidden.find((e) => e.id === 'x3'), undefined);
+  assert.ok(visible.find((e) => e.id === 'x3'));
+});
+
+// ── DEFAULT_EXERCISE_CATALOG (seed) ───────────────────────────────────────────
+console.log('\n[DEFAULT_EXERCISE_CATALOG]');
+
+test('todo exercício do catálogo seed é isCustom:false, archived:false e tem id "seed-*"', () => {
+  DEFAULT_EXERCISE_CATALOG.forEach((e) => {
+    assert.equal(e.isCustom, false);
+    assert.equal(e.archived, false);
+    assert.ok(e.id.startsWith('seed-'), `id inesperado: ${e.id}`);
+    assert.ok(Array.isArray(e.muscleGroups) && e.muscleGroups.length > 0);
+    assert.ok(e.muscleGroups.every((g) => MUSCLE_GROUPS[g]), `grupo muscular desconhecido em ${e.id}`);
+  });
+});
+
+test('catálogo seed cobre os grupos citados no pedido (peito, costas, pernas, ombros/abdômen)', () => {
+  const allGroups = new Set(DEFAULT_EXERCISE_CATALOG.flatMap((e) => e.muscleGroups));
+  ['peito', 'triceps', 'costas', 'biceps', 'quadriceps', 'ombros', 'abdomen'].forEach((g) => {
+    assert.ok(allGroups.has(g), `grupo ausente no catálogo: ${g}`);
+  });
+});
+
+// ── exerciseUseCases ──────────────────────────────────────────────────────────
+console.log('\n[exerciseUseCases]');
+
+function _fakeExerciseRepo(initial = null) {
+  let data = initial;
+  return { load: () => data, save: (d) => { data = d; } };
+}
+function _fakePlanRepo(initial = null) {
+  let data = initial;
+  return { load: () => data, save: (d) => { data = d; } };
+}
+
+test('addExercise recusa nome vazio', () => {
+  const planUC = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const uc = makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: [] }), planUC });
+  const result = uc.addExercise({ name: '   ' });
+  assert.equal(result.success, false);
+  assert.equal(result.reason, 'name');
+});
+
+test('addExercise cria exercício customizado (isCustom:true)', () => {
+  const planUC = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const uc = makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: [] }), planUC });
+  const result = uc.addExercise({ name: 'Supino declinado', muscleGroups: ['peito'], equipment: 'barra' });
+  assert.equal(result.success, true);
+  assert.equal(result.exercise.isCustom, true);
+});
+
+test('getCatalog combina seed + customizados sem duplicar; seed nunca é persistido', () => {
+  const repo = _fakeExerciseRepo({ custom: [] });
+  const planUC = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const uc = makeExerciseUseCases({ repository: repo, planUC });
+  uc.addExercise({ name: 'Exercício Novo' });
+  const catalog = uc.getCatalog();
+  assert.equal(catalog.length, DEFAULT_EXERCISE_CATALOG.length + 1);
+  const savedShape = repo.load();
+  assert.equal(savedShape.custom.length, 1, 'só o customizado é persistido, nunca o seed');
+});
+
+test('editExercise edita metadados sem afetar o id nem outros campos', () => {
+  const planUC = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const uc = makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: [] }), planUC });
+  const { exercise } = uc.addExercise({ name: 'Original', muscleGroups: ['peito'] });
+  const result = uc.editExercise(exercise.id, { name: 'Editado' });
+  assert.equal(result.success, true);
+  assert.equal(result.exercise.name, 'Editado');
+  assert.deepEqual(result.exercise.muscleGroups, ['peito']);
+});
+
+test('editExercise recusa id de exercício do catálogo seed (nunca está em custom)', () => {
+  const planUC = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const uc = makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: [] }), planUC });
+  const result = uc.editExercise('seed-supino-reto', { name: 'Hackeado' });
+  assert.equal(result.success, false);
+  assert.equal(result.reason, 'notfound');
+});
+
+test('archiveExercise/unarchiveExercise são reversíveis', () => {
+  const planUC = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const uc = makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: [] }), planUC });
+  const { exercise } = uc.addExercise({ name: 'X' });
+  uc.archiveExercise(exercise.id);
+  assert.equal(uc.getCatalog({ includeArchived: true }).find((e) => e.id === exercise.id).archived, true);
+  uc.unarchiveExercise(exercise.id);
+  assert.equal(uc.getCatalog({ includeArchived: true }).find((e) => e.id === exercise.id).archived, false);
+});
+
+test('removeExercise permite excluir quando não há referência em nenhuma ficha', () => {
+  const planUC = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const uc = makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: [] }), planUC });
+  const { exercise } = uc.addExercise({ name: 'X' });
+  const result = uc.removeExercise(exercise.id);
+  assert.equal(result.success, true);
+  assert.equal(uc.getCatalog({ includeArchived: true }).find((e) => e.id === exercise.id), undefined);
+});
+
+test('removeExercise recusa com reason "in_use" quando referenciado em alguma ficha', () => {
+  const planRepo = _fakePlanRepo({ plans: [] });
+  const planUC = makeWorkoutPlanUseCases({ repository: planRepo });
+  const uc = makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: [] }), planUC });
+  const { exercise } = uc.addExercise({ name: 'X' });
+  planUC.addPlan({ name: 'Treino A', exercises: [{ exerciseId: exercise.id, targetSets: 3, targetReps: 10 }] });
+
+  const result = uc.removeExercise(exercise.id);
+  assert.equal(result.success, false);
+  assert.equal(result.reason, 'in_use');
+  assert.ok(uc.getCatalog({ includeArchived: true }).find((e) => e.id === exercise.id), 'exercício não foi excluído');
+});
+
+test('removeExercise recusa id inexistente com reason "notfound"', () => {
+  const planUC = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const uc = makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: [] }), planUC });
+  const result = uc.removeExercise('id-que-nao-existe');
+  assert.equal(result.success, false);
+  assert.equal(result.reason, 'notfound');
+});
+
+test('exerciseUseCases resiste a dado corrompido (custom: null/string/elemento null) sem lançar exceção', () => {
+  const planUC = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  assert.deepEqual(makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: null }), planUC }).getCatalog({ includeArchived: true }).filter((e) => e.isCustom), []);
+  assert.deepEqual(makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: 'oops' }), planUC }).getCatalog({ includeArchived: true }).filter((e) => e.isCustom), []);
+  const uc = makeExerciseUseCases({ repository: _fakeExerciseRepo({ custom: [null, { id: 'c1', name: 'Válido' }] }), planUC });
+  const custom = uc.getCatalog({ includeArchived: true }).filter((e) => e.isCustom);
+  assert.equal(custom.length, 1);
+  assert.equal(custom[0].name, 'Válido');
+});
+
+// ── workoutPlanUseCases ───────────────────────────────────────────────────────
+console.log('\n[workoutPlanUseCases]');
+
+test('addPlan recusa ficha com nome vazio', () => {
+  const uc = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const result = uc.addPlan({ name: '', exercises: [{ exerciseId: 'e1', targetSets: 3, targetReps: 10 }] });
+  assert.equal(result.success, false);
+  assert.equal(result.reason, 'name');
+});
+
+test('addPlan recusa ficha sem exercícios', () => {
+  const uc = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const result = uc.addPlan({ name: 'Treino A', exercises: [] });
+  assert.equal(result.success, false);
+  assert.equal(result.reason, 'exercises');
+});
+
+test('addPlan recusa targetSets/targetReps inválidos — nunca normaliza silenciosamente', () => {
+  const uc = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const result = uc.addPlan({ name: 'Treino A', exercises: [{ exerciseId: 'e1', targetSets: 0, targetReps: 10 }] });
+  assert.equal(result.success, false);
+  assert.equal(result.reason, 'sets');
+  assert.equal(uc.getPlans().length, 0, 'nada foi persistido');
+});
+
+test('addPlan válido cria e persiste a ficha', () => {
+  const uc = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const result = uc.addPlan({ name: 'Treino A', exercises: [{ exerciseId: 'e1', targetSets: 3, targetReps: 10 }] });
+  assert.equal(result.success, true);
+  assert.equal(uc.getPlans().length, 1);
+});
+
+test('editPlan preserva a ordem dos exercícios ao editar', () => {
+  const uc = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const { plan } = uc.addPlan({ name: 'Treino A', exercises: [{ exerciseId: 'e1', targetSets: 3, targetReps: 10 }] });
+  const result = uc.editPlan(plan.id, {
+    exercises: [
+      { exerciseId: 'e3', targetSets: 3, targetReps: 10 },
+      { exerciseId: 'e1', targetSets: 3, targetReps: 10 },
+      { exerciseId: 'e2', targetSets: 3, targetReps: 10 },
+    ],
+  });
+  assert.equal(result.success, true);
+  assert.deepEqual(result.plan.exercises.map((e) => e.exerciseId), ['e3', 'e1', 'e2']);
+});
+
+test('editPlan recusa edição inválida sem corromper a ficha original', () => {
+  const uc = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const { plan } = uc.addPlan({ name: 'Treino A', exercises: [{ exerciseId: 'e1', targetSets: 3, targetReps: 10 }] });
+  const result = uc.editPlan(plan.id, { name: '   ' });
+  assert.equal(result.success, false);
+  assert.equal(result.reason, 'name');
+  assert.equal(uc.getPlan(plan.id).name, 'Treino A', 'ficha original não foi alterada pela edição recusada');
+});
+
+test('removePlan remove a ficha', () => {
+  const uc = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const { plan } = uc.addPlan({ name: 'Treino A', exercises: [{ exerciseId: 'e1', targetSets: 3, targetReps: 10 }] });
+  uc.removePlan(plan.id);
+  assert.equal(uc.getPlans().length, 0);
+});
+
+test('reorderExercise reordena e persiste', () => {
+  const uc = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const { plan } = uc.addPlan({
+    name: 'Treino A',
+    exercises: [
+      { exerciseId: 'e1', targetSets: 3, targetReps: 10 },
+      { exerciseId: 'e2', targetSets: 3, targetReps: 10 },
+    ],
+  });
+  uc.reorderExercise(plan.id, 0, 1);
+  assert.deepEqual(uc.getPlan(plan.id).exercises.map((e) => e.exerciseId), ['e2', 'e1']);
+});
+
+test('ficha com exerciseId órfão (exercício inexistente) não quebra getPlan/getPlans', () => {
+  const uc = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [] }) });
+  const { plan } = uc.addPlan({ name: 'Treino A', exercises: [{ exerciseId: 'exercicio-removido', targetSets: 3, targetReps: 10 }] });
+  const loaded = uc.getPlan(plan.id);
+  assert.equal(loaded.exercises[0].exerciseId, 'exercicio-removido');
+  assert.equal(uc.getPlans().length, 1);
+});
+
+test('workoutPlanUseCases resiste a dado corrompido (plans: null/string/elemento null) sem lançar exceção', () => {
+  assert.deepEqual(makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: null }) }).getPlans(), []);
+  assert.deepEqual(makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: 'oops' }) }).getPlans(), []);
+  const uc = makeWorkoutPlanUseCases({ repository: _fakePlanRepo({ plans: [null, { id: 'p1', name: 'Válida', exercises: [{ exerciseId: 'e1' }] }] }) });
+  assert.equal(uc.getPlans().length, 1);
+  assert.equal(uc.getPlans()[0].name, 'Válida');
+});
+
+test('musculacao_fichas_v1 ausente (primeira vez) carrega com lista vazia (compatibilidade)', () => {
+  const uc = makeWorkoutPlanUseCases({ repository: _fakePlanRepo(null) });
+  assert.deepEqual(uc.getPlans(), []);
 });
 
 // ── Sumário ──────────────────────────────────────────────────────────────────

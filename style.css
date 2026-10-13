@@ -1131,6 +1131,70 @@ details[open] .bib-done-summary::before { content:'▼ '; }
 .bib-diary-entry-amount { font-weight:700; width:60px; flex-shrink:0; }
 .bib-diary-entry-book   { color:var(--muted); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
+/* ── Musculação view ── */
+#musculacao-view { padding-bottom:32px; }
+
+.msc-plan-list { display:flex; flex-direction:column; gap:10px; }
+.msc-plan-card {
+  background:var(--card); border:1px solid var(--border); border-radius:var(--r);
+  padding:14px 16px; animation:fup .3s ease both;
+}
+.msc-plan-card-head {
+  display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;
+}
+.msc-plan-card-title { font-weight:700; font-size:.92rem; }
+.msc-plan-card-actions { display:flex; gap:6px; flex-shrink:0; }
+.msc-plan-card-meta {
+  font-size:.76rem; color:var(--muted); margin-top:6px;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+
+/* ── Musculação — editor de ficha ── */
+.msc-plan-editor { max-width:100%; }
+.msc-ex-row-list { display:flex; flex-direction:column; gap:10px; margin-bottom:12px; }
+.msc-ex-row {
+  background:var(--input-bg); border:1px solid var(--border); border-radius:var(--r-sm);
+  padding:10px 12px;
+}
+.msc-ex-row-head {
+  display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;
+}
+.msc-ex-row-name { font-weight:600; font-size:.85rem; word-break:break-word; }
+.msc-ex-row-actions { display:flex; gap:4px; flex-shrink:0; }
+.msc-ex-row-fields {
+  display:grid; grid-template-columns:repeat(4, 1fr); gap:8px;
+}
+@media (max-width:560px) { .msc-ex-row-fields { grid-template-columns:1fr 1fr; } }
+.msc-ex-row-fields .field { margin-bottom:0; }
+.msc-ex-row-fields .lbl { font-size:.65rem; margin-bottom:3px; }
+
+/* ── Musculação — seletor de exercício ── */
+.msc-picker { margin-top:10px; }
+.msc-picker-filters {
+  display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:10px 0;
+}
+.msc-picker-list {
+  display:flex; flex-direction:column; gap:6px; max-height:320px; overflow-y:auto; margin-bottom:8px;
+}
+.msc-picker-item {
+  display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;
+  background:var(--card); border:1px solid var(--border); border-radius:var(--r-sm);
+  padding:9px 12px;
+}
+.msc-picker-item-info { cursor:pointer; flex:1; min-width:140px; }
+.msc-picker-item-name { font-weight:600; font-size:.84rem; }
+.msc-picker-item-meta { display:block; font-size:.7rem; color:var(--muted); margin-top:2px; }
+.msc-picker-item-actions { display:flex; gap:4px; align-items:center; flex-shrink:0; }
+.msc-archived-badge { font-size:.68rem; color:var(--muted); margin-left:4px; }
+
+.msc-group-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.msc-group-chip {
+  background:var(--card); border:1px solid var(--border); border-radius:999px;
+  padding:5px 12px; font-size:.75rem; color:var(--muted); cursor:pointer;
+  transition:all .15s; font-family:inherit;
+}
+.msc-group-chip.selected { border-color:var(--primary); color:var(--primary); background:rgba(108,99,255,.1); }
+
 /* ── Print ── */
 @media print {
   #sidebar,#menu-toggle,#sidebar-overlay,#confirm-modal,.toast,

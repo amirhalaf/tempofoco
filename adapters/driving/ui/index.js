@@ -14,3 +14,4 @@ export { createMissionsRenderer }       from './missionsRenderer.js';
 export { createLeituraRenderer }        from './leituraRenderer.js';
 export { createReadingViewController }  from './readingViewController.js';
 export { createHabitRenderer }          from './habitRenderer.js';
+export { createWorkoutPlanController }  from './workoutPlanController.js';

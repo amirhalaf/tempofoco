@@ -5,3 +5,5 @@ export { createCalendarRepository }     from './calendarRepository.js';
 export { createHabitRepository }        from './habitRepository.js';
 export { createBookRepository }         from './bookRepository.js';
 export { createReviewRepository }       from './reviewRepository.js';
+export { createExerciseRepository }     from './exerciseRepository.js';
+export { createWorkoutPlanRepository }  from './workoutPlanRepository.js';

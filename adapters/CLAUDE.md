@@ -28,5 +28,11 @@ Implementa `TimerDriver`. Encapsula `_sessionId`, `_interval`, `_remaining` (sub
 ### reviewRepository.js
 `load()/save()` genéricos. Chave separada `'biblioteca_resenhas_v1'` — não compartilha chave com `bookRepository.js`. Armazena `{ reviews: Review[] }`.
 
+### workoutPlanRepository.js
+`load()/save()` genéricos. Chave `'musculacao_fichas_v1'`. Armazena `{ plans: WorkoutPlan[] }`.
+
+### exerciseRepository.js
+`load()/save()` genéricos. Chave separada `'musculacao_exercicios_v1'` — não compartilha chave com `workoutPlanRepository.js`. Armazena `{ custom: Exercise[] }` — só exercícios customizados; o catálogo padrão (`DEFAULT_EXERCISE_CATALOG`) nunca passa por aqui.
+
 ## driving/ui/ — Interface de Usuário
 Ver [adapters/driving/ui/CLAUDE.md](driving/ui/CLAUDE.md) para detalhes de cada renderer.

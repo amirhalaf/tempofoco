@@ -16,6 +16,8 @@ import {
   createHabitRepository,
   createBookRepository,
   createReviewRepository,
+  createExerciseRepository,
+  createWorkoutPlanRepository,
 } from './adapters/driven/index.js';
 
 import {
@@ -29,6 +31,8 @@ import {
   makeBookUseCases,
   makeReviewUseCases,
   makeReadingHistoryUseCases,
+  makeWorkoutPlanUseCases,
+  makeExerciseUseCases,
 } from './application/index.js';
 
 import {
@@ -48,6 +52,7 @@ import {
   createLeituraRenderer,
   createReadingViewController,
   createHabitRenderer,
+  createWorkoutPlanController,
 } from './adapters/driving/ui/index.js';
 
 
@@ -83,6 +88,8 @@ const academiaRepo = createHabitRepository(HABIT_CONFIGS.academia.storageKey);
 const creatinaRepo = createHabitRepository(HABIT_CONFIGS.creatina.storageKey);
 const bookRepo     = createBookRepository();
 const reviewRepo   = createReviewRepository();
+const planRepo     = createWorkoutPlanRepository();
+const exerciseRepo = createExerciseRepository();
 
 
 // ── Use cases ─────────────────────────────────────────────────────────────────
@@ -103,6 +110,12 @@ const bookUC     = makeBookUseCases({ repository: bookRepo, playerUC, notifier }
 const reviewUC   = makeReviewUseCases({ repository: reviewRepo, bookUC });
 // Diário do Leitor (Regra #15) — só leitura, 100% derivado de leituraUC/bookUC.
 const readingHistoryUC = makeReadingHistoryUseCases({ leituraUC, bookUC });
+
+// Musculação — Fichas (Regra #17) + Exercícios/Catálogo (Regra #16).
+// exerciseUC recebe planUC só pra leitura (checar referência antes de excluir
+// um exercício customizado) — mesmo padrão unidirecional de reviewUC/bookUC.
+const planUC     = makeWorkoutPlanUseCases({ repository: planRepo });
+const exerciseUC = makeExerciseUseCases({ repository: exerciseRepo, planUC });
 
 
 // ── Renderers (instanciados antes dos use cases que precisam de callback) ─────
@@ -154,6 +167,7 @@ const saudeWaterRend    = createWaterRenderer({ habitUC: waterUC,     config: HA
 const saudeAcademiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia, containerId: 'saude-academia-card'  });
 const saudeCreatinaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_CONFIGS.creatina, containerId: 'saude-creatina-card'  });
 const readingVC    = createReadingViewController({ bookUC, habitUC: leituraUC, habitConfig: HABIT_CONFIGS.leitura, reviewUC, readingHistoryUC });
+const workoutPlanVC = createWorkoutPlanController({ planUC, exerciseUC });
 
 const missionsRend = createMissionsRenderer({
   habitSources: () => [
@@ -266,7 +280,7 @@ function _renderSaudeIfActive() {
 // Oculta todas as views principais antes de mostrar a nova
 function _hideAllViews() {
   document.getElementById('wizard').classList.add('hidden');
-  ['sched-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'perfil-view'].forEach(id => {
+  ['sched-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'musculacao-view', 'perfil-view'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
   });
@@ -383,6 +397,12 @@ window.navTo = (view) => {
     case 'biblioteca':
       _setTopChromeVisible(false);
       readingVC.showView();
+      _setAsideVisible(false);
+      break;
+
+    case 'musculacao':
+      _setTopChromeVisible(false);
+      workoutPlanVC.showView();
       _setAsideVisible(false);
       break;
 
@@ -792,6 +812,66 @@ window.bibSaveAnnualGoal  = () => {
 };
 
 
+// ── Musculação — Fichas e Exercícios (Etapa 1) ───────────────────────────────
+
+function _planErrorMessage(reason) {
+  if (reason === 'name')      return 'Dê um nome pra ficha.';
+  if (reason === 'exercises') return 'Adicione ao menos um exercício.';
+  if (reason === 'exercise')  return 'Exercício inválido numa das linhas.';
+  if (reason === 'sets')      return 'Séries precisam ser um número inteiro positivo.';
+  if (reason === 'reps')      return 'Repetições precisam ser um número inteiro positivo.';
+  if (reason === 'load')      return 'Carga de referência inválida.';
+  return 'Não foi possível salvar a ficha.';
+}
+
+function _exerciseErrorMessage(reason) {
+  if (reason === 'name')   return 'Dê um nome pro exercício.';
+  if (reason === 'in_use') return 'Esse exercício está em uma ficha — arquive em vez de excluir.';
+  return 'Não foi possível concluir a ação.';
+}
+
+window.mscSetTab = (tab) => workoutPlanVC.setTab(tab);
+
+window.mscOpenCreateForm = () => workoutPlanVC.openCreateForm();
+window.mscOpenEditForm   = (id) => workoutPlanVC.openEditForm(id);
+window.mscCancelEditor   = () => workoutPlanVC.cancelEditor();
+window.mscSaveEditor     = () => {
+  const result = workoutPlanVC.saveEditor();
+  if (!result.success) notifier.notify(_planErrorMessage(result.reason), 'err');
+};
+window.mscRemovePlan = (id) => {
+  if (confirm('Excluir esta ficha?')) workoutPlanVC.removePlan(id);
+};
+window.mscMoveExercise = (idx, direction) => workoutPlanVC.moveExercise(idx, direction);
+window.mscRemoveExerciseFromDraft = (idx) => workoutPlanVC.removeExerciseFromDraft(idx);
+
+window.mscOpenPicker          = () => workoutPlanVC.openPicker();
+window.mscClosePicker         = () => workoutPlanVC.closePicker();
+window.mscSearchPicker        = (q) => workoutPlanVC.searchPicker(q);
+window.mscSetPickerMuscleGroup = (g) => workoutPlanVC.setPickerMuscleGroup(g);
+window.mscTogglePickerArchived = () => workoutPlanVC.togglePickerArchived();
+window.mscSelectExerciseForPlan = (id) => workoutPlanVC.selectExerciseForPlan(id);
+
+window.mscOpenManualExerciseForm   = () => workoutPlanVC.openManualExerciseForm();
+window.mscCancelManualExerciseForm = () => workoutPlanVC.cancelManualExerciseForm();
+// Toggle visual dos chips de grupo muscular — DOM puro, igual window.toggleStage().
+window.mscToggleGroupChip = (el) => el.classList.toggle('selected');
+window.mscSaveManualExercise = () => {
+  const name      = document.getElementById('msc-manual-name')?.value || '';
+  const equipment = document.getElementById('msc-manual-equipment')?.value || '';
+  const groups    = Array.from(document.querySelectorAll('.msc-group-chip.selected')).map((el) => el.dataset.group);
+  const result = workoutPlanVC.saveManualExercise(name, groups, equipment);
+  if (!result.success) notifier.notify(_exerciseErrorMessage(result.reason), 'err');
+};
+
+window.mscArchiveExercise   = (id) => workoutPlanVC.archiveExercise(id);
+window.mscUnarchiveExercise = (id) => workoutPlanVC.unarchiveExercise(id);
+window.mscRemoveExerciseFromCatalog = (id) => {
+  const result = workoutPlanVC.removeExerciseFromCatalog(id);
+  if (!result.success) notifier.notify(_exerciseErrorMessage(result.reason), 'err');
+};
+
+
 // ── Tema ─────────────────────────────────────────────────────────────────────
 
 function _applyTheme(theme) {
@@ -818,8 +898,9 @@ window.toggleTheme = function () {
 
 /**
  * Regra #11 (anti-colisão de IDs) estende-se além do sched_v2: livros,
- * hábitos e eventos do Calendário vivem em chaves de storage separadas e
- * também usam uid() — sem elevar o contador por eles aqui, um reload pode
+ * resenhas, hábitos, eventos do Calendário, fichas de treino e exercícios
+ * customizados da Musculação vivem em chaves de storage separadas e também
+ * usam uid() — sem elevar o contador por eles aqui, um reload pode
  * reemitir um ID já usado por um registro existente nessas chaves (bug:
  * dois livros com o mesmo id fazem o painel de detalhe sempre abrir o
  * primeiro que bate no find(), não o livro clicado).
@@ -845,7 +926,15 @@ function _raiseUidFloorFromAuxStorage() {
     const habitIds = [waterRepo, leituraRepo, academiaRepo, creatinaRepo]
       .flatMap((repo) => safeIds(repo.load()?.logs, (l) => l.id));
 
-    raiseUidFloor([...bookIds, ...reviewIds, ...calIds, ...habitIds]);
+    const planData = planRepo.load();
+    const planIds  = safeIds(planData?.plans, (p) => p.id);
+
+    const exerciseData = exerciseRepo.load();
+    const exerciseIds  = safeIds(exerciseData?.custom, (e) => e.id);
+    // seed-* do DEFAULT_EXERCISE_CATALOG nunca entra aqui — são strings fixas,
+    // nunca geradas por uid(), não participam do contador anti-colisão.
+
+    raiseUidFloor([...bookIds, ...reviewIds, ...calIds, ...habitIds, ...planIds, ...exerciseIds]);
   } catch {
     // Pior caso: contador não é elevado por essas fontes neste boot — ainda
     // assim mais seguro do que impedir o app de carregar.

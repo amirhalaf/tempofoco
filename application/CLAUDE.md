@@ -84,3 +84,18 @@ uc.doSomething(params); // modifica _state via setState, persiste via repository
 `makeReadingHistoryUseCases({ leituraUC, bookUC })` → `{ getDailyHistory, getMonthlyHistory, getAverageOnActiveDays, getRecentEntries, getBooksCompletedThisYear }` (Regra #15)
 - Só leitura — nenhum método escreve dado. Lê `leituraUC.getData().logs` (a mesma fonte de verdade do hábito "Leitura") e agrega via `domain/services/readingHistoryAnalyzer.js`.
 - `getBooksCompletedThisYear()` delega 100% para `bookUC.getAnnualStats()` — não recalcula, não duplica.
+
+### workoutPlanUseCases.js
+`makeWorkoutPlanUseCases({ repository })` → `{ getPlans, getPlan, addPlan, editPlan, removePlan, reorderExercise }` (Regra #17)
+- `addPlan`/`editPlan` chamam `validatePlan()` **antes** de `createWorkoutPlan` — ficha inválida (`targetSets`/`targetReps` não inteiros positivos, nome vazio, sem exercícios) é recusada com `{ success:false, reason, exerciseIndex? }`, nunca normalizada silenciosamente nem persistida.
+- `editPlan` preserva a ordem exata de `exercises[]` recebida; reconstrói a ficha inteira via `createWorkoutPlan` (mesma normalização de `addPlan`), nunca faz merge parcial de campos.
+- `reorderExercise(planId, fromIdx, toIdx)` não revalida (reordenar não pode tornar algo inválido).
+- `_load()` normaliza `plans` via `asArray()` + descarta elementos `null` — mesma proteção contra formato corrompido das demais (BUG-02 da auditoria), aplicada desde o primeiro commit.
+
+### exerciseUseCases.js
+`makeExerciseUseCases({ repository, planUC })` → `{ getCatalog, searchExercises, addExercise, editExercise, archiveExercise, unarchiveExercise, removeExercise }` (Regra #16)
+- `planUC` é usado só pra leitura (`getPlans()`), pra checar se um exercício customizado está referenciado em alguma ficha antes de `removeExercise` — mesmo padrão unidirecional de `reviewUseCases` recebendo `bookUC`. `workoutPlanUseCases` nunca sabe que `exerciseUseCases` existe (sem dependência circular).
+- `getCatalog({ includeArchived })` = `[...DEFAULT_EXERCISE_CATALOG, ...custom]` — o catálogo seed nunca é lido de `repository`, só de `shared/constants.js`.
+- `editExercise`/`archiveExercise`/`unarchiveExercise`/`removeExercise` operam só sobre `data.custom` — um id de exercício do catálogo seed sempre retorna `{ success:false, reason:'notfound' }`, por construção (nunca está em `data.custom`).
+- `removeExercise` recusa com `reason:'in_use'` se o exercício estiver em alguma ficha; Etapa 2 (Diário de Treino) vai estender essa checagem pra sessões históricas também, antes de permitir exclusão definitiva.
+- `_load()` normaliza `custom` via `asArray()` + descarta elementos `null` (mesma proteção do BUG-02).

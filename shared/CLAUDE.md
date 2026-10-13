@@ -15,6 +15,8 @@ Constantes imutáveis globais da aplicação:
 - `TASK_COLORS` — array de 10 cores hex para colorir tarefas automaticamente
 - `ENERGY_PREF` — mapa nível-de-energia→etapas preferidas: `{ alta: ['pesquisa','escrita'], media: ['leitura'], baixa: ['revisao'] }`
 - `PRIO_WEIGHT` / `DIFF_WEIGHT` — mapas `{ alta:3, media:2, baixa:1 }` usados no cálculo de urgência (Regra #1)
+- `MUSCLE_GROUPS` — mapa chave→rótulo em pt-BR dos grupos musculares (Musculação, Regra #16)
+- `DEFAULT_EXERCISE_CATALOG` — catálogo padrão de exercícios (~30), constante nunca persistida em `localStorage`; IDs fixos `seed-*` (nunca gerados por `uid()`) pra nunca colidir com IDs dinâmicos e permanecerem estáveis entre versões sem migração (Regra #16)
 
 ## utils.js
 Funções puras sem efeitos colaterais:

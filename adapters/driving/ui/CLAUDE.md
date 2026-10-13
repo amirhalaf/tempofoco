@@ -78,3 +78,12 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 - `setGoalYear(year)`/`openGoalPicker()`/`searchGoalPicker(q)`/`addToGoalShelf(id, year)`/`removeFromGoalShelf(id, year)` — aba Meta Anual; `searchGoalPicker` restaura foco/caret do campo de busca do seletor de livros, mesmo padrão de `setQuery`
 - `setQuery`/`setStatusFilter`/`setSortBy`/`setViewMode` — estado da estante; `setQuery` restaura foco/caret do campo de busca após o re-render completo
 - `openDailySettings`/`openAnnualEdit` — edição inline das metas diária/anual (card de resumo automático, não a estante curada)
+
+### workoutPlanController.js
+`createWorkoutPlanController({ planUC, exerciseUC })` — Musculação, Etapa 1 (Regras #16/#17)
+- Dono do shell de 3 abas (`setTab('fichas'|'treino'|'evolucao')`) — Treino e Evolução mostram placeholder até as Etapas 2/3 introduzirem `workoutSessionController.js`/`workoutProgressController.js` próprios; nenhuma casca vazia é construída antecipadamente pra funcionalidade ainda não aprovada.
+- Editor de ficha (criar/editar compartilham o mesmo estado, `_editPlanId` null = criando): `openCreateForm`/`openEditForm(id)`/`cancelEditor`/`saveEditor()` → `{success, reason?}` pro handler notificar o motivo exato de uma recusa (nome vazio, sem exercícios, séries/reps inválidos).
+- Edição dos exercícios da ficha é um **rascunho em memória** (`_draftName`/`_draftExercises`) — nada é persistido até `saveEditor()`. `_syncDraftFromDOM()` lê os inputs atuais (séries/reps/carga/unidade por linha) antes de qualquer ação que force um re-render (`moveExercise`, `removeExerciseFromDraft`, `openPicker`), pra nunca perder edição em outra linha.
+- `moveExercise(idx, direction)` — reordena só o rascunho em memória; `reorderExercise` do use case só é chamado em contextos futuros (Etapa 2) onde a persistência já existe por série autossalva.
+- Seletor de exercício (`openPicker`/`closePicker`/`searchPicker`/`setPickerMuscleGroup`/`togglePickerArchived`): busca + filtro no catálogo (seed + customizados), cadastro manual inline (`openManualExerciseForm`/`saveManualExercise` — grava via `exerciseUC.addExercise` e já seleciona pra ficha), e ações de arquivar/desarquivar/excluir por exercício customizado — exercícios do catálogo seed nunca mostram essas ações (nunca são customizados).
+- Layout mobile-first desde a Etapa 1: cartões empilhados (nunca `<table>`), grid de 4 campos por linha de exercício colapsa pra 2 colunas em telas estreitas (`@media max-width:560px`).

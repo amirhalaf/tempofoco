@@ -18,6 +18,8 @@ Factories que criam objetos de domínio com valores padrão e validação:
 | `book.js` | `createBook(fields)` | `id, title, author, totalPages, pagesRead, status, coverUrl, rating, addedAt, completedAt, xpBonusClaimed` — também exporta `BOOK_STATUSES` (`quero_ler\|reading\|done\|abandonado`). Normaliza livros antigos (v1) com defaults seguros para os campos novos. |
 | `review.js` | `createReview(fields)` | `id, bookId, text, page, createdAt, updatedAt` — `page` null = resenha geral; valores inválidos (≤0, decimal) viram `null` na criação. |
 | `habitLog.js` | `createHabitLog(fields)` | `id, date, amount, createdAt, sourceBookId` — `sourceBookId` (opcional, default `null`) é informativo (Regra #15), nunca lido por cálculo de XP/ofensiva/checkpoint. |
+| `exercise.js` | `createExercise(fields)` | `id, name, muscleGroups[], equipment, isCustom, archived, createdAt` — só exercícios **customizados** passam por aqui; o catálogo padrão (`DEFAULT_EXERCISE_CATALOG`, `shared/constants.js`) é uma constante, nunca normalizada aqui (Regra #16). |
+| `workoutPlan.js` | `createWorkoutPlan(fields)` / `normalizePlanExercise(fields)` | `id, name, exercises[], createdAt, updatedAt` — `exercises[]` preserva a ordem exata recebida; cada item é `{ exerciseId, targetSets, targetReps, targetLoad, targetLoadUnit }`, normalizado com defaults seguros SÓ pra proteger contra dado antigo/corrompido do `localStorage` — nunca usado pra validar entrada do usuário (isso é `workoutPlanValidator.js`, Regra #17). |
 
 `isValidTask(task)` em `task.js` retorna `true` se `name.trim() && hours > 0`.
 
@@ -98,3 +100,16 @@ Deriva 100% dos `HabitLog[]` já persistidos pelo hábito "Leitura" — não é 
 - `HabitLog.sourceBookId` (opcional, `domain/entities/habitLog.js`) — informativo, preenchido só quando a página vem de um livro específico (`bibAddPages`, via `habitUseCases.addAmount(amount, { sourceBookId })`). Registros antigos e os feitos pelo card genérico de hábito continuam com `sourceBookId: null` — aparecem como "leitura geral", nunca um vínculo inventado. Nenhum cálculo de XP, ofensiva ou checkpoint (`xpCalculator.js`, `habitStreakCalculator.js`) lê esse campo.
 - O `amount` registrado via livro nunca pode exceder o que o livro realmente tinha de páginas restantes — `main.js` usa `calcPagesToApply()` (Regra #12) pra calcular o delta real antes de chamar `habitUseCases.addAmount()`, evitando páginas "fantasma" no histórico (BUG-01 da auditoria técnica).
 - `getBooksCompletedThisYear()` (no use case) delega 100% para `bookUC.getAnnualStats()` — não recalcula nada.
+
+**Regra #16 — Catálogo de Exercícios (Musculação)** (`exerciseCatalogFilter.js`)
+`DEFAULT_EXERCISE_CATALOG` (`shared/constants.js`) é uma constante com ~30 exercícios — nunca persistida em `localStorage`, IDs fixos `seed-*` (nunca gerados por `uid()`, nunca colidem com IDs dinâmicos). `getCatalog()` (no use case) sempre faz `[...seed, ...custom]` em tempo de leitura — melhorar o catálogo seed numa versão futura chega pra todo mundo, sem migração.
+- `filterExercises(exercises, { query, muscleGroup, includeArchived })` — busca por nome, filtro por grupo muscular; arquivados ocultos por padrão.
+- Arquivar (`archived: true`) é a alternativa segura à exclusão: reversível, nunca apaga nem corrompe fichas/sessões que já referenciam o exercício.
+- Exclusão definitiva só é permitida se o exercício customizado não estiver referenciado em nenhuma ficha (`exerciseUseCases.removeExercise` recusa com `reason:'in_use'` caso contrário) — exercícios do catálogo seed nunca podem ser arquivados/editados/excluídos (nunca estão em `data.custom`).
+- Editar metadados de um exercício customizado (`editExercise`) nunca reescreve snapshots históricos — fichas/sessões guardam o nome do exercício no momento do registro, não uma referência viva.
+
+**Regra #17 — Fichas de Treino (Musculação)** (`workoutPlanValidator.js`)
+`validatePlan({ name, exercises })` é chamado pelos use cases (`addPlan`/`editPlan`) **antes** de `createWorkoutPlan` — uma ficha com `targetSets`/`targetReps` inválidos (zero, negativo, decimal) é **recusada com motivo claro** (`reason: 'sets'|'reps'|'load'|'name'|'exercises'|'exercise'`), nunca silenciosamente corrigida. A normalização de `createWorkoutPlan`/`normalizePlanExercise` só existe pra proteger contra dado antigo/corrompido já persistido — as duas camadas têm papéis opostos e nunca devem ser confundidas.
+- `exercises[]` preserva a ordem exata do array recebido, tanto em `addPlan` quanto em `editPlan` — nunca reordenado por conta própria.
+- `reorderExercises(exercises, fromIdx, toIdx)` — pura, imutável; índices fora do intervalo devolvem o array original sem lançar exceção.
+- Ficha com `exerciseId` órfão (exercício excluído/corrompido) nunca quebra `getPlan`/`getPlans` — mesma filosofia de IDs órfãos da Regra #14; a UI resolve como "(exercício removido)".
