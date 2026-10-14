@@ -1186,6 +1186,7 @@ details[open] .bib-done-summary::before { content:'▼ '; }
 .msc-picker-item-meta { display:block; font-size:.7rem; color:var(--muted); margin-top:2px; }
 .msc-picker-item-actions { display:flex; gap:4px; align-items:center; flex-shrink:0; }
 .msc-archived-badge { font-size:.68rem; color:var(--muted); margin-left:4px; }
+.msc-pending-badge { display:block; font-size:.7rem; color:var(--warn); margin-top:4px; font-weight:600; }
 
 .msc-group-chips { display:flex; flex-wrap:wrap; gap:6px; }
 .msc-group-chip {

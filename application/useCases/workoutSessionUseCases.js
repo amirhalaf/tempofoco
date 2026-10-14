@@ -67,6 +67,18 @@ export function makeWorkoutSessionUseCases({ repository, planUC, exerciseUC }) {
     return [...filtered].sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt));
   }
 
+  /**
+   * Sessões finalizadas cuja sincronização com o hábito Academia ainda não
+   * foi confirmada (`academiaHabitClaimed: false`) — só podem ficar assim
+   * se a última tentativa de `claimReward()` lançou uma exceção inesperada
+   * (ver finishSession/markHabitSynced). Usada por `main.js` pra recuperação
+   * automática no boot (ALT-03) e pelo controller pra sinalizar visualmente
+   * uma sessão com recompensa pendente, mesmo fora da lista de recentes.
+   */
+  function getSessionsPendingHabitSync() {
+    return _load().sessions.filter((s) => s.status === 'finalizado' && !s.academiaHabitClaimed);
+  }
+
   // ── Iniciar sessão ───────────────────────────────────────────────────────
 
   function startSessionFromPlan(planId) {
@@ -236,7 +248,7 @@ export function makeWorkoutSessionUseCases({ repository, planUC, exerciseUC }) {
   }
 
   return {
-    getActiveSession, getSession, getSessions,
+    getActiveSession, getSession, getSessions, getSessionsPendingHabitSync,
     startSessionFromPlan, startAdhocSession, addEntry,
     addSet, updateSet, removeSet,
     finishSession, markHabitSynced, reopenSession, discardSession,

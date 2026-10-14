@@ -1006,6 +1006,46 @@ function _claimAcademiaForSession() {
   return academiaUC.claimReward();
 }
 
+/**
+ * Recuperação de recompensas pendentes do hábito Academia (ALT-03).
+ * Uma sessão fica `finalizado` + `academiaHabitClaimed:false` só se a
+ * última tentativa de sincronização lançou uma exceção inesperada (ver
+ * finishSession/markHabitSynced em workoutSessionUseCases.js) — até agora
+ * a única forma de resolver isso era o usuário reabrir e finalizar de novo
+ * manualmente, sem nenhum aviso de que havia algo pendente. Chamada uma
+ * vez no boot (init()): tenta sincronizar cada sessão pendente, na mesma
+ * sequência segura já usada por mscFinishSession (try/catch — só confirma
+ * a flag se claimReward() retornar normalmente). claimReward() já é
+ * idempotente por claimedDate, então rodar isso em todo reload nunca
+ * concede XP duplicado, mesmo que a recuperação seja tentada várias vezes
+ * antes de ter sucesso. Sessões que continuarem pendentes depois disso
+ * (ex: falha persistente) ficam com um indicador visual na lista de
+ * "Sessões recentes" (workoutSessionController.js) — não ficam mais
+ * silenciosamente perdidas.
+ */
+function _recoverPendingAcademiaRewards() {
+  const pending = workoutSessionUC.getSessionsPendingHabitSync();
+  if (pending.length === 0) return;
+
+  let anyXpGranted = false;
+  let lastXpResult = null;
+  pending.forEach(({ id }) => {
+    try {
+      const { success, xpResult } = _claimAcademiaForSession();
+      workoutSessionUC.markHabitSynced(id);
+      if (success) { anyXpGranted = true; lastXpResult = xpResult; }
+    } catch {
+      // Continua pendente — mesma sessão aparece de novo na próxima
+      // recuperação (próximo boot) e com o indicador visual até lá.
+    }
+  });
+
+  if (anyXpGranted) {
+    playerRend.render();
+    playerRend.showXpFeedback(lastXpResult);
+  }
+}
+
 window.mscFinishSession = (id) => {
   const result = workoutSessionVC.finishSession(id);
   if (!result.success) { notifier.notify(_sessionErrorMessage(result.reason), 'err'); return; }
@@ -1113,6 +1153,7 @@ function _raiseUidFloorFromAuxStorage() {
   const saved = repository.load();
   if (saved) setState({ ..._state, ...saved, player: { ...createPlayer(), ...saved.player } });
   _raiseUidFloorFromAuxStorage();
+  try { _recoverPendingAcademiaRewards(); } catch { /* nunca deve travar o boot por causa disso (ALT-03) */ }
 
   const today = new Date();
   if (!getState().cfg.start || !getState().cfg.exam) {

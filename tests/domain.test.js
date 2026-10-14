@@ -1991,6 +1991,113 @@ test('integração real com o hábito booleano "academia": precisa de addAmount(
   assert.equal(withPrestep.success, true, 'com addAmount(1) prévio, claimReward() concede a recompensa normalmente');
 });
 
+// ── Recuperação de recompensa pendente no boot (ALT-03) ──────────────────────
+// Simula exatamente a orquestração de _recoverPendingAcademiaRewards (main.js):
+// pra cada sessão finalizada com academiaHabitClaimed:false, tenta
+// claimReward() de novo; markHabitSynced só é chamado se não lançar.
+console.log('\n[workoutSessionUseCases — recuperação de recompensa pendente (ALT-03)]');
+
+function _simulateRecoverPendingAcademiaRewards(sessionUC, claimRewardFn) {
+  const pending = sessionUC.getSessionsPendingHabitSync();
+  const attempts = [];
+  pending.forEach(({ id }) => {
+    try {
+      const claimResult = claimRewardFn();
+      sessionUC.markHabitSynced(id);
+      attempts.push({ id, threw: false, claimResult });
+    } catch {
+      attempts.push({ id, threw: true });
+    }
+  });
+  return attempts;
+}
+
+test('getSessionsPendingHabitSync retorna vazio quando não há sessão pendente', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  _simulateFinishSession(sessionUC, () => ({ success: true, xpResult: {} }), session.id);
+  assert.deepEqual(sessionUC.getSessionsPendingHabitSync(), []);
+});
+
+test('getSessionsPendingHabitSync encontra sessão finalizada cuja última tentativa lançou exceção', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  _simulateFinishSession(sessionUC, () => { throw new Error('falha simulada'); }, session.id);
+
+  const pending = sessionUC.getSessionsPendingHabitSync();
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].id, session.id);
+});
+
+test('recuperação no boot: sessão pendente sincroniza com sucesso na próxima tentativa, sem exceção propagar', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  _simulateFinishSession(sessionUC, () => { throw new Error('falha simulada'); }, session.id);
+  assert.equal(sessionUC.getSession(session.id).academiaHabitClaimed, false, 'pré-condição: ficou pendente');
+
+  const attempts = _simulateRecoverPendingAcademiaRewards(sessionUC, () => ({ success: true, xpResult: {} }));
+
+  assert.equal(attempts.length, 1);
+  assert.equal(attempts[0].threw, false);
+  assert.equal(sessionUC.getSession(session.id).academiaHabitClaimed, true, 'recuperada automaticamente, sem precisar reabrir manualmente');
+  assert.deepEqual(sessionUC.getSessionsPendingHabitSync(), []);
+});
+
+test('recuperação no boot: se a tentativa falhar de novo, a sessão continua pendente e nada escapa como exceção não tratada', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  _simulateFinishSession(sessionUC, () => { throw new Error('falha simulada'); }, session.id);
+
+  // chamar a função de recuperação diretamente (sem try/catch no teste) —
+  // se a implementação deixasse a exceção escapar, este teste falharia aqui.
+  const attempts = _simulateRecoverPendingAcademiaRewards(sessionUC, () => { throw new Error('ainda falhando'); });
+
+  assert.equal(attempts.length, 1);
+  assert.equal(attempts[0].threw, true);
+  assert.equal(sessionUC.getSession(session.id).academiaHabitClaimed, false, 'continua pendente — não finge que sincronizou');
+  assert.equal(sessionUC.getSessionsPendingHabitSync().length, 1, 'ainda aparece pra uma próxima tentativa de recuperação');
+});
+
+test('recuperação no boot rodada duas vezes seguidas nunca tenta sincronizar de novo uma sessão já recuperada (sem XP duplicado)', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session } = sessionUC.startAdhocSession();
+  _simulateFinishSession(sessionUC, () => { throw new Error('falha simulada'); }, session.id);
+
+  let attempts = 0;
+  const countingClaimReward = () => { attempts++; return { success: true, xpResult: {} }; };
+
+  _simulateRecoverPendingAcademiaRewards(sessionUC, countingClaimReward); // 1º "boot" — recupera
+  _simulateRecoverPendingAcademiaRewards(sessionUC, countingClaimReward); // 2º "boot" — nada pendente
+
+  assert.equal(attempts, 1, 'claimReward só foi chamado uma vez no total, mesmo simulando dois reloads seguidos');
+});
+
+test('recuperação no boot trata múltiplas sessões pendentes de forma independente — uma falhando não bloqueia a outra', () => {
+  const { sessionUC } = _setupSessionUC();
+  const { session: sA } = sessionUC.startAdhocSession();
+  _simulateFinishSession(sessionUC, () => { throw new Error('falha simulada A'); }, sA.id);
+  sessionUC.reopenSession(sA.id);
+  sessionUC.finishSession(sA.id); // sA de volta a finalizado, ainda pendente (sem tentar sync de novo aqui)
+
+  const { session: sB } = sessionUC.startAdhocSession();
+  _simulateFinishSession(sessionUC, () => { throw new Error('falha simulada B'); }, sB.id);
+
+  assert.equal(sessionUC.getSessionsPendingHabitSync().length, 2, 'pré-condição: as duas estão pendentes');
+
+  let call = 0;
+  const halfFailingClaimReward = () => {
+    call++;
+    if (call === 1) return { success: true, xpResult: {} }; // 1ª sessão processada recupera
+    throw new Error('continua falhando pra essa'); // 2ª sessão processada continua falhando
+  };
+
+  const attempts = _simulateRecoverPendingAcademiaRewards(sessionUC, halfFailingClaimReward);
+
+  assert.equal(attempts.length, 2);
+  const stillPending = sessionUC.getSessionsPendingHabitSync();
+  assert.equal(stillPending.length, 1, 'uma das duas foi recuperada, a outra continua pendente — nenhuma trava a outra');
+});
+
 // ── workoutProgressAnalyzer ───────────────────────────────────────────────────
 console.log('\n[workoutProgressAnalyzer]');
 

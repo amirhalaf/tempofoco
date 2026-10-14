@@ -40,7 +40,14 @@ export function createWorkoutSessionController({ sessionUC, planUC, exerciseUC, 
 
   function _startScreenHTML() {
     const plans = planUC.getPlans();
-    const recent = sessionUC.getSessions().filter((s) => s.status === 'finalizado').slice(0, 5);
+    const allFinalized = sessionUC.getSessions().filter((s) => s.status === 'finalizado');
+    const recent = allFinalized.slice(0, 5);
+    // Uma sessão com recompensa da Academia pendente (ALT-03) precisa
+    // continuar visível mesmo se não estiver entre as 5 mais recentes —
+    // senão o usuário nunca saberia que ela existe pra reabrir e corrigir.
+    const recentIds = new Set(recent.map((s) => s.id));
+    const stillPendingOutsideRecent = allFinalized.filter((s) => !s.academiaHabitClaimed && !recentIds.has(s.id));
+    const toShow = [...recent, ...stillPendingOutsideRecent];
 
     return `<div class="msc-session-start">
       <p class="bib-review-empty">Nenhum treino em andamento.</p>
@@ -56,11 +63,12 @@ export function createWorkoutSessionController({ sessionUC, planUC, exerciseUC, 
 
       <button class="btn btn-ghost" style="margin-top:12px" onclick="mscStartAdhocSession()">▶ Treino livre (sem ficha)</button>
 
-      ${recent.length === 0 ? '' : `
+      ${toShow.length === 0 ? '' : `
         <h4 class="bib-diary-section-title" style="margin-top:24px">Sessões recentes</h4>
         <div class="msc-plan-list">
-          ${recent.map((s) => `<div class="msc-plan-card">
+          ${toShow.map((s) => `<div class="msc-plan-card">
             <span class="msc-plan-card-title">${esc(s.planName || 'Treino livre')}</span>
+            ${!s.academiaHabitClaimed ? '<span class="msc-pending-badge" title="A sincronização com o hábito Academia falhou e ainda não foi confirmada — reabra e finalize de novo pra tentar outra vez.">⚠️ XP da Academia pendente</span>' : ''}
             <span class="msc-plan-card-meta" style="display:block">${_fmtDate(s.startedAt)}</span>
             <button class="btn btn-ghost btn-sm" style="margin-top:6px" onclick="mscReopenSession('${esc(s.id)}')">↩ Reabrir pra corrigir</button>
           </div>`).join('')}
