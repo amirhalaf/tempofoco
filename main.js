@@ -580,11 +580,17 @@ window.calVSelectDay  = (date) => calViewController.selectDay(date);
 window.calVOpenAdd    = ()     => calViewController.openAdd();
 window.calVOpenEdit   = (id)   => calViewController.openEdit(id);
 window.calVCancelForm = ()     => calViewController.cancelForm();
+function _calendarEventErrorMessage(reason) {
+  if (reason === 'no_title') return 'Dê um título pro evento.';
+  if (reason === 'no_date')  return 'Selecione um dia no calendário antes de salvar.';
+  return 'Não foi possível salvar o evento.';
+}
 window.calVSaveForm   = ()     => {
   const title = document.getElementById('calv-f-title')?.value || '';
   const type  = document.getElementById('calv-f-type')?.value  || 'prova';
   const time  = document.getElementById('calv-f-time')?.value  || '';
-  calViewController.saveForm(title, type, time);
+  const result = calViewController.saveForm(title, type, time);
+  if (!result.success) notifier.notify(_calendarEventErrorMessage(result.reason), 'err');
 };
 window.calVDelete = (id) => calViewController.deleteEvent(id);
 

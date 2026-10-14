@@ -289,9 +289,11 @@ export function createCalendarViewController({ repository, onMutation, habitSour
     render();
   }
 
+  /** @returns {{success: true} | {success: false, reason: 'no_title'|'no_date'}} */
   function saveForm(title, type, time) {
-    const t = title.trim();
-    if (!t || !_selectedDate) return;
+    const t = (title || '').trim();
+    if (!t) return { success: false, reason: 'no_title' };
+    if (!_selectedDate) return { success: false, reason: 'no_date' };
 
     if (typeof _formMode === 'object' && _formMode.editId) {
       const ev = _events.find(e => e.id === _formMode.editId);
@@ -304,6 +306,7 @@ export function createCalendarViewController({ repository, onMutation, habitSour
     _formMode = null;
     render();
     if (onMutation) onMutation(_events);
+    return { success: true };
   }
 
   function deleteEvent(id) {

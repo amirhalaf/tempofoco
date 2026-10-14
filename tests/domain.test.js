@@ -2488,6 +2488,51 @@ test('calendar_v1 com raiz não-array (objeto) propagado pelo repositório: cont
   });
 });
 
+// ── calendarViewController — validação do formulário de evento (ALT-05) ─────
+console.log('\n[calendarViewController — validação do formulário de evento]');
+
+function _fakeCalRepoWithSave() {
+  const state = { saved: null };
+  return { repo: { load: () => [], save: (events) => { state.saved = events; } }, state };
+}
+
+test('saveForm recusa título vazio com reason "no_title", sem persistir', () => {
+  _withFakeCalendarDOM(() => {
+    const { repo, state } = _fakeCalRepoWithSave();
+    const ctrl = createCalendarViewController({ repository: repo, habitSources: () => [], daySummaryFn: () => '' });
+    ctrl.selectDay('2024-05-10');
+    const result = ctrl.saveForm('   ', 'prova', null);
+    assert.deepEqual(result, { success: false, reason: 'no_title' });
+    assert.equal(state.saved, null);
+  });
+});
+
+test('saveForm recusa quando nenhum dia foi selecionado, reason "no_date", sem persistir', () => {
+  _withFakeCalendarDOM(() => {
+    const { repo, state } = _fakeCalRepoWithSave();
+    const ctrl = createCalendarViewController({ repository: repo, habitSources: () => [], daySummaryFn: () => '' });
+    // nenhum selectDay/openAdd chamado — _selectedDate continua null
+    const result = ctrl.saveForm('Prova de Física', 'prova', null);
+    assert.deepEqual(result, { success: false, reason: 'no_date' });
+    assert.equal(state.saved, null);
+  });
+});
+
+test('saveForm com título e dia válidos salva o evento normalmente (comportamento preservado)', () => {
+  _withFakeCalendarDOM(({ panelEl }) => {
+    const { repo, state } = _fakeCalRepoWithSave();
+    const ctrl = createCalendarViewController({ repository: repo, habitSources: () => [], daySummaryFn: () => '' });
+    ctrl.selectDay('2024-05-10');
+    ctrl.openAdd();
+    const result = ctrl.saveForm('Prova de Física', 'prova', null);
+    assert.deepEqual(result, { success: true });
+    assert.equal(state.saved.length, 1);
+    assert.equal(state.saved[0].title, 'Prova de Física');
+    ctrl.selectDay('2024-05-10');
+    assert.ok(panelEl.innerHTML.includes('Prova de Física'));
+  });
+});
+
 // ── Sumário ──────────────────────────────────────────────────────────────────
 const total = passed + failed;
 console.log(`\n${total} testes: ${passed} ✓  ${failed} ✗`);
