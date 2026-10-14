@@ -162,7 +162,7 @@ const scheduleUC = makeScheduleUseCases({
     _setTopChromeVisible(true);
     schedRend.render();
     playerRend.render();
-    diaryRend.render();
+    _renderDiarySafely();
     _setAsideVisible(true); // renderiza water e leitura se habilitados
     sidebarCtrl.setActive('cronograma');
   },
@@ -212,6 +212,13 @@ const missionsRend = createMissionsRenderer({
 });
 
 const diaryRend = createDiaryRenderer();
+// Defensivo: diaryRend.render() não deve conseguir travar a transição
+// wizard->cronograma (nem a inicialização) caso algo inesperado aconteça
+// aqui — mesmo com diary_v1 já endurecido contra formato corrompido,
+// mais vale perder só o widget do diário do que travar a navegação.
+function _renderDiarySafely() {
+  try { diaryRend.render(); } catch { /* ver comentário acima */ }
+}
 const calRend   = createCalendarRenderer({ repository: calRepo });
 const calViewController = createCalendarViewController({
   repository: calRepo,
@@ -1122,7 +1129,7 @@ function _raiseUidFloorFromAuxStorage() {
     wizardCtrl.showSchedule();
     schedRend.render();
     playerRend.render();
-    diaryRend.render();
+    _renderDiarySafely();
     _setAsideVisible(true); // renderiza water e leitura se habilitados
     sidebarCtrl.setActive('cronograma');
     if (!getState().player.hasChosenClass) window.openClassPicker();

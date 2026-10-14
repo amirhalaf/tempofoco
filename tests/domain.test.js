@@ -46,6 +46,7 @@ import {
 }                                                    from '../domain/services/workoutProgressAnalyzer.js';
 import { makeWorkoutProgressUseCases }              from '../application/useCases/workoutProgressUseCases.js';
 import { createSessionRenderer }                    from '../adapters/driving/ui/sessionRenderer.js';
+import { createDiaryRenderer }                      from '../adapters/driving/ui/diaryRenderer.js';
 
 let passed = 0;
 let failed = 0;
@@ -2290,6 +2291,100 @@ test('nome de tarefa com aspas e atributo de evento não quebra o HTML ao redor'
 test('nome de tarefa normal (sem HTML) continua aparecendo corretamente no insight', () => {
   const html = _renderFeedbackWithTaskName('Matemática');
   assert.ok(html.includes('"Matemática" está com progresso baixo'));
+});
+
+// ── diaryRenderer — regressão a dado corrompido em diary_v1 (CRIT-01) ───────
+console.log('\n[diaryRenderer — resiliência a dado corrompido em diary_v1]');
+
+/**
+ * Cria um diaryRenderer com um stub mínimo de localStorage (sem nova
+ * dependência) contendo `rawValue` já serializado em diary_v1, chama
+ * render() com um stub mínimo de document, e devolve { entries, html }
+ * pra inspeção — sem nunca deixar escapar uma exceção real do teste em si
+ * (quem decide se deveria ter lançado é o próprio assert dentro de fn).
+ */
+function _withFakeDiaryStorage(rawValue) {
+  const originalLocalStorage = globalThis.localStorage;
+  const originalDocument = globalThis.document;
+  globalThis.localStorage = {
+    getItem: (k) => (k === 'diary_v1' ? rawValue : null),
+    setItem: () => {},
+  };
+  try {
+    const renderer = createDiaryRenderer();
+    const cardEl = { innerHTML: '' };
+    globalThis.document = { getElementById: (id) => (id === 'diary-card' ? cardEl : null) };
+    renderer.render();
+    return cardEl.innerHTML;
+  } finally {
+    globalThis.localStorage = originalLocalStorage;
+    globalThis.document = originalDocument;
+  }
+}
+
+test('diary_v1 ausente carrega vazio sem lançar', () => {
+  const html = _withFakeDiaryStorage(null);
+  assert.ok(html.includes('Nenhuma anotação ainda.'));
+  assert.ok(html.includes('0 notas'));
+});
+
+test('diary_v1 com JSON inválido carrega vazio sem lançar (comportamento pré-existente, preservado)', () => {
+  const html = _withFakeDiaryStorage('not even json{{{');
+  assert.ok(html.includes('Nenhuma anotação ainda.'));
+});
+
+test('diary_v1 = array só com elementos null carrega vazio sem lançar', () => {
+  const html = _withFakeDiaryStorage('[null]');
+  assert.ok(html.includes('Nenhuma anotação ainda.'));
+});
+
+test('diary_v1 = array com strings e números soltos carrega vazio sem lançar', () => {
+  const html = _withFakeDiaryStorage('["oops", 42, true]');
+  assert.ok(html.includes('Nenhuma anotação ainda.'));
+});
+
+test('diary_v1 = string na raiz (não-array) carrega vazio sem lançar', () => {
+  const html = _withFakeDiaryStorage('"não é um array"');
+  assert.ok(html.includes('Nenhuma anotação ainda.'));
+});
+
+test('diary_v1 = número na raiz (não-array) carrega vazio sem lançar', () => {
+  const html = _withFakeDiaryStorage('42');
+  assert.ok(html.includes('Nenhuma anotação ainda.'));
+});
+
+test('diary_v1 = objeto na raiz (não-array) carrega vazio sem lançar', () => {
+  const html = _withFakeDiaryStorage('{"text":"não deveria contar como lista"}');
+  assert.ok(html.includes('Nenhuma anotação ainda.'));
+});
+
+test('diary_v1 = elementos válidos misturados com null/string/número preserva só os válidos', () => {
+  const raw = JSON.stringify([
+    { id: 'a', text: 'nota válida 1', createdAt: '2024-01-01T10:00:00.000Z' },
+    null,
+    'lixo',
+    7,
+    { id: 'b', text: 'nota válida 2', createdAt: '2024-02-02T10:00:00.000Z' },
+  ]);
+  const html = _withFakeDiaryStorage(raw);
+  assert.ok(html.includes('2 notas'));
+  assert.ok(html.includes('nota válida 1'));
+  assert.ok(html.includes('nota válida 2'));
+  assert.ok(!html.includes('Nenhuma anotação'));
+});
+
+test('diary_v1 = objeto sem campo text é descartado, não vira nota vazia', () => {
+  const raw = JSON.stringify([{ id: 'x' }, { id: 'y', text: '   ' }]);
+  const html = _withFakeDiaryStorage(raw);
+  assert.ok(html.includes('Nenhuma anotação ainda.'));
+});
+
+test('diary_v1 = entrada com createdAt inválido é preservada com data de hoje, sem gerar "NaN"', () => {
+  const raw = JSON.stringify([{ id: 'c', text: 'nota com data ruim', createdAt: 'não é uma data' }]);
+  const html = _withFakeDiaryStorage(raw);
+  assert.ok(html.includes('1 nota'));
+  assert.ok(html.includes('nota com data ruim'));
+  assert.ok(!html.includes('NaN'));
 });
 
 // ── Sumário ──────────────────────────────────────────────────────────────────

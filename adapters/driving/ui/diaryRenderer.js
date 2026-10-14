@@ -7,14 +7,40 @@ function _uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 }
 
+/**
+ * Normaliza uma entrada bruta vinda do storage. Descarta o que não dá pra
+ * recuperar (null, string, número, array, objeto sem texto) e preenche
+ * id/createdAt ausentes/inválidos — nunca deixa um elemento passar adiante
+ * de um jeito que faria _entryHTML/_fmtDate acessar propriedade de algo
+ * que não é objeto.
+ */
+function _normalizeEntry(e) {
+  if (e == null || typeof e !== 'object' || Array.isArray(e)) return null;
+  const text = typeof e.text === 'string' ? e.text.trim() : '';
+  if (!text) return null;
+  const createdAt = typeof e.createdAt === 'string' && !Number.isNaN(Date.parse(e.createdAt))
+    ? e.createdAt
+    : new Date().toISOString();
+  const id = typeof e.id === 'string' || typeof e.id === 'number' ? String(e.id) : _uid();
+  return { id, text, createdAt };
+}
+
 export function createDiaryRenderer() {
   let _entries = _load();
 
   function _load() {
     try {
       const raw = localStorage.getItem(DIARY_KEY);
-      return raw ? JSON.parse(raw) : [];
-    } catch { return []; }
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      // Formato totalmente errado na raiz (string/número/objeto em vez de
+      // array) não tem o que recuperar parcialmente — mas um array com
+      // elementos ruins misturados com válidos preserva os válidos.
+      if (!Array.isArray(parsed)) return [];
+      return parsed.map(_normalizeEntry).filter((e) => e !== null);
+    } catch {
+      return [];
+    }
   }
 
   function _save() {
