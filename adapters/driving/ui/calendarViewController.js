@@ -1,4 +1,4 @@
-import { esc, fmtD } from '../../../shared/utils.js';
+import { esc, fmtD, asArray } from '../../../shared/utils.js';
 import { MONTHS } from '../../../shared/constants.js';
 import { createCalendarEvent } from '../../../domain/entities/calendarEvent.js';
 
@@ -15,7 +15,12 @@ const TYPE_LBL  = { prova:'Prova', trabalho:'Trabalho', entrega:'Entrega', meta:
  *   onMutation — callback chamado após qualquer mutação (ex: calRend.render())
  */
 export function createCalendarViewController({ repository, onMutation, habitSources, daySummaryFn }) {
-  let _events = repository.load();
+  // asArray()+filter(null) protegem contra `calendar_v1` corrompido (não-array
+  // ou elementos null); createCalendarEvent normaliza cada elemento restante
+  // (string/número solto no array vira evento com campos default, sem lançar
+  // exceção) — mesmo padrão já usado em bookUseCases/reviewUseCases/
+  // habitUseCases para corrigir o BUG-02 da auditoria.
+  let _events = asArray(repository.load()).filter((e) => e != null).map(createCalendarEvent);
 
   const _todayStr = fmtD(new Date());
   const _initDate = new Date();

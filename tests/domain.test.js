@@ -47,6 +47,8 @@ import {
 import { makeWorkoutProgressUseCases }              from '../application/useCases/workoutProgressUseCases.js';
 import { createSessionRenderer }                    from '../adapters/driving/ui/sessionRenderer.js';
 import { createDiaryRenderer }                      from '../adapters/driving/ui/diaryRenderer.js';
+import { createCalendarRepository }                 from '../adapters/driven/calendarRepository.js';
+import { createCalendarViewController }             from '../adapters/driving/ui/calendarViewController.js';
 
 let passed = 0;
 let failed = 0;
@@ -2385,6 +2387,105 @@ test('diary_v1 = entrada com createdAt inválido é preservada com data de hoje,
   assert.ok(html.includes('1 nota'));
   assert.ok(html.includes('nota com data ruim'));
   assert.ok(!html.includes('NaN'));
+});
+
+// ── calendarRepository — regressão a dado corrompido em calendar_v1 (ALT-01) ─
+console.log('\n[calendarRepository — resiliência a dado corrompido em calendar_v1]');
+
+function _withFakeCalendarStorage(rawValue, fn) {
+  const originalLocalStorage = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (k) => (k === 'calendar_v1' ? rawValue : null),
+    setItem: () => {},
+  };
+  try {
+    return fn(createCalendarRepository());
+  } finally {
+    globalThis.localStorage = originalLocalStorage;
+  }
+}
+
+test('calendar_v1 ausente carrega array vazio', () => {
+  _withFakeCalendarStorage(null, (repo) => assert.deepEqual(repo.load(), []));
+});
+
+test('calendar_v1 com JSON inválido carrega vazio sem lançar (comportamento pré-existente, preservado)', () => {
+  _withFakeCalendarStorage('not even json{{{', (repo) => assert.deepEqual(repo.load(), []));
+});
+
+test('calendar_v1 = string na raiz (não-array) carrega vazio sem lançar', () => {
+  _withFakeCalendarStorage('"não é um array"', (repo) => assert.deepEqual(repo.load(), []));
+});
+
+test('calendar_v1 = número na raiz (não-array) carrega vazio sem lançar', () => {
+  _withFakeCalendarStorage('42', (repo) => assert.deepEqual(repo.load(), []));
+});
+
+test('calendar_v1 = objeto na raiz (não-array) carrega vazio sem lançar', () => {
+  _withFakeCalendarStorage('{"events":[]}', (repo) => assert.deepEqual(repo.load(), []));
+});
+
+test('calendar_v1 com array de eventos válidos continua carregando normalmente', () => {
+  const events = [{ id: 'e1', title: 'Prova', date: '2024-05-10', type: 'prova', time: null, createdAt: '2024-01-01T00:00:00.000Z' }];
+  _withFakeCalendarStorage(JSON.stringify(events), (repo) => assert.deepEqual(repo.load(), events));
+});
+
+// ── calendarViewController — regressão a dado corrompido (ALT-01) ───────────
+console.log('\n[calendarViewController — resiliência a dado corrompido vindo do repositório]');
+
+function _fakeCalRepo(rawEvents) {
+  return { load: () => rawEvents, save: () => {} };
+}
+
+/** Stub mínimo de document — só os elementos que render()/selectDay() tocam. */
+function _withFakeCalendarDOM(fn) {
+  const gridEl  = { innerHTML: '' };
+  const panelEl = { innerHTML: '' };
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    getElementById: (id) => {
+      if (id === 'calv-grid-wrap') return gridEl;
+      if (id === 'calv-panel')     return panelEl;
+      return null;
+    },
+  };
+  try {
+    return fn({ gridEl, panelEl });
+  } finally {
+    globalThis.document = originalDocument;
+  }
+}
+
+test('array com null/string/número misturado a um evento válido: renderiza sem lançar e preserva o evento válido', () => {
+  const raw = [
+    { id: 'e1', title: 'Prova de Cálculo', date: '2024-05-10', type: 'prova', time: null, createdAt: '2024-01-01T00:00:00.000Z' },
+    null,
+    'lixo',
+    42,
+  ];
+  _withFakeCalendarDOM(({ panelEl }) => {
+    const ctrl = createCalendarViewController({ repository: _fakeCalRepo(raw), habitSources: () => [], daySummaryFn: () => '' });
+    ctrl.selectDay('2024-05-10');
+    assert.ok(panelEl.innerHTML.includes('Prova de Cálculo'));
+  });
+});
+
+test('array só com elementos corrompidos (null/string/número): render() não lança, grade do mês aparece vazia de eventos', () => {
+  _withFakeCalendarDOM(({ gridEl, panelEl }) => {
+    const ctrl = createCalendarViewController({ repository: _fakeCalRepo([null, 'lixo', 7]), habitSources: () => [], daySummaryFn: () => '' });
+    ctrl.render();
+    assert.ok(gridEl.innerHTML.length > 0);
+    ctrl.selectDay('2024-05-10');
+    assert.ok(panelEl.innerHTML.includes('Nenhum evento neste dia.'));
+  });
+});
+
+test('calendar_v1 com raiz não-array (objeto) propagado pelo repositório: controller não lança', () => {
+  _withFakeCalendarDOM(({ gridEl }) => {
+    const ctrl = createCalendarViewController({ repository: _fakeCalRepo({ oops: true }), habitSources: () => [], daySummaryFn: () => '' });
+    ctrl.render();
+    assert.ok(gridEl.innerHTML.length > 0);
+  });
 });
 
 // ── Sumário ──────────────────────────────────────────────────────────────────

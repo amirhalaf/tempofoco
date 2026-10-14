@@ -13,7 +13,12 @@ export function createCalendarRepository() {
   function load() {
     try {
       const raw = localStorage.getItem(CALENDAR_KEY);
-      return raw ? JSON.parse(raw) : [];
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      // JSON válido mas com raiz que não é array (objeto/string/número) não
+      // tem o que recuperar parcialmente — devolve lista vazia em vez de
+      // propagar algo sem .filter/.map pros consumidores.
+      return Array.isArray(parsed) ? parsed : [];
     } catch { return []; }
   }
 
