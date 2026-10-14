@@ -21,6 +21,7 @@ import {
 import { makeBookUseCases }                         from '../application/useCases/bookUseCases.js';
 import { createHabitLog }                           from '../domain/entities/habitLog.js';
 import { makeHabitUseCases }                        from '../application/useCases/habitUseCases.js';
+import { calcTodayAmount }                          from '../domain/services/habitStreakCalculator.js';
 import {
   aggregateByDay, aggregateByMonth, calcAverageOnActiveDays, recentLogs,
 }                                                    from '../domain/services/readingHistoryAnalyzer.js';
@@ -1989,6 +1990,121 @@ test('integração real com o hábito booleano "academia": precisa de addAmount(
 
   const withPrestep = claimAcademiaForSession();
   assert.equal(withPrestep.success, true, 'com addAmount(1) prévio, claimReward() concede a recompensa normalmente');
+});
+
+// ── Idempotência do amount bruto diário em retries (ALT-04) ─────────────────
+// Reproduz exatamente a lógica corrigida de _claimAcademiaForSession()
+// (main.js): decide chamar addAmount(1) olhando a QUANTIDADE REAL já
+// lançada hoje (calcTodayAmount < goalAmount), nunca claimedDate — que só é
+// setado quando claimReward() termina com sucesso, e por isso não serve
+// pra saber se addAmount(1) já rodou numa tentativa anterior que falhou
+// depois desse ponto.
+console.log('\n[main.js (_claimAcademiaForSession) — idempotência do amount diário em retries (ALT-04)]');
+
+function _simulateClaimAcademiaForSession(academiaUC, { throwClaimReward = false } = {}) {
+  const data = academiaUC.getData();
+  const todayAmt = calcTodayAmount(data.logs, fmtD(new Date()));
+  if (todayAmt < data.goalAmount) {
+    academiaUC.addAmount(1);
+  }
+  if (throwClaimReward) throw new Error('falha simulada em claimReward');
+  return academiaUC.claimReward();
+}
+
+function _realAcademiaUC() {
+  return makeHabitUseCases({
+    repository: _fakeHabitRepo(), config: HABIT_CONFIGS.academia, playerUC: _noopPlayerUC(), notifier: _noopNotifier(),
+  });
+}
+
+function _todayLogsTotal(academiaUC) {
+  return calcTodayAmount(academiaUC.getData().logs, fmtD(new Date()));
+}
+
+test('ALT-04 sucesso normal (sem falha): uma chamada adiciona exatamente 1 ao log de hoje e concede XP', () => {
+  const academiaUC = _realAcademiaUC();
+  const result = _simulateClaimAcademiaForSession(academiaUC);
+  assert.equal(result.success, true);
+  assert.equal(_todayLogsTotal(academiaUC), 1);
+  assert.equal(academiaUC.getData().claimedDate, fmtD(new Date()));
+});
+
+test('ALT-04 falha intermediária: addAmount(1) roda e persiste, claimReward lança — log de hoje fica em 1, não em 0 nem perdido', () => {
+  const academiaUC = _realAcademiaUC();
+  assert.throws(() => _simulateClaimAcademiaForSession(academiaUC, { throwClaimReward: true }));
+  assert.equal(_todayLogsTotal(academiaUC), 1, 'addAmount já persistiu antes do throw simulado — o lançamento não desaparece');
+  assert.equal(academiaUC.getData().claimedDate, null, 'claimReward nunca terminou — claimedDate não foi setado');
+});
+
+test('ALT-04 retry após falha: NÃO chama addAmount(1) de novo (meta já atingida pelo lançamento da 1ª tentativa) — log de hoje continua em 1, e dessa vez concede XP', () => {
+  const academiaUC = _realAcademiaUC();
+  assert.throws(() => _simulateClaimAcademiaForSession(academiaUC, { throwClaimReward: true }));
+  assert.equal(_todayLogsTotal(academiaUC), 1);
+
+  const retry = _simulateClaimAcademiaForSession(academiaUC); // sem falha desta vez
+  assert.equal(retry.success, true);
+  assert.equal(_todayLogsTotal(academiaUC), 1, 'retry não duplicou o amount — continua em 1 após a 2ª tentativa');
+  assert.equal(academiaUC.getData().claimedDate, fmtD(new Date()));
+});
+
+test('ALT-04 múltiplas tentativas (3 falhas seguidas antes de suceder): log de hoje nunca passa de 1', () => {
+  const academiaUC = _realAcademiaUC();
+  for (let i = 0; i < 3; i++) {
+    assert.throws(() => _simulateClaimAcademiaForSession(academiaUC, { throwClaimReward: true }));
+    assert.equal(_todayLogsTotal(academiaUC), 1, `continua em 1 após a tentativa falha #${i + 1}`);
+  }
+  const finalTry = _simulateClaimAcademiaForSession(academiaUC);
+  assert.equal(finalTry.success, true);
+  assert.equal(_todayLogsTotal(academiaUC), 1, 'nenhuma das 3 falhas nem a tentativa final duplicou o lançamento diário');
+});
+
+test('ALT-04 integração completa com finishSession/markHabitSynced: sessão pendente após falha, recuperada no retry, sem duplicar log diário', () => {
+  const { sessionUC } = _setupSessionUC();
+  const academiaUC = _realAcademiaUC();
+
+  function simulateFinish(id, { throwClaimReward = false } = {}) {
+    const result = sessionUC.finishSession(id);
+    if (!result.success || !result.needsHabitSync) return result;
+    try {
+      _simulateClaimAcademiaForSession(academiaUC, { throwClaimReward });
+      sessionUC.markHabitSynced(id);
+    } catch { /* fica pendente, igual a mscFinishSession real */ }
+    return result;
+  }
+
+  const { session } = sessionUC.startAdhocSession();
+  simulateFinish(session.id, { throwClaimReward: true });
+  assert.equal(sessionUC.getSession(session.id).academiaHabitClaimed, false, 'sessão continua pendente após a falha');
+  assert.equal(_todayLogsTotal(academiaUC), 1, 'addAmount já rodou uma vez, mesmo com a sessão ainda pendente');
+
+  sessionUC.reopenSession(session.id);
+  simulateFinish(session.id); // retry sem falha
+  assert.equal(sessionUC.getSession(session.id).academiaHabitClaimed, true, 'sessão sincronizada no retry');
+  assert.equal(_todayLogsTotal(academiaUC), 1, 'log diário continua em 1 depois do retry bem-sucedido — nunca duplicou');
+});
+
+test('ALT-04 preserva o comportamento de duas sessões finalizadas no mesmo dia, sem nenhuma falha (regressão)', () => {
+  const { sessionUC } = _setupSessionUC();
+  const academiaUC = _realAcademiaUC();
+
+  function simulateFinish(id) {
+    const result = sessionUC.finishSession(id);
+    if (!result.success || !result.needsHabitSync) return result;
+    try {
+      _simulateClaimAcademiaForSession(academiaUC);
+      sessionUC.markHabitSynced(id);
+    } catch { /* não esperado neste teste */ }
+    return result;
+  }
+
+  const { session: s1 } = sessionUC.startAdhocSession();
+  simulateFinish(s1.id);
+  const { session: s2 } = sessionUC.startAdhocSession();
+  simulateFinish(s2.id);
+
+  assert.equal(sessionUC.getSession(s1.id).academiaHabitClaimed, true);
+  assert.equal(sessionUC.getSession(s2.id).academiaHabitClaimed, true);
+  assert.equal(_todayLogsTotal(academiaUC), 1, '2 sessões no mesmo dia continuam resultando em 1 único lançamento diário, não 2');
 });
 
 // ── Recuperação de recompensa pendente no boot (ALT-03) ──────────────────────

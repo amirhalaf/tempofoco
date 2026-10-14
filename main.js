@@ -994,13 +994,28 @@ window.mscDiscardSession = (id) => {
 /**
  * Hábito "academia" é modo booleano (HABIT_CONFIGS.academia.mode === 'boolean')
  * — claimReward() só concede a recompensa se a meta diária já estiver
- * cumprida (todayAmt >= goalAmount). Replica o mesmo pré-passo que
- * window.habitClaim já faz pra hábitos booleanos: só marca addAmount(1) se
- * ainda não foi cumprida hoje (por essa ou por qualquer outra via) — evita
- * registrar um log redundante quando a meta já está satisfeita.
+ * cumprida (todayAmt >= goalAmount). addAmount(1) é o pré-passo que garante
+ * isso, igual ao que window.habitClaim já faz pra hábitos booleanos.
+ *
+ * ALT-04: a checagem pra decidir se chama addAmount(1) usa a QUANTIDADE
+ * REAL já lançada hoje (`todayAmt < goalAmount`), nunca `claimedDate`.
+ * `claimedDate` só é setado quando claimReward() TERMINA com sucesso — numa
+ * retentativa após uma falha anterior (ex: exceção inesperada entre
+ * addAmount() e claimReward(), ver mscFinishSession/_recoverPendingAcademia
+ * Rewards), addAmount(1) já rodou e persistiu o lançamento de hoje, mas
+ * claimedDate nunca chegou a ser setado — checar claimedDate faria
+ * addAmount(1) rodar de novo e duplicar o amount bruto do dia, mesmo com o
+ * XP continuando correto (claimReward() é idempotente por claimedDate).
+ * Checar a quantidade real em vez disso torna a operação completa
+ * (addAmount + claimReward) idempotente pra qualquer número de
+ * retentativas no mesmo dia — não só a concessão de XP.
+ * Não precisa tocar habitUseCases.js/xpCalculator.js/habitStreakCalculator.js:
+ * calcTodayAmount já é importado e goalAmount já vem pronto em getData().
  */
 function _claimAcademiaForSession() {
-  if (academiaUC.getData().claimedDate !== fmtD(new Date())) {
+  const data = academiaUC.getData();
+  const todayAmt = calcTodayAmount(data.logs, fmtD(new Date()));
+  if (todayAmt < data.goalAmount) {
     academiaUC.addAmount(1);
   }
   return academiaUC.claimReward();
