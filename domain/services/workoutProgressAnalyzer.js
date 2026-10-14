@@ -12,13 +12,25 @@ export function validSets(sets) {
 }
 
 /**
+ * Normaliza uma unidade de carga pra fins de agrupamento/comparação —
+ * "Kg", "kg" e " kg " são a mesma unidade, só diferença de maiúscula/
+ * espaço não conta como unidade distinta. kg/lb (unidades realmente
+ * diferentes) continuam separadas normalmente. Usada só como CHAVE de
+ * agrupamento aqui — o valor original do set (`s.loadUnit`, o que o
+ * usuário digitou) nunca é alterado no storage nem na entidade.
+ */
+export function normalizeUnitKey(unit) {
+  return (unit || '').trim().toLowerCase();
+}
+
+/**
  * Agrupa séries por unidade de carga. Séries sem carga (`load: null`) ficam
  * no grupo `'__sem_carga__'`, nunca misturadas com uma unidade numérica.
  */
 export function groupSetsByUnit(sets) {
   const groups = {};
   sets.forEach((s) => {
-    const key = s.load != null ? (s.loadUnit || '') : '__sem_carga__';
+    const key = s.load != null ? normalizeUnitKey(s.loadUnit) : '__sem_carga__';
     (groups[key] ??= []).push(s);
   });
   return groups;
@@ -29,7 +41,7 @@ export function calcSessionVolume(entry) {
   const loaded = validSets(entry?.sets).filter((s) => s.load != null);
   const byUnit = {};
   loaded.forEach((s) => {
-    const unit = s.loadUnit || '';
+    const unit = normalizeUnitKey(s.loadUnit);
     byUnit[unit] = (byUnit[unit] || 0) + s.load * s.reps;
   });
   return byUnit;
@@ -67,7 +79,7 @@ export function getMaxLoadByUnit(sessions, exerciseId) {
   chrono.forEach((session) => {
     const entry = _entryFor(session, exerciseId);
     validSets(entry.sets).filter((s) => s.load != null).forEach((s) => {
-      const unit = s.loadUnit || '';
+      const unit = normalizeUnitKey(s.loadUnit);
       if (!result[unit] || s.load > result[unit].load) {
         result[unit] = { load: s.load, date: session.startedAt, sessionId: session.id };
       }
@@ -85,7 +97,7 @@ export function getLoadHistoryByUnit(sessions, exerciseId) {
     const loaded = validSets(entry.sets).filter((s) => s.load != null);
     const maxPerUnitInSession = {};
     loaded.forEach((s) => {
-      const unit = s.loadUnit || '';
+      const unit = normalizeUnitKey(s.loadUnit);
       maxPerUnitInSession[unit] = Math.max(maxPerUnitInSession[unit] || 0, s.load);
     });
     Object.entries(maxPerUnitInSession).forEach(([unit, maxLoad]) => {
@@ -134,8 +146,8 @@ export function compareSessions(sessionA, sessionB, exerciseId) {
 
   const loadedA = validA.filter((s) => s.load != null);
   const loadedB = validB.filter((s) => s.load != null);
-  const unitsA = new Set(loadedA.map((s) => s.loadUnit || ''));
-  const unitsB = new Set(loadedB.map((s) => s.loadUnit || ''));
+  const unitsA = new Set(loadedA.map((s) => normalizeUnitKey(s.loadUnit)));
+  const unitsB = new Set(loadedB.map((s) => normalizeUnitKey(s.loadUnit)));
   const common = [...unitsA].filter((u) => unitsB.has(u));
 
   let load;
@@ -145,7 +157,7 @@ export function compareSessions(sessionA, sessionB, exerciseId) {
     load = { comparable: false, reason: 'incompatible_units' };
   } else {
     const unit = common[0];
-    const inUnit = (arr) => arr.filter((s) => (s.loadUnit || '') === unit);
+    const inUnit = (arr) => arr.filter((s) => normalizeUnitKey(s.loadUnit) === unit);
     const maxA = Math.max(...inUnit(loadedA).map((s) => s.load));
     const maxB = Math.max(...inUnit(loadedB).map((s) => s.load));
     const volA = inUnit(loadedA).reduce((sum, s) => sum + s.load * s.reps, 0);

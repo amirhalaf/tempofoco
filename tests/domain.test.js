@@ -41,7 +41,7 @@ import { finishSessionTransition, reopenSessionTransition } from '../domain/serv
 import { buildSessionFromPlan, buildAdhocSession }  from '../domain/services/workoutSessionBuilder.js';
 import { makeWorkoutSessionUseCases }               from '../application/useCases/workoutSessionUseCases.js';
 import {
-  validSets, groupSetsByUnit, calcSessionVolume, getExerciseSessions,
+  validSets, normalizeUnitKey, groupSetsByUnit, calcSessionVolume, getExerciseSessions,
   getLastLoad, getMaxLoadByUnit, getLoadHistoryByUnit, getVolumeHistory, compareSessions,
 }                                                    from '../domain/services/workoutProgressAnalyzer.js';
 import { makeWorkoutProgressUseCases }              from '../application/useCases/workoutProgressUseCases.js';
@@ -2104,6 +2104,76 @@ test('compareSessions: exclui séries completed:false do cálculo de reps/série
   const s2 = _finSession({ entries: [_entry('e1', [_set({ reps: 10 })])] });
   const result = compareSessions(s1, s2, 'e1');
   assert.equal(result.reps.a, 10, 'a série não confirmada (99 reps) nunca entra na soma');
+});
+
+// ── workoutProgressAnalyzer — normalização de unidade (ALT-02) ──────────────
+console.log('\n[workoutProgressAnalyzer — normalização de unidade de carga]');
+
+test('normalizeUnitKey trata "Kg", "kg" e " kg " como a mesma unidade', () => {
+  assert.equal(normalizeUnitKey('Kg'), 'kg');
+  assert.equal(normalizeUnitKey('kg'), 'kg');
+  assert.equal(normalizeUnitKey(' kg '), 'kg');
+  assert.equal(normalizeUnitKey('KG'), 'kg');
+});
+
+test('normalizeUnitKey mantém kg e lb como unidades genuinamente diferentes', () => {
+  assert.notEqual(normalizeUnitKey('kg'), normalizeUnitKey('lb'));
+  assert.equal(normalizeUnitKey('Lb'), 'lb');
+});
+
+test('groupSetsByUnit: "Kg", "kg" e " kg " caem no mesmo grupo, nunca tratadas como unidades diferentes', () => {
+  const sets = [
+    _set({ load: 40, loadUnit: 'Kg', reps: 10 }),
+    _set({ load: 42, loadUnit: 'kg', reps: 8 }),
+    _set({ load: 44, loadUnit: ' kg ', reps: 6 }),
+    _set({ load: 90, loadUnit: 'lb', reps: 10 }),
+  ];
+  const groups = groupSetsByUnit(sets);
+  assert.equal(groups['kg'].length, 3, 'as 3 variações de "kg" caem no mesmo grupo');
+  assert.equal(groups['lb'].length, 1, 'lb continua separado, unidade genuinamente diferente');
+  assert.equal(groups['Kg'], undefined, 'não existe grupo com a grafia original — só a chave normalizada');
+});
+
+test('calcSessionVolume soma variações de case/espaço da mesma unidade num único total', () => {
+  const entry = _entry('e1', [
+    _set({ load: 40, loadUnit: 'Kg', reps: 10 }),
+    _set({ load: 40, loadUnit: ' kg ', reps: 8 }),
+  ]);
+  const volume = calcSessionVolume(entry);
+  assert.deepEqual(volume, { kg: 720 }); // 40*10 + 40*8, uma única chave "kg"
+});
+
+test('getMaxLoadByUnit: carga digitada como "KG" numa sessão e "kg" noutra é comparada como a mesma unidade', () => {
+  const s1 = _finSession({ startedAt: '2026-01-01T00:00:00.000Z', entries: [_entry('e1', [_set({ load: 40, loadUnit: 'KG', reps: 10 })])] });
+  const s2 = _finSession({ startedAt: '2026-01-02T00:00:00.000Z', entries: [_entry('e1', [_set({ load: 45, loadUnit: ' kg', reps: 10 })])] });
+  const max = getMaxLoadByUnit([s1, s2], 'e1');
+  assert.equal(Object.keys(max).length, 1, 'uma única chave de unidade, não duas');
+  assert.equal(max.kg.load, 45, 'máximo calculado entre as duas sessões, não perdido por divergência de grafia');
+});
+
+test('getLoadHistoryByUnit: "Kg" e "kg" em sessões diferentes geram uma única série no gráfico', () => {
+  const s1 = _finSession({ startedAt: '2026-01-01T00:00:00.000Z', entries: [_entry('e1', [_set({ load: 40, loadUnit: 'Kg', reps: 10 })])] });
+  const s2 = _finSession({ startedAt: '2026-01-02T00:00:00.000Z', entries: [_entry('e1', [_set({ load: 45, loadUnit: 'kg', reps: 10 })])] });
+  const history = getLoadHistoryByUnit([s1, s2], 'e1');
+  assert.equal(Object.keys(history).length, 1, 'uma única série "kg", não duas séries quase vazias');
+  assert.equal(history.kg.length, 2);
+});
+
+test('compareSessions: "Kg" numa sessão e "kg" na outra são comparáveis (mesma unidade normalizada)', () => {
+  const s1 = _finSession({ startedAt: '2026-01-01T00:00:00.000Z', entries: [_entry('e1', [_set({ load: 40, loadUnit: 'Kg', reps: 10 })])] });
+  const s2 = _finSession({ startedAt: '2026-01-02T00:00:00.000Z', entries: [_entry('e1', [_set({ load: 45, loadUnit: ' kg ', reps: 10 })])] });
+  const result = compareSessions(s1, s2, 'e1');
+  assert.equal(result.load.comparable, true, 'antes da normalização isso cairia em incompatible_units por engano');
+  assert.equal(result.load.unit, 'kg');
+  assert.equal(result.load.deltaMax, 5);
+});
+
+test('compareSessions: "Kg" e "LB" continuam genuinamente incompatíveis mesmo normalizadas', () => {
+  const s1 = _finSession({ entries: [_entry('e1', [_set({ load: 40, loadUnit: 'Kg', reps: 10 })])] });
+  const s2 = _finSession({ entries: [_entry('e1', [_set({ load: 90, loadUnit: 'LB', reps: 10 })])] });
+  const result = compareSessions(s1, s2, 'e1');
+  assert.equal(result.load.comparable, false);
+  assert.equal(result.load.reason, 'incompatible_units');
 });
 
 // ── workoutProgressUseCases ──────────────────────────────────────────────────
