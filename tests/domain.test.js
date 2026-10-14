@@ -8,7 +8,7 @@ import { expandTaskToUnits }                        from '../domain/services/tas
 import { createBook }                               from '../domain/entities/book.js';
 import { calcBookPct, applyPages, applyStatusChange, calcPagesToApply } from '../domain/services/bookProgressCalculator.js';
 import { filterBooks, sortBooks }                   from '../domain/services/bookFilter.js';
-import { isValidImageUrl, setUidFloor, raiseUidFloor, uid, asArray, fmtD } from '../shared/utils.js';
+import { isValidImageUrl, setUidFloor, raiseUidFloor, uid, asArray, fmtD, esc } from '../shared/utils.js';
 import { createReview }                             from '../domain/entities/review.js';
 import {
   isValidReviewText, isValidReviewPage,
@@ -45,6 +45,7 @@ import {
   getLastLoad, getMaxLoadByUnit, getLoadHistoryByUnit, getVolumeHistory, compareSessions,
 }                                                    from '../domain/services/workoutProgressAnalyzer.js';
 import { makeWorkoutProgressUseCases }              from '../application/useCases/workoutProgressUseCases.js';
+import { createSessionRenderer }                    from '../adapters/driving/ui/sessionRenderer.js';
 
 let passed = 0;
 let failed = 0;
@@ -2234,6 +2235,61 @@ test('workoutProgressUseCases não lança mesmo com dado corrompido herdado de m
   const progressUC = makeWorkoutProgressUseCases({ sessionUC, exerciseUC });
   assert.deepEqual(progressUC.getExercisesWithHistory(), []);
   assert.equal(progressUC.getExerciseStats('qualquer').sessionCount, 0);
+});
+
+// ── sessionRenderer — regressão XSS (CRIT-02, insight "progresso baixo") ─────
+console.log('\n[sessionRenderer — regressão XSS no insight de progresso baixo]');
+
+/**
+ * Renderiza o feedback com uma única tarefa (nome controlado pelo teste) que
+ * satisfaz a condição de "lagging" (total > 2 sessões, 0% concluído), usando
+ * um stub mínimo de `document` (sem jsdom) — só precisa capturar o innerHTML
+ * escrito em #fb-section.
+ */
+function _renderFeedbackWithTaskName(taskName) {
+  const fbEl = { innerHTML: '' };
+  const originalDocument = globalThis.document;
+  globalThis.document = { getElementById: (id) => (id === 'fb-section' ? fbEl : null) };
+  try {
+    const state = {
+      tasks: [{ id: 't1', name: taskName, color: '#6c63ff' }],
+      schedule: [{ sessions: [
+        { id: 's1', taskId: 't1', energy: 'media' },
+        { id: 's2', taskId: 't1', energy: 'media' },
+        { id: 's3', taskId: 't1', energy: 'media' },
+      ] }],
+      completions: {},
+    };
+    const renderer = createSessionRenderer({ getState: () => state, timerDriver: {} });
+    renderer.renderFeedback();
+    return fbEl.innerHTML;
+  } finally {
+    globalThis.document = originalDocument;
+  }
+}
+
+test('nome de tarefa com tag <img onerror> é escapado, nunca vira elemento executável', () => {
+  const html = _renderFeedbackWithTaskName('<img src=x onerror="window.__xss=1">');
+  assert.ok(!/<img/i.test(html), 'a tag <img> não deveria aparecer crua no HTML gerado');
+  assert.ok(html.includes(esc('<img src=x onerror="window.__xss=1">')), 'o nome deveria aparecer escapado como texto literal');
+});
+
+test('nome de tarefa com <script> é escapado, nunca vira tag de script', () => {
+  const html = _renderFeedbackWithTaskName('<script>window.__xss=2</script>');
+  assert.ok(!/<script/i.test(html), 'a tag <script> não deveria aparecer crua no HTML gerado');
+  assert.ok(html.includes(esc('<script>window.__xss=2</script>')));
+});
+
+test('nome de tarefa com aspas e atributo de evento não quebra o HTML ao redor', () => {
+  const payload = '"><img src=x onerror=alert(1)>';
+  const html = _renderFeedbackWithTaskName(payload);
+  assert.ok(!/<img/i.test(html), 'a quebra de aspas não deveria permitir uma tag <img> crua');
+  assert.ok(html.includes(esc(payload)));
+});
+
+test('nome de tarefa normal (sem HTML) continua aparecendo corretamente no insight', () => {
+  const html = _renderFeedbackWithTaskName('Matemática');
+  assert.ok(html.includes('"Matemática" está com progresso baixo'));
 });
 
 // ── Sumário ──────────────────────────────────────────────────────────────────
