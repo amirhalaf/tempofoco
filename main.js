@@ -626,10 +626,21 @@ window.habitClaim = (habitId) => {
   const uc  = _habitUCMap[habitId];
   const cfg = HABIT_CONFIGS[habitId];
   if (!uc || !cfg) return;
-  // Hábito booleano: addAmount(1) garante goalMet antes do claim
+  // Hábito booleano (Academia/Creatina): addAmount(1) garante goalMet antes
+  // do claim. Mesma correção do ALT-04 (_claimAcademiaForSession): decide
+  // chamar addAmount(1) pela QUANTIDADE REAL já lançada hoje, nunca por
+  // claimedDate — que só é setado quando claimReward() termina com sucesso.
+  // Se addAmount(1) já rodou numa tentativa anterior cujo claimReward()
+  // não terminou, claimedDate continuaria null e uma nova tentativa
+  // duplicaria o lançamento bruto do dia; checar a quantidade real evita
+  // isso pra qualquer número de retentativas. Água/Leitura (mode:'amount')
+  // nunca entram neste bloco — comportamento inalterado.
   if (cfg.mode === 'boolean') {
-    if (uc.getData().claimedDate === fmtD(new Date())) return;
-    uc.addAmount(1);
+    const data = uc.getData();
+    const todayAmt = calcTodayAmount(data.logs, fmtD(new Date()));
+    if (todayAmt < data.goalAmount) {
+      uc.addAmount(1);
+    }
   }
   const { success, xpResult } = uc.claimReward();
   _habitEntries.forEach(({ rend }) => rend.render());

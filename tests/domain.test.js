@@ -2107,6 +2107,101 @@ test('ALT-04 preserva o comportamento de duas sessões finalizadas no mesmo dia,
   assert.equal(_todayLogsTotal(academiaUC), 1, '2 sessões no mesmo dia continuam resultando em 1 único lançamento diário, não 2');
 });
 
+// ── window.habitClaim — mesma correção de idempotência (ALT-04 generalizado) ─
+// Reproduz exatamente a lógica corrigida de window.habitClaim (main.js) pro
+// bloco cfg.mode === 'boolean' — usado por Academia E Creatina. Água/Leitura
+// (mode:'amount') nunca entram nesse bloco, nem antes nem depois da correção.
+console.log('\n[main.js (window.habitClaim) — idempotência do lançamento diário (Academia/Creatina)]');
+
+function _realHabitUC(config) {
+  return makeHabitUseCases({ repository: _fakeHabitRepo(), config, playerUC: _noopPlayerUC(), notifier: _noopNotifier() });
+}
+
+function _simulateHabitClaim(uc, cfg, { throwClaimReward = false } = {}) {
+  if (cfg.mode === 'boolean') {
+    const data = uc.getData();
+    const todayAmt = calcTodayAmount(data.logs, fmtD(new Date()));
+    if (todayAmt < data.goalAmount) {
+      uc.addAmount(1);
+    }
+  }
+  if (throwClaimReward) throw new Error('falha simulada em claimReward');
+  return uc.claimReward();
+}
+
+test('habitClaim (Academia) — primeiro clique do dia registra a quantidade e concede a recompensa', () => {
+  const uc = _realHabitUC(HABIT_CONFIGS.academia);
+  const result = _simulateHabitClaim(uc, HABIT_CONFIGS.academia);
+  assert.equal(result.success, true);
+  assert.equal(_todayLogsTotal(uc), 1);
+  assert.equal(uc.getData().claimedDate, fmtD(new Date()));
+});
+
+test('habitClaim (Academia) — falha intermediária: addAmount já persistiu, retry não duplica o lançamento diário', () => {
+  const uc = _realHabitUC(HABIT_CONFIGS.academia);
+  assert.throws(() => _simulateHabitClaim(uc, HABIT_CONFIGS.academia, { throwClaimReward: true }));
+  assert.equal(_todayLogsTotal(uc), 1, 'addAmount já rodou antes do throw simulado');
+  assert.equal(uc.getData().claimedDate, null);
+
+  const retry = _simulateHabitClaim(uc, HABIT_CONFIGS.academia); // sem falha desta vez
+  assert.equal(retry.success, true);
+  assert.equal(_todayLogsTotal(uc), 1, 'retry não duplicou — continua em 1 lançamento');
+  assert.equal(uc.getData().claimedDate, fmtD(new Date()));
+});
+
+test('habitClaim (Academia) — repetidas tentativas depois da meta já atingida não geram lançamentos adicionais', () => {
+  const uc = _realHabitUC(HABIT_CONFIGS.academia);
+  _simulateHabitClaim(uc, HABIT_CONFIGS.academia); // 1º clique normal, já concede a recompensa
+  assert.equal(_todayLogsTotal(uc), 1);
+
+  // cliques repetidos no mesmo dia (botão clicado de novo por engano, etc.)
+  for (let i = 0; i < 3; i++) {
+    const repeat = _simulateHabitClaim(uc, HABIT_CONFIGS.academia);
+    assert.equal(repeat.success, false, 'já reclamado hoje — claimReward recusa normalmente, sem exceção');
+  }
+  assert.equal(_todayLogsTotal(uc), 1, 'nenhum clique repetido gerou lançamento adicional');
+});
+
+test('habitClaim (Academia) — múltiplas falhas seguidas antes de suceder: lançamento diário nunca passa de 1, XP concedido uma única vez', () => {
+  const uc = _realHabitUC(HABIT_CONFIGS.academia);
+  for (let i = 0; i < 3; i++) {
+    assert.throws(() => _simulateHabitClaim(uc, HABIT_CONFIGS.academia, { throwClaimReward: true }));
+    assert.equal(_todayLogsTotal(uc), 1, `continua em 1 após a tentativa falha #${i + 1}`);
+  }
+  const finalTry = _simulateHabitClaim(uc, HABIT_CONFIGS.academia);
+  assert.equal(finalTry.success, true);
+  assert.equal(_todayLogsTotal(uc), 1);
+  assert.equal(uc.getData().streak, 1, 'XP/streak concedido uma única vez, não uma vez por tentativa');
+});
+
+test('habitClaim (Creatina) — mesma proteção se aplica, idêntica à Academia', () => {
+  const uc = _realHabitUC(HABIT_CONFIGS.creatina);
+  assert.throws(() => _simulateHabitClaim(uc, HABIT_CONFIGS.creatina, { throwClaimReward: true }));
+  assert.equal(_todayLogsTotal(uc), 1, 'addAmount já persistiu antes do throw simulado');
+
+  const retry = _simulateHabitClaim(uc, HABIT_CONFIGS.creatina);
+  assert.equal(retry.success, true);
+  assert.equal(_todayLogsTotal(uc), 1, 'retry não duplicou o lançamento diário da Creatina');
+  assert.equal(uc.getData().streak, 1);
+});
+
+test('habitClaim (Água, mode:"amount") — bloco de proteção nunca roda, comportamento inalterado', () => {
+  const uc = _realHabitUC(HABIT_CONFIGS.water);
+  // Sem nenhum addAmount manual prévio — pra um hábito de quantidade, o
+  // claim sozinho nunca deveria lançar nada: o bloco inteiro de
+  // addAmount(1)/goalAmount é exclusivo de cfg.mode === 'boolean'.
+  const result = _simulateHabitClaim(uc, HABIT_CONFIGS.water);
+  assert.equal(_todayLogsTotal(uc), 0, 'nenhum lançamento foi criado pelo claim — hábito de quantidade não passa pelo bloco booleano');
+  assert.equal(result.success, false, 'sem quantidade lançada ainda, meta não foi atingida — comportamento idêntico ao de antes da correção');
+});
+
+test('habitClaim (Leitura, mode:"amount") — bloco de proteção nunca roda, comportamento inalterado', () => {
+  const uc = _realHabitUC(HABIT_CONFIGS.leitura);
+  const result = _simulateHabitClaim(uc, HABIT_CONFIGS.leitura);
+  assert.equal(_todayLogsTotal(uc), 0);
+  assert.equal(result.success, false);
+});
+
 // ── Recuperação de recompensa pendente no boot (ALT-03) ──────────────────────
 // Simula exatamente a orquestração de _recoverPendingAcademiaRewards (main.js):
 // pra cada sessão finalizada com academiaHabitClaimed:false, tenta
