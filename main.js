@@ -291,8 +291,15 @@ function _setAsideVisible(show) {
 }
 
 function _setTopChromeVisible(show) {
-  const header = document.querySelector('.wrap > header');
+  // #dashboard-scene precisa ser escondido por inteiro (não só header/.steps):
+  // seu pseudo-elemento de cena (::before) é position:absolute, então não
+  // encolhe junto com o conteúdo interno escondido — sem isto, a imagem da
+  // vila continuava visível por cima das outras páginas (Missões, Saúde
+  // etc.), que são irmãs de #dashboard-scene logo em seguida no DOM.
+  const scene  = document.getElementById('dashboard-scene');
+  const header = document.querySelector('#dashboard-scene > header');
   const steps  = document.querySelector('.steps');
+  if (scene)  scene.style.display  = show ? '' : 'none';
   if (header) header.style.display = show ? '' : 'none';
   if (steps)  steps.style.display  = show ? '' : 'none';
 }
