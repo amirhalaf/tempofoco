@@ -64,19 +64,18 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 .inicio-hero{
   position:relative;
   text-align:center;
-  padding:56px 16px 36px;
-  min-height:560px; /* precisa bater com a altura do ::before (560px) —
-    sem isto a caixa do hero fica do tamanho só do título/tagline (~210px)
-    e o próximo bloco (.inicio-layout, puxado pra cima por margin-top
-    negativo) acaba colidindo visualmente com o título em vez de só
-    sobrepor a parte vazia/baixa da cena */
+  padding:40px 16px 28px;
+  min-height:460px; /* precisa bater com a altura do ::before — sem isto a
+    caixa do hero fica do tamanho só do título/tagline, e qualquer
+    sobreposição do próximo bloco colide com o título em vez de só tocar a
+    parte vazia/baixa da cena (bug já visto e corrigido numa etapa anterior) */
   box-sizing:border-box;
 }
 .inicio-hero::before{
   content:'';
-  position:absolute; top:0; left:0; right:0; height:560px;
+  position:absolute; top:0; left:0; right:0; height:460px;
   background:
-    linear-gradient(to bottom, rgba(10,8,5,.1) 0%, rgba(10,8,5,.18) 45%, rgba(10,8,5,.55) 78%, var(--bg) 98%),
+    linear-gradient(to bottom, rgba(10,8,5,.12) 0%, rgba(10,8,5,.2) 45%, rgba(10,8,5,.58) 80%, var(--bg) 98%),
     url('assets/dashboard-village.jpg') center 48% / cover no-repeat;
   z-index:0;
 }
@@ -93,12 +92,14 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 .inicio-layout{
   position:relative; z-index:1;
   display:grid; grid-template-columns:1fr 300px; gap:18px;
-  padding:0 20px 0;
-  margin-top:-70px; /* a linha de estatísticas sobrepõe a parte de baixo da cena */
+  padding:16px 20px 0;
+  /* sem margin-top negativo: .inicio-main e .inicio-aside começam na mesma
+     altura naturalmente — a sobreposição anterior exigia compensar com
+     padding só na aside e nunca alinhava de verdade (bug corrigido aqui) */
 }
 .inicio-main{ display:flex; flex-direction:column; gap:16px; }
 
-.inicio-stats-row{ display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+.inicio-stats-row{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; }
 .inicio-stat-card{
   background:var(--card); border:1px solid var(--border); border-radius:var(--r);
   padding:14px 10px; text-align:center;
@@ -109,7 +110,7 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 .inicio-stat-value-sub{ font-size:.72rem; font-weight:600; color:var(--muted); }
 .inicio-stat-label{ font-size:.68rem; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; margin-top:3px; }
 
-.inicio-nav-grid{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.inicio-nav-grid{ display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:14px; }
 .inicio-nav-card{
   position:relative;
   background:var(--card); border:1px solid var(--border); border-radius:var(--r);
@@ -132,22 +133,26 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 .inicio-nav-card-title{ font-weight:700; font-size:1rem; margin-bottom:4px; }
 .inicio-nav-card-sub{ font-size:.8rem; color:var(--muted); }
 
-.inicio-aside{ display:flex; flex-direction:column; gap:14px; padding-top:70px; }
+.inicio-aside{ display:flex; flex-direction:column; gap:14px; }
 .inicio-aside .player-card,
 .inicio-aside .tool-card{ border-top:2px solid rgba(246,201,14,.4); }
 
+/* Larguras intermediárias (~860-1200px): .inicio-main ainda divide espaço
+   com a aside de 300px fixos nesta faixa, então 4 colunas de estatística
+   ficam apertadas antes do layout colapsar pra 1 coluna — reorganiza em
+   2x2 pra não comprimir os rótulos nem causar rolagem horizontal. */
+@media(max-width:1200px){
+  .inicio-stats-row{ grid-template-columns:repeat(2, minmax(0,1fr)); }
+}
 @media(max-width:860px){
-  .inicio-layout{ grid-template-columns:1fr; margin-top:-50px; }
-  .inicio-aside{ padding-top:0; }
+  .inicio-layout{ grid-template-columns:1fr; }
 }
 @media(max-width:560px){
   .inicio-nav-grid{ grid-template-columns:1fr; }
-  .inicio-stats-row{ grid-template-columns:1fr 1fr; }
 }
 @media(max-width:768px){
-  .inicio-hero{ padding:34px 16px 26px; min-height:360px; }
-  .inicio-hero::before{ height:360px; background-position:center 56%; }
-  .inicio-layout{ margin-top:-40px; }
+  .inicio-hero{ padding:28px 16px 22px; min-height:300px; }
+  .inicio-hero::before{ height:300px; background-position:center 56%; }
 }
 
 header{text-align:center;margin-bottom:20px;padding-bottom:20px;border-bottom:1px solid var(--border)}
