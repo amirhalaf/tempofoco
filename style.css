@@ -63,31 +63,31 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 }
 .inicio-hero{
   position:relative;
+  display:flex; align-items:center; justify-content:center;
   text-align:center;
-  padding:40px 16px 28px;
-  min-height:460px; /* precisa bater com a altura do ::before — sem isto a
-    caixa do hero fica do tamanho só do título/tagline, e qualquer
-    sobreposição do próximo bloco colide com o título em vez de só tocar a
-    parte vazia/baixa da cena (bug já visto e corrigido numa etapa anterior) */
+  padding:0 16px;
+  min-height:190px; /* precisa bater com a altura do ::before — sem isto a
+    caixa do hero fica do tamanho só do conteúdo, e qualquer sobreposição do
+    próximo bloco colide com o texto em vez de só tocar a parte vazia/baixa
+    da cena (bug já visto e corrigido numa etapa anterior). Virou uma faixa
+    curta — só a saudação, não mais título+tagline — pra não empurrar as
+    estatísticas/cards pra fora da primeira tela. */
   box-sizing:border-box;
 }
 .inicio-hero::before{
   content:'';
-  position:absolute; top:0; left:0; right:0; height:460px;
+  position:absolute; top:0; left:0; right:0; height:190px;
   background:
-    linear-gradient(to bottom, rgba(10,8,5,.12) 0%, rgba(10,8,5,.2) 45%, rgba(10,8,5,.58) 80%, var(--bg) 98%),
-    url('assets/dashboard-village.jpg') center 48% / cover no-repeat;
+    linear-gradient(to bottom, rgba(10,8,5,.25) 0%, rgba(10,8,5,.35) 50%, rgba(10,8,5,.7) 88%, var(--bg) 100%),
+    url('assets/dashboard-village.jpg') center 38% / cover no-repeat;
   z-index:0;
 }
-.inicio-hero > *{ position:relative; z-index:1; }
-.inicio-hero .logo{ margin:0 auto 10px; box-shadow:0 4px 18px rgba(246,201,14,.35); }
-.inicio-hero h1{
-  font-size:clamp(1.8rem,4.4vw,2.8rem); font-weight:900; line-height:1.15; letter-spacing:-.01em;
-  background:linear-gradient(135deg,var(--text) 20%,#f6c90e);
-  -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
-  text-shadow:0 2px 20px rgba(0,0,0,.4);
+.inicio-greeting{
+  position:relative; z-index:1;
+  font-size:clamp(1.25rem,2.6vw,1.7rem); font-weight:700; letter-spacing:.01em;
+  color:var(--text);
+  text-shadow:0 2px 14px rgba(0,0,0,.6);
 }
-.inicio-hero p{ color:var(--muted); margin-top:6px; font-size:.95rem; text-shadow:0 1px 8px rgba(0,0,0,.5); }
 
 .inicio-layout{
   position:relative; z-index:1;
@@ -97,6 +97,10 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
      altura naturalmente — a sobreposição anterior exigia compensar com
      padding só na aside e nunca alinhava de verdade (bug corrigido aqui) */
 }
+/* Largura própria do hub, maior que o .wrap padrão (1080px) usado pelas
+   demais páginas — classe aplicada só em #inicio-view (main.js, navTo),
+   nunca mexe na regra base de .wrap nem afeta outras telas. */
+.wrap.wrap--inicio{ max-width:1400px; }
 .inicio-main{ display:flex; flex-direction:column; gap:16px; }
 
 .inicio-stats-row{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; }
@@ -123,6 +127,14 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
   border-color:#f6c90e; transform:translateY(-2px);
   box-shadow:0 0 0 1px rgba(246,201,14,.25) inset, 0 8px 20px rgba(0,0,0,.25);
 }
+/* Cantos ornamentados estilo moldura de pergaminho — só CSS, sem imagem nova. */
+.inicio-nav-card::before,
+.inicio-nav-card::after{
+  content:''; position:absolute; width:14px; height:14px;
+  border:1px solid rgba(246,201,14,.5); pointer-events:none;
+}
+.inicio-nav-card::before{ top:7px; left:7px; border-right:none; border-bottom:none; }
+.inicio-nav-card::after{ bottom:7px; right:7px; border-left:none; border-top:none; }
 .inicio-nav-card-badge{
   width:42px; height:42px; display:flex; align-items:center; justify-content:center;
   font-size:1.25rem; border-radius:50%; margin-bottom:10px;
@@ -136,6 +148,15 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 .inicio-aside{ display:flex; flex-direction:column; gap:14px; }
 .inicio-aside .player-card,
 .inicio-aside .tool-card{ border-top:2px solid rgba(246,201,14,.4); }
+/* Coluna mais compacta — mesmo HTML/JS da Água/Leitura (reaproveitados),
+   só reduz o ritmo vertical pra não dominar a página quando as
+   configurações abrem. Escopado à aside do hub, não afeta Saúde/Cronograma. */
+.inicio-aside .tool-card{ padding:12px 14px; }
+.inicio-aside .tool-card-head{ margin-bottom:9px; }
+.inicio-aside .wh-streaks,
+.inicio-aside .wh-week,
+.inicio-aside .wh-progress-wrap{ margin-bottom:9px; }
+.inicio-aside .wh-settings-form{ padding:10px; margin-bottom:8px; }
 
 /* Larguras intermediárias (~860-1200px): .inicio-main ainda divide espaço
    com a aside de 300px fixos nesta faixa, então 4 colunas de estatística
@@ -151,8 +172,8 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
   .inicio-nav-grid{ grid-template-columns:1fr; }
 }
 @media(max-width:768px){
-  .inicio-hero{ padding:28px 16px 22px; min-height:300px; }
-  .inicio-hero::before{ height:300px; background-position:center 56%; }
+  .inicio-hero{ min-height:150px; }
+  .inicio-hero::before{ height:150px; background-position:center 42%; }
 }
 
 header{text-align:center;margin-bottom:20px;padding-bottom:20px;border-bottom:1px solid var(--border)}

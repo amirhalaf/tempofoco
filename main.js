@@ -378,8 +378,27 @@ function _renderInicioStats() {
 function _renderInicioHabitsIfActive() {
   if (_currentView === 'dashboard') { _renderInicioHabits(); _renderInicioStats(); }
 }
+
+function _greetingPeriod(hour) {
+  if (hour < 5)  return 'Boa noite';
+  if (hour < 12) return 'Bom dia';
+  if (hour < 18) return 'Boa tarde';
+  return 'Boa noite';
+}
+/** Saudação da faixa do hero — lê o nome já existente em getState().player
+ *  (default 'Aventureiro' em createPlayer(), nunca fica vazio na prática,
+ *  mas o fallback aqui cobre dado corrompido/nome em branco). */
+function _renderInicioGreeting() {
+  const el = document.getElementById('inicio-greeting');
+  if (!el) return;
+  const name   = getState().player.name?.trim() || 'Aventureiro';
+  const period = _greetingPeriod(new Date().getHours());
+  el.textContent = `${period}, ${name}`;
+}
+
 function _renderInicioHub() {
   playerRend.render();
+  _renderInicioGreeting();
   _renderInicioHabits();
   _renderInicioStats();
 }
@@ -476,6 +495,9 @@ window.navTo = (view) => {
   sidebarCtrl.setActive(view);
   sidebarCtrl.close();
   _hideAllViews();
+  // Largura própria do hub (até 1400px) só quando o Início está ativo —
+  // classe aplicada em .wrap, sem tocar a regra base usada pelas demais páginas.
+  document.querySelector('.wrap')?.classList.toggle('wrap--inicio', view === 'dashboard');
   const s = getState();
 
   switch (view) {
