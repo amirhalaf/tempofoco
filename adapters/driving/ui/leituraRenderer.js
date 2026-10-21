@@ -10,12 +10,12 @@ import { calcXpReward } from '../../../domain/services/xpCalculator.js';
  * Mais compacto que o water card — mostra livro atual + progresso diário.
  *
  * Handlers globais (window.leituraAdd etc.) são registrados em main.js.
- * @param {{ habitUC, config, bookUC }} _
+ * @param {{ habitUC, config, bookUC, containerId?: string }} _
  */
-export function createLeituraRenderer({ habitUC, config, bookUC }) {
+export function createLeituraRenderer({ habitUC, config, bookUC, containerId = 'leitura-card' }) {
 
   function render() {
-    const el = document.getElementById('leitura-card');
+    const el = document.getElementById(containerId);
     if (!el || el.style.display === 'none') return;
 
     const data      = habitUC.getData();

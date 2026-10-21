@@ -176,6 +176,13 @@ const leituraRend  = createLeituraRenderer({ habitUC: leituraUC, config: HABIT_C
 const academiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia });
 const creatinhaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_CONFIGS.creatina });
 
+// Instâncias da tela Início (hub) — mesmos habitUC/config de sempre (Água e
+// Leitura), só um container diferente. Mesmo padrão já usado pra Saúde
+// (saudeWaterRend etc.): a fonte de dados é uma só (waterUC/leituraUC); só a
+// superfície de apresentação muda.
+const inicioWaterRend   = createWaterRenderer({ habitUC: waterUC, config: HABIT_CONFIGS.water, containerId: 'inicio-water-card' });
+const inicioLeituraRend = createLeituraRenderer({ habitUC: leituraUC, config: HABIT_CONFIGS.leitura, bookUC, containerId: 'inicio-leitura-card' });
+
 // Instâncias da tela Saúde — mesmo renderer, containerId diferente
 const saudeWaterRend    = createWaterRenderer({ habitUC: waterUC,     config: HABIT_CONFIGS.water,    containerId: 'saude-water-card'    });
 const saudeAcademiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia, containerId: 'saude-academia-card'  });
@@ -291,17 +298,35 @@ function _setAsideVisible(show) {
 }
 
 function _setTopChromeVisible(show) {
-  // #dashboard-scene precisa ser escondido por inteiro (não só header/.steps):
-  // seu pseudo-elemento de cena (::before) é position:absolute, então não
-  // encolhe junto com o conteúdo interno escondido — sem isto, a imagem da
-  // vila continuava visível por cima das outras páginas (Missões, Saúde
-  // etc.), que são irmãs de #dashboard-scene logo em seguida no DOM.
-  const scene  = document.getElementById('dashboard-scene');
-  const header = document.querySelector('#dashboard-scene > header');
+  // header/.steps são exclusivos da página Cronograma/Config agora (o hub do
+  // Início tem seu próprio título, dentro de #inicio-view).
+  const header = document.querySelector('.wrap > header');
   const steps  = document.querySelector('.steps');
-  if (scene)  scene.style.display  = show ? '' : 'none';
   if (header) header.style.display = show ? '' : 'none';
   if (steps)  steps.style.display  = show ? '' : 'none';
+}
+
+// ── Início (hub) ──────────────────────────────────────────────────────────
+// Água e Leitura reaproveitam waterUC/leituraUC (mesma fonte de dados do
+// Cronograma/Saúde) — só a superfície de renderização é nova. Mesmo padrão
+// já usado por saudeWaterRend/saudeAcademiaRend/saudeCreatinaRend.
+function _renderInicioHabits() {
+  [
+    { cardId: 'inicio-water-card',   uc: waterUC,   rend: inicioWaterRend   },
+    { cardId: 'inicio-leitura-card', uc: leituraUC, rend: inicioLeituraRend },
+  ].forEach(({ cardId, uc, rend }) => {
+    const card    = document.getElementById(cardId);
+    const enabled = uc.getData().enabled;
+    if (card) card.style.display = enabled ? '' : 'none';
+    if (enabled) rend.render();
+  });
+}
+function _renderInicioHabitsIfActive() {
+  if (_currentView === 'dashboard') _renderInicioHabits();
+}
+function _renderInicioHub() {
+  playerRend.render();
+  _renderInicioHabits();
 }
 
 function _renderSaudeView() {
@@ -324,7 +349,7 @@ function _renderSaudeIfActive() {
 // Oculta todas as views principais antes de mostrar a nova
 function _hideAllViews() {
   document.getElementById('wizard').classList.add('hidden');
-  ['sched-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'musculacao-view', 'perfil-view'].forEach(id => {
+  ['inicio-view', 'sched-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'musculacao-view', 'perfil-view'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
   });
@@ -400,21 +425,24 @@ window.navTo = (view) => {
 
   switch (view) {
     case 'dashboard':
-      _setTopChromeVisible(true);
-      if (s.schedGenerated && s.schedule.length > 0) {
-        wizardCtrl.showSchedule(); schedRend.render(); _setAsideVisible(true);
-      } else {
-        wizardCtrl.showWizard(s.currentStep || 1); taskRend.render(); _setAsideVisible(false);
-      }
+      _setTopChromeVisible(false);
+      document.getElementById('inicio-view').style.display = 'block';
+      _renderInicioHub();
       break;
 
     case 'cronograma':
       _setTopChromeVisible(true);
       if (s.schedGenerated && s.schedule.length > 0) {
-        wizardCtrl.showSchedule(); schedRend.render(); _setAsideVisible(true);
+        wizardCtrl.showSchedule(); schedRend.render();
+        // Diário de Estudos antes só renderizava no boot (schedule já
+        // existente) ou ao gerar um cronograma novo (onGenerated) — nunca ao
+        // simplesmente navegar de volta pro Cronograma. Agora que o boot
+        // sempre pousa no Início, isso deixaria o Diário em branco pra quem
+        // já tinha um cronograma salvo até gerar um novo. Chamar aqui
+        // também cobre a navegação normal.
+        _renderDiarySafely();
+        _setAsideVisible(true);
       } else {
-        notifier.notify('Gere um cronograma primeiro (Dashboard → passo 1).', 'err');
-        sidebarCtrl.setActive('dashboard');
         wizardCtrl.showWizard(s.currentStep || 1); taskRend.render(); _setAsideVisible(false);
       }
       break;
@@ -484,7 +512,7 @@ window.editSched = () => {
   wizardCtrl.showWizard(1);
   taskRend.render();
   _setAsideVisible(false);
-  sidebarCtrl.setActive('dashboard');
+  sidebarCtrl.setActive('cronograma');
 };
 
 // Tarefas
@@ -517,6 +545,7 @@ function _toggleHabitEnabled(uc, enabled) {
   const mv = document.getElementById('missions-view');
   if (mv && mv.style.display !== 'none') missionsRend.render();
   _renderSaudeIfActive();
+  _renderInicioHabitsIfActive();
 }
 
 window.toggleWaterEnabled   = (e) => _toggleHabitEnabled(waterUC,    e);
@@ -602,17 +631,23 @@ window.calVSaveForm   = ()     => {
 window.calVDelete = (id) => calViewController.deleteEvent(id);
 
 // ── Configurações do card de Água ─────────────────────────────────────────────
-// Roteado por _currentView: saúde usa saudeWaterRend, aside usa waterRend
-window.waterOpenSettings  = () => (_currentView === 'saude' ? saudeWaterRend : waterRend).openSettings();
-window.waterCloseSettings = () => (_currentView === 'saude' ? saudeWaterRend : waterRend).closeSettings();
+// Roteado por _currentView: saúde usa saudeWaterRend, Início usa inicioWaterRend, Cronograma usa waterRend
+function _activeWaterRend() {
+  if (_currentView === 'saude')     return saudeWaterRend;
+  if (_currentView === 'dashboard') return inicioWaterRend;
+  return waterRend;
+}
+window.waterOpenSettings  = () => _activeWaterRend().openSettings();
+window.waterCloseSettings = () => _activeWaterRend().closeSettings();
 window.waterSaveSettings  = () => {
   const goal    = parseInt(document.getElementById('water-settings-goal')?.value, 10);
   const enabled = document.getElementById('water-settings-enabled')?.checked ?? true;
   if (goal > 0) waterUC.setGoal(goal);
   waterUC.setEnabled(enabled);
-  (_currentView === 'saude' ? saudeWaterRend : waterRend).closeSettings();
+  _activeWaterRend().closeSettings();
   const mv = document.getElementById('missions-view');
   if (mv && mv.style.display !== 'none') missionsRend.render();
+  _renderInicioHabitsIfActive();
 };
 
 // ── Missões — handler genérico roteado por habitId ────────────────────────────
@@ -625,6 +660,7 @@ window.missionClaim = (habitId) => {
   missionsRend.render();
   _habitEntries.forEach(({ rend }) => rend.render());
   _renderSaudeIfActive();
+  _renderInicioHabitsIfActive();
   if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
 };
 
@@ -652,6 +688,7 @@ window.habitClaim = (habitId) => {
   const { success, xpResult } = uc.claimReward();
   _habitEntries.forEach(({ rend }) => rend.render());
   _renderSaudeIfActive();
+  _renderInicioHabitsIfActive();
   const mv = document.getElementById('missions-view');
   if (mv && mv.style.display !== 'none') missionsRend.render();
   if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
@@ -664,6 +701,7 @@ window.habitAdd = (habitId, amount) => {
   uc.addAmount(amount);
   _habitEntries.find(e => e.cardId === `${habitId}-card`)?.rend.render();
   _renderSaudeIfActive();
+  _renderInicioHabitsIfActive();
   const mv = document.getElementById('missions-view');
   if (mv && mv.style.display !== 'none') missionsRend.render();
 };
@@ -677,7 +715,7 @@ window.habitAddManual = (habitId) => {
 };
 
 // ── Ofensiva da Água ──────────────────────────────────────────────────────────
-window.waterAdd = (amount) => { waterUC.addAmount(amount); waterRend.render(); _renderSaudeIfActive(); };
+window.waterAdd = (amount) => { waterUC.addAmount(amount); waterRend.render(); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
 window.waterAddManual = () => {
   const input = document.getElementById('water-custom-amt');
   const amount = parseInt(input?.value, 10);
@@ -686,12 +724,14 @@ window.waterAddManual = () => {
   if (input) input.value = '';
   waterRend.render();
   _renderSaudeIfActive();
+  _renderInicioHabitsIfActive();
 };
-window.waterRemoveLog = (id) => { waterUC.removeLog(id); waterRend.render(); _renderSaudeIfActive(); };
+window.waterRemoveLog = (id) => { waterUC.removeLog(id); waterRend.render(); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
 window.waterClaim = () => {
   const { success, xpResult } = waterUC.claimReward();
   waterRend.render();
   _renderSaudeIfActive();
+  _renderInicioHabitsIfActive();
   if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
 };
 
@@ -699,6 +739,7 @@ window.waterClaim = () => {
 window.leituraAdd = (amount) => {
   leituraUC.addAmount(amount);
   leituraRend.render();
+  _renderInicioHabitsIfActive();
   // Também atualiza missões se estiver visível
   const mv = document.getElementById('missions-view');
   if (mv && mv.style.display !== 'none') missionsRend.render();
@@ -710,10 +751,12 @@ window.leituraAddManual = () => {
   leituraUC.addAmount(amount);
   if (input) input.value = '';
   leituraRend.render();
+  _renderInicioHabitsIfActive();
 };
 window.leituraClaim = () => {
   const { success, xpResult } = leituraUC.claimReward();
   leituraRend.render();
+  _renderInicioHabitsIfActive();
   if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
 };
 
@@ -825,6 +868,7 @@ window.bibAddPages = (bookId, pages) => {
   const { bonusAwarded, xpResult } = bookUC.addPages(bookId, pages);
   leituraRend.render();
   readingVC.render();
+  _renderInicioHabitsIfActive();
   // bonusAwarded: bônus de conclusão (+100 XP, uma vez por livro) já foi
   // concedido e notificado pelo próprio bookUC — só atualiza o painel do jogador.
   if (bonusAwarded) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
@@ -858,6 +902,7 @@ window.bibSaveDailySettings  = () => {
   const enabled = document.getElementById('bib-daily-enabled')?.checked ?? true;
   readingVC.saveDailySettings(goal, enabled);
   leituraRend.render();
+  _renderInicioHabitsIfActive();
   const mv = document.getElementById('missions-view');
   if (mv && mv.style.display !== 'none') missionsRend.render();
 };
@@ -1205,19 +1250,10 @@ function _raiseUidFloorFromAuxStorage() {
     });
   }
 
-  if (getState().schedGenerated && getState().schedule.length > 0) {
-    wizardCtrl.showSchedule();
-    schedRend.render();
-    playerRend.render();
-    _renderDiarySafely();
-    _setAsideVisible(true); // renderiza water e leitura se habilitados
-    sidebarCtrl.setActive('cronograma');
-    if (!getState().player.hasChosenClass) window.openClassPicker();
-  } else {
-    const step = getState().currentStep || 1;
-    wizardCtrl.showWizard(Math.min(step, 2));
-    taskRend.render();
-    _setAsideVisible(false);
-    sidebarCtrl.setActive('dashboard');
-  }
+  // Início é sempre a tela de pouso, independente de já existir cronograma
+  // gerado — o usuário escolhe pra onde ir a partir do hub. O wizard/
+  // cronograma continuam com seu estado preservado (currentStep, schedule
+  // etc.) e aparecem normalmente quando o usuário navega pra 'cronograma'.
+  window.navTo('dashboard');
+  if (!getState().player.hasChosenClass) window.openClassPicker();
 })();

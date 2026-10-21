@@ -15,7 +15,7 @@
 <aside id="sidebar">
   <div class="sidebar-logo">⏱️ TempoFoco</div>
   <nav class="sidebar-nav">
-    <div class="nav-item active" data-view="dashboard"  onclick="navTo('dashboard')">🏠 Dashboard</div>
+    <div class="nav-item active" data-view="dashboard"  onclick="navTo('dashboard')">🏠 Início</div>
     <div class="nav-item" data-view="cronograma"        onclick="navTo('cronograma')">📅 Cronograma</div>
     <div class="nav-item" data-view="calendario"        onclick="navTo('calendario')">🗓️ Calendário</div>
     <div class="nav-item" data-view="missoes"           onclick="navTo('missoes')">⚔️ Missões</div>
@@ -31,7 +31,47 @@
 </aside>
 
 <div class="wrap">
-<div id="dashboard-scene">
+
+<!-- ── INÍCIO (hub) ── -->
+<div id="inicio-view">
+  <div class="inicio-hero">
+    <div class="logo">⏱️</div>
+    <h1>TempoFoco</h1>
+    <p>Sua jornada de evolução pessoal</p>
+  </div>
+  <div class="inicio-layout">
+    <div class="inicio-main">
+      <div class="inicio-nav-grid">
+        <div class="inicio-nav-card" onclick="navTo('biblioteca')">
+          <div class="inicio-nav-card-icon">📖</div>
+          <div class="inicio-nav-card-title">Biblioteca</div>
+          <div class="inicio-nav-card-sub">Registre suas leituras →</div>
+        </div>
+        <div class="inicio-nav-card" onclick="navTo('musculacao')">
+          <div class="inicio-nav-card-icon">🏋</div>
+          <div class="inicio-nav-card-title">Musculação</div>
+          <div class="inicio-nav-card-sub">Acompanhe seus treinos →</div>
+        </div>
+        <div class="inicio-nav-card" onclick="navTo('missoes')">
+          <div class="inicio-nav-card-icon">⚔️</div>
+          <div class="inicio-nav-card-title">Missões</div>
+          <div class="inicio-nav-card-sub">Complete seus objetivos →</div>
+        </div>
+        <div class="inicio-nav-card" onclick="navTo('saude')">
+          <div class="inicio-nav-card-icon">❤️</div>
+          <div class="inicio-nav-card-title">Saúde</div>
+          <div class="inicio-nav-card-sub">Cuide do seu bem-estar →</div>
+        </div>
+      </div>
+    </div>
+    <aside class="inicio-aside">
+      <div id="player-card" class="player-card"></div>
+      <div class="tool-card" id="inicio-water-card"></div>
+      <div class="tool-card" id="inicio-leitura-card"></div>
+    </aside>
+  </div>
+</div>
+
 <header>
   <div class="logo">⏱️</div>
   <h1>TempoFoco</h1>
@@ -138,7 +178,6 @@
       <button class="btn btn-ghost btn-sm" onclick="window.print()">🖨️ Imprimir</button>
     </div>
   </div>
-  <div id="player-card" class="player-card"></div>
   <div class="missed-banner" id="missed-banner">
     <span>⚠️</span>
     <span id="missed-text">Você tem sessões não concluídas.</span>
@@ -149,8 +188,6 @@
   <div class="day-list" id="day-list"></div>
   <div class="fb-section" id="fb-section"></div>
 </div>
-
-</div><!-- /dashboard-scene -->
 
 <!-- ── MISSÕES VIEW ── -->
 <div id="missions-view" style="display:none">

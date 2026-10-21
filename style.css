@@ -34,14 +34,16 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 [data-theme="light"] .card{box-shadow:0 2px 10px rgba(0,0,0,.08),0 0 0 1px rgba(15,23,42,.04)}
 .wrap{position:relative;z-index:1;max-width:1080px;margin:0;padding:18px 14px 72px}
 
-/* ── Cena da vila (tela Início/Dashboard) ──────────────────────────────────
+/* ── Início (hub) ───────────────────────────────────────────────────────────
    Reaproveita os tokens de design do app (--bg, --card, --border, --text,
    --muted, --input-bg etc.) redefinidos neste escopo: todo componente já
-   existente (cards, inputs, botões ghost, day-cards) herda o visual escuro
-   com detalhes dourados automaticamente, sem precisar duplicar seletores.
-   --primary/--success/--warn/--yellow ficam intocados de propósito, para
-   as cores semânticas de ação (botões, status) continuarem reconhecíveis. */
-#dashboard-scene{
+   existente (.tool-card, botões ghost) herda o visual escuro com detalhes
+   dourados automaticamente, sem precisar duplicar seletores. .player-card
+   fica de fora de propósito — já tem sua própria paleta por classe de
+   jogador (--cls-color etc.), não deve ser sobrescrita aqui.
+   --primary/--success/--warn/--yellow ficam intocados, para as cores
+   semânticas de ação (botões, status) continuarem reconhecíveis. */
+#inicio-view{
   --bg:#15100a; --bg-2:#1b140c;
   --card:rgba(36,27,17,.72); --card-solid:#241b11;
   --border:rgba(246,201,14,.28);
@@ -55,36 +57,62 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
   background:var(--bg);
   color:var(--text);
   border-radius:var(--r);
+  padding-bottom:28px;
+  overflow:hidden;
   transition:background-color .3s,color .2s;
 }
-#dashboard-scene::before{
+.inicio-hero{
+  position:relative;
+  text-align:center;
+  padding:44px 16px 30px;
+}
+.inicio-hero::before{
   content:'';
-  position:absolute; top:0; left:0; right:0; height:580px;
+  position:absolute; inset:0; height:420px;
   background:
-    linear-gradient(to bottom, rgba(10,8,5,.22) 0%, rgba(10,8,5,.58) 55%, var(--bg) 94%),
+    linear-gradient(to bottom, rgba(10,8,5,.22) 0%, rgba(10,8,5,.6) 60%, var(--bg) 96%),
     url('assets/dashboard-village.jpg') center 68% / cover no-repeat;
-  border-radius:var(--r);
   z-index:0;
 }
-#dashboard-scene > header,
-#dashboard-scene > .steps,
-#dashboard-scene > #wizard,
-#dashboard-scene > #sched-view{ position:relative; z-index:1; }
-
-#dashboard-scene > header{ padding-top:40px; border-bottom-color:rgba(246,201,14,.25); }
-#dashboard-scene > header h1{ background:linear-gradient(135deg,var(--text) 20%,#f6c90e); -webkit-background-clip:text; background-clip:text; }
-#dashboard-scene > header .logo{ box-shadow:0 4px 18px rgba(246,201,14,.35); }
-
-#dashboard-scene .steps .step.active{ border-color:#f6c90e; color:var(--text); background:rgba(246,201,14,.18); }
-#dashboard-scene .steps .step.active .snum{ background:#f6c90e; color:#1a1406; }
-
-/* abaixo dos ~580px da cena o painel volta a um fundo sólido (var(--bg)
-   redefinido acima), então a lista de dias do cronograma continua o clima
-   escuro/âmbar sem repetir ou esticar a imagem */
-@media(max-width:768px){
-  #dashboard-scene::before{ height:340px; background-position:center 74%; }
-  #dashboard-scene > header{ padding-top:26px; }
+.inicio-hero > *{ position:relative; z-index:1; }
+.inicio-hero .logo{ margin:0 auto 10px; box-shadow:0 4px 18px rgba(246,201,14,.35); }
+.inicio-hero h1{
+  font-size:clamp(1.6rem,4vw,2.4rem); font-weight:900; line-height:1.15; letter-spacing:-.01em;
+  background:linear-gradient(135deg,var(--text) 20%,#f6c90e);
+  -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
 }
+.inicio-hero p{ color:var(--muted); margin-top:6px; font-size:.9rem; }
+
+.inicio-layout{
+  position:relative; z-index:1;
+  display:grid; grid-template-columns:1fr 300px; gap:18px;
+  padding:16px 20px 0;
+}
+.inicio-nav-grid{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.inicio-nav-card{
+  background:var(--card); border:1px solid var(--border); border-radius:var(--r);
+  padding:18px; cursor:pointer;
+  backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  transition:border-color .2s,transform .2s;
+}
+.inicio-nav-card:hover{ border-color:#f6c90e; transform:translateY(-2px); }
+.inicio-nav-card-icon{ font-size:1.6rem; margin-bottom:8px; }
+.inicio-nav-card-title{ font-weight:700; font-size:1rem; margin-bottom:4px; }
+.inicio-nav-card-sub{ font-size:.8rem; color:var(--muted); }
+
+.inicio-aside{ display:flex; flex-direction:column; gap:14px; }
+
+@media(max-width:860px){
+  .inicio-layout{ grid-template-columns:1fr; }
+}
+@media(max-width:520px){
+  .inicio-nav-grid{ grid-template-columns:1fr; }
+}
+@media(max-width:768px){
+  .inicio-hero{ padding:28px 16px 22px; }
+  .inicio-hero::before{ height:300px; background-position:center 74%; }
+}
+
 header{text-align:center;margin-bottom:20px;padding-bottom:20px;border-bottom:1px solid var(--border)}
 .logo{display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:14px;background:linear-gradient(135deg,var(--primary),var(--accent));font-size:22px;margin-bottom:10px;box-shadow:0 4px 14px rgba(var(--primary-rgb),.32)}
 h1{font-size:clamp(1.35rem,3vw,1.9rem);font-weight:900;background:linear-gradient(135deg,var(--text) 30%,var(--accent));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;line-height:1.15;letter-spacing:-.01em}
