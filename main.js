@@ -321,12 +321,67 @@ function _renderInicioHabits() {
     if (enabled) rend.render();
   });
 }
+/**
+ * Estatísticas do hub — 4 números reais, sem depender do cronograma (removido
+ * do Início numa etapa anterior) e sem inventar métricas novas:
+ *   Nível/XP      — getState().player, mesma fonte do player-card/Perfil.
+ *   Hábitos hoje  — X/Y hábitos ATIVOS com a meta diária já batida hoje
+ *                   (calcTodayAmount >= goalAmount), mesmo cálculo que
+ *                   missionsRenderer.js já faz por hábito. 0/0 explícito se
+ *                   nenhum hábito estiver ativo.
+ *   Maior sequência atual — maior `streak` (não `bestStreak`) entre os
+ *                   hábitos ativos. `streak` é a sequência EM ANDAMENTO —
+ *                   zera em checkStreakReset() (habitStreakCalculator.js) se
+ *                   o último claim não foi ontem nem hoje — por isso o rótulo
+ *                   diz "atual" e não "recorde" (isso é bestStreak, já usado
+ *                   com o rótulo certo no Perfil).
+ */
+function _renderInicioStats() {
+  const el = document.getElementById('inicio-stats-row');
+  if (!el) return;
+
+  const player = getState().player;
+  const xpNeed = player.level * XP_CONFIG.XP_PER_LEVEL;
+  const today  = fmtD(new Date());
+
+  const enabledHabits = [waterUC, leituraUC, academiaUC, creatinhaUC]
+    .map((uc) => uc.getData())
+    .filter((data) => data.enabled);
+
+  const totalEnabled = enabledHabits.length;
+  const metToday      = enabledHabits.filter((data) => calcTodayAmount(data.logs, today) >= data.goalAmount).length;
+  const bestCurrentStreak = enabledHabits.reduce((max, data) => Math.max(max, data.streak ?? 0), 0);
+
+  el.innerHTML = `
+    <div class="inicio-stat-card">
+      <div class="inicio-stat-icon">⭐</div>
+      <div class="inicio-stat-value">${player.level}</div>
+      <div class="inicio-stat-label">Nível</div>
+    </div>
+    <div class="inicio-stat-card">
+      <div class="inicio-stat-icon">✨</div>
+      <div class="inicio-stat-value">${player.xp}<span class="inicio-stat-value-sub">&thinsp;/&thinsp;${xpNeed}</span></div>
+      <div class="inicio-stat-label">XP</div>
+    </div>
+    <div class="inicio-stat-card">
+      <div class="inicio-stat-icon">✅</div>
+      <div class="inicio-stat-value">${metToday}/${totalEnabled}</div>
+      <div class="inicio-stat-label">Hábitos hoje</div>
+    </div>
+    <div class="inicio-stat-card">
+      <div class="inicio-stat-icon">🔥</div>
+      <div class="inicio-stat-value">${bestCurrentStreak}</div>
+      <div class="inicio-stat-label">Maior sequência atual</div>
+    </div>`;
+}
+
 function _renderInicioHabitsIfActive() {
-  if (_currentView === 'dashboard') _renderInicioHabits();
+  if (_currentView === 'dashboard') { _renderInicioHabits(); _renderInicioStats(); }
 }
 function _renderInicioHub() {
   playerRend.render();
   _renderInicioHabits();
+  _renderInicioStats();
 }
 
 function _renderSaudeView() {
