@@ -1227,6 +1227,9 @@ window.mscSetCompareB = (sessionId) => workoutProgressVC.setCompareB(sessionId);
 
 
 // ── Tema ─────────────────────────────────────────────────────────────────────
+// O botão #theme-toggle saiu da sidebar, mas os dois temas continuam
+// suportados: _initTheme respeita localStorage 'theme' / prefers-color-scheme
+// e window.toggleTheme segue disponível (o `if (btn)` cobre a ausência).
 
 function _applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
