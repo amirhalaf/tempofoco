@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "serve": "npx serve .",
-    "test": "node tests/domain.test.js"
+    "test": "node tests/domain.test.js",
+    "test:e2e": "node tests/e2e/run.mjs"
   },
   "keywords": [],
   "author": "",

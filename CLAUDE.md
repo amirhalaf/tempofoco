@@ -14,6 +14,16 @@ npm run serve   # npx serve .
 ```
 Then open `http://localhost:3000`.
 
+## Tests
+
+```
+npm test            # unit tests (tests/domain.test.js), pure Node
+npm run test:e2e    # browser regressions (tests/e2e/*.e2e.mjs), Playwright + Chromium
+npm run test:e2e -- aud01   # only suites whose file name contains "aud01"
+```
+
+E2E needs the Chromium build once: `npx playwright install chromium`. `tests/e2e/harness.mjs` serves the repo with Node's native `http` on a free port and opens each test in a fresh, isolated browser context (own localStorage, fixed `timezoneId` and clock when given) — never a real user profile. Tests must drive the real UI (clicks, typing), not call `window.*` handlers directly.
+
 ## File layout
 
 ```
