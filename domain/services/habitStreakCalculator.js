@@ -43,7 +43,9 @@ export function buildWeekHistory(completedDates, today) {
   const result = [];
   const base = new Date(today + 'T00:00:00');
   for (let i = 6; i >= 0; i--) {
-    const d = new Date(base.getTime() - i * 86_400_000);
+    // setDate em vez de subtrair 24h: dias de 23h/25h (horário de verão) não pulam data
+    const d = new Date(base);
+    d.setDate(base.getDate() - i);
     const dateStr = fmtD(d);
     result.push({
       date:    dateStr,

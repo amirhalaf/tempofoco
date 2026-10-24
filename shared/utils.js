@@ -67,9 +67,17 @@ export function fmtTime(mins) {
   return m > 0 ? `${h}h ${m}min` : `${h}h`;
 }
 
-/** Formata um Date como string YYYY-MM-DD (para inputs type="date") */
+/**
+ * Formata um Date como string YYYY-MM-DD na data LOCAL do aparelho
+ * (para inputs type="date" e para o "hoje" de hábitos, missões e calendário).
+ * Não usar toISOString(): ela devolve a data em UTC, que no Brasil vira o dia
+ * seguinte a partir das 21h (AUD-01).
+ */
 export function fmtD(date) {
-  return date.toISOString().slice(0, 10);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 // ── Segurança HTML ─────────────────────────────────────────────────────────────

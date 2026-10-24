@@ -27,6 +27,6 @@ Funções puras sem efeitos colaterais:
 - `m2t(mins)` — converte minutos desde meia-noite para `"HH:MM"`
 - `addM(hhmm, mins)` — soma minutos a um horário, retorna `"HH:MM"`
 - `fmtTime(totalMins)` — formata duração como `"Xh Ymin"` ou `"Ymin"`
-- `fmtD(date)` — formata `Date` para `"YYYY-MM-DD"` (compatível com `<input type="date">`)
+- `fmtD(date)` — formata `Date` para `"YYYY-MM-DD"` na data **local** do aparelho (compatível com `<input type="date">`). Nunca use `toISOString().slice(0,10)` para "hoje": é a data UTC (AUD-01).
 - `esc(str)` — escapa caracteres HTML (`<>&"`) para uso seguro em innerHTML
 - `asArray(value)` — normaliza qualquer valor pra array (não-array vira `[]`), sem lançar exceção; usado pelos `_load()` de `bookUseCases.js`/`reviewUseCases.js`/`habitUseCases.js` pra resistir a formato corrompido em `localStorage` (BUG-02 da auditoria técnica)

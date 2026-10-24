@@ -2921,6 +2921,137 @@ test('saveForm com título e dia válidos salva o evento normalmente (comportame
   });
 });
 
+// ── AUD-01: datas locais + reparo conservador de datas UTC antigas ──────────
+console.log('\n[AUD-01 fmtD local / repairUtcShiftedHabitDates]');
+
+test('fmtD usa a data local nas duas pontas do dia (00:30 e 23:30)', () => {
+  assert.equal(fmtD(new Date(2026, 9, 24, 0, 30)), '2026-10-24');
+  assert.equal(fmtD(new Date(2026, 9, 24, 23, 30)), '2026-10-24');
+});
+
+test('fmtD não muda de dia na virada do ano nem em 31/12 à noite', () => {
+  assert.equal(fmtD(new Date(2026, 11, 31, 23, 59)), '2026-12-31');
+  assert.equal(fmtD(new Date(2027, 0, 1, 0, 1)), '2027-01-01');
+});
+
+{
+  const { repairUtcShiftedHabitDates } =
+    await import('../domain/services/habitDateRepair.js').catch(() => ({}));
+  const repair = (...a) => {
+    if (!repairUtcShiftedHabitDates) throw new Error('repairUtcShiftedHabitDates não existe');
+    return repairUtcShiftedHabitDates(...a);
+  };
+  // Conversões injetadas: simula um aparelho em UTC−3 sem depender do fuso da máquina.
+  const SP = {
+    localDateOf: iso => new Date(Date.parse(iso) - 3 * 3_600_000).toISOString().slice(0, 10),
+    utcDateOf:   iso => new Date(Date.parse(iso)).toISOString().slice(0, 10),
+  };
+  const WATER = HABIT_CONFIGS.water;
+  const TODAY = '2026-10-24';
+  // Estado gravado pelo código antigo às 22:30 de 24/10 em São Paulo (01:30Z de 25/10).
+  const shifted = () => ({
+    logs: [
+      { id: 'a', date: '2026-10-24', amount: 1000, createdAt: '2026-10-24T15:00:00.000Z' },
+      { id: 'b', date: '2026-10-25', amount: 1000, createdAt: '2026-10-25T01:30:00.000Z' },
+    ],
+    streak: 3, bestStreak: 5,
+    lastCompletedDate: '2026-10-25', claimedDate: '2026-10-25',
+    completedDates: ['2026-10-23', '2026-10-25'],
+    progressCheckpointDate: '2026-10-25', progressCheckpoint: 4,
+  });
+
+  test('reparo: log noturno com createdAt confiável volta para a data local', () => {
+    const { data, changed } = repair(shifted(), TODAY, SP, WATER);
+    assert.equal(changed, true);
+    assert.deepEqual(data.logs.map(l => l.date), ['2026-10-24', '2026-10-24']);
+  });
+
+  test('reparo: claimedDate/lastCompletedDate/completedDates seguem a evidência dos logs', () => {
+    const { data } = repair(shifted(), TODAY, SP, WATER);
+    assert.equal(data.claimedDate, TODAY);
+    assert.equal(data.lastCompletedDate, TODAY);
+    assert.deepEqual(data.completedDates, ['2026-10-23', TODAY]);
+    assert.equal(data.streak, 3);
+    assert.equal(data.bestStreak, 5);
+  });
+
+  test('reparo: checkpoint cobre todo o total do dia local (não repaga XP de progresso)', () => {
+    const { data } = repair(shifted(), TODAY, SP, WATER);
+    assert.equal(data.progressCheckpointDate, TODAY);
+    // 2000 ml / 250 = 8 pacotes, teto diário 40/5 = 8
+    assert.equal(data.progressCheckpoint, 8);
+  });
+
+  test('reparo: completedDates sem duplicata quando o dia local já constava', () => {
+    const s = shifted();
+    s.completedDates = ['2026-10-24', '2026-10-25'];
+    const { data } = repair(s, TODAY, SP, WATER);
+    assert.deepEqual(data.completedDates, [TODAY]);
+  });
+
+  test('reparo é idempotente', () => {
+    const once  = repair(shifted(), TODAY, SP, WATER).data;
+    const twice = repair(once, TODAY, SP, WATER);
+    assert.equal(twice.changed, false);
+    assert.deepEqual(twice.data, once);
+  });
+
+  test('reparo preserva log futuro sem createdAt, com createdAt inválido ou sem prova de UTC', () => {
+    const s = {
+      logs: [
+        { id: 'x', date: '2026-10-26', amount: 1 },
+        { id: 'y', date: '2026-10-26', amount: 1, createdAt: 'ontem à noite' },
+        { id: 'z', date: '2026-10-26', amount: 1, createdAt: '2026-10-24T12:00:00.000Z' },
+        { id: 'w', date: '2026-10-26', amount: 1, createdAt: '2026-10-26T15:00:00.000Z' },
+      ],
+      claimedDate: '2026-10-26', lastCompletedDate: '2026-10-26', completedDates: ['2026-10-26'],
+      progressCheckpointDate: '2026-10-26', progressCheckpoint: 1, streak: 1, bestStreak: 1,
+    };
+    const { data, changed } = repair(s, TODAY, SP, WATER);
+    assert.equal(changed, false);
+    assert.deepEqual(data, s);
+  });
+
+  test('reparo não mexe no dia futuro quando só parte dos logs daquele dia tem evidência', () => {
+    const s = shifted();
+    s.logs.push({ id: 'c', date: '2026-10-25', amount: 250 });
+    const { data, changed } = repair(s, TODAY, SP, WATER);
+    assert.equal(changed, false);
+    assert.deepEqual(data, s);
+  });
+
+  test('reparo trata cada dia futuro separadamente', () => {
+    const s = shifted();
+    s.logs.push({ id: 'c', date: '2026-10-26', amount: 250 });
+    const { data } = repair(s, TODAY, SP, WATER);
+    assert.equal(data.logs.find(l => l.id === 'b').date, TODAY);
+    assert.equal(data.logs.find(l => l.id === 'c').date, '2026-10-26');
+    assert.equal(data.claimedDate, TODAY);
+  });
+
+  test('reparo nunca mexe em datas passadas (sem conversão em massa)', () => {
+    const s = {
+      logs: [{ id: 'p', date: '2026-10-20', amount: 500, createdAt: '2026-10-20T01:30:00.000Z' }],
+      completedDates: ['2026-10-20'], claimedDate: '2026-10-20', lastCompletedDate: '2026-10-20',
+      progressCheckpointDate: '2026-10-20', progressCheckpoint: 2, streak: 0, bestStreak: 1,
+    };
+    const { data, changed } = repair(s, TODAY, SP, WATER);
+    assert.equal(changed, false);
+    assert.deepEqual(data, s);
+  });
+
+  test('reparo não move para uma data local que também seria futura', () => {
+    // UTC−3, mas "hoje" no aparelho ainda é 23/10: a data local (24/10) também é futura.
+    const { changed } = repair(shifted(), '2026-10-23', SP, WATER);
+    assert.equal(changed, false);
+  });
+
+  test('reparo tolera dados vazios/corrompidos', () => {
+    assert.equal(repair({ logs: [], completedDates: [] }, TODAY, SP, WATER).changed, false);
+    assert.equal(repair({ logs: [null, { date: 5 }], completedDates: [] }, TODAY, SP, WATER).changed, false);
+  });
+}
+
 // ── Sumário ──────────────────────────────────────────────────────────────────
 const total = passed + failed;
 console.log(`\n${total} testes: ${passed} ✓  ${failed} ✗`);

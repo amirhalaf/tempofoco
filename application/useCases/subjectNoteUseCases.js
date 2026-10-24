@@ -1,3 +1,4 @@
+import { fmtD } from '../../shared/utils.js';
 import { createSubjectNote } from '../../domain/entities/subjectNote.js';
 
 /**
@@ -25,7 +26,7 @@ export function makeSubjectNoteUseCases({ getState, setState, repository, notifi
       ? [...cur.history, {
           n1: cur.n1, n2: cur.n2, n3: cur.n3,
           max: cur.max, minAvg: cur.minAvg, mode: cur.mode,
-          savedAt: new Date().toISOString().slice(0, 10),
+          savedAt: fmtD(new Date()),
         }].slice(-10)
       : cur.history;
 

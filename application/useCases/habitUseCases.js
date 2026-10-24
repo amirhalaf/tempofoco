@@ -5,6 +5,7 @@ import {
 } from '../../domain/services/habitStreakCalculator.js';
 import { calcXpReward, calcProgressXp } from '../../domain/services/xpCalculator.js';
 import { createHabitLog } from '../../domain/entities/habitLog.js';
+import { repairUtcShiftedHabitDates } from '../../domain/services/habitDateRepair.js';
 import { fmtD, asArray }  from '../../shared/utils.js';
 
 /**
@@ -12,6 +13,12 @@ import { fmtD, asArray }  from '../../shared/utils.js';
  * @param {{ repository, config: import('../../shared/constants.js').HABIT_CONFIGS[string], playerUC, notifier }} _
  */
 export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
+
+  // Conversões reais usadas pelo reparo de datas UTC antigas (AUD-01).
+  const DATES = {
+    localDateOf: (iso) => fmtD(new Date(iso)),
+    utcDateOf:   (iso) => new Date(iso).toISOString().slice(0, 10),
+  };
 
   // Carrega dados brutos com defaults e verifica reset de streak.
   function _load() {
@@ -23,7 +30,11 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     // inesperado nas contas onde entram (BUG-02 da auditoria).
     data.logs           = asArray(data.logs).filter((l) => l != null);
     data.completedDates = asArray(data.completedDates);
-    return checkStreakReset(data, fmtD(new Date()));
+    // AUD-01: corrige só datas com prova de terem sido gravadas em UTC. O
+    // resultado vai para o disco no próximo save; o reparo é idempotente.
+    const today = fmtD(new Date());
+    const { data: repaired } = repairUtcShiftedHabitDates(data, today, DATES, config);
+    return checkStreakReset(repaired, today);
   }
 
   // Meta efetiva: settings persistida ou padrão do config.
