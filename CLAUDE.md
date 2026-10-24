@@ -73,7 +73,8 @@ All `onclick="..."` attributes in `index.html` call `window.*` functions. **All*
 - Grade thresholds: ≥70% green (`gd-good`), 50–69% yellow (`gd-avg`), <50% red (`gd-low`).
 - CSS variables in `style.css`: `:root` holds theme-independent tokens (`--success`, `--warn`, `--yellow`, `--r`, `--r-sm`); `[data-theme="dark"]` / `[data-theme="light"]` hold the palette (`--primary`, `--primary-rgb`, `--primary-dark`, `--accent`, `--accent-rgb`, `--on-primary`, `--bg`, `--bg-2`, `--card`, `--border`, `--text`, `--muted`…).
 - Palette is medieval amber/parchment site-wide (dark = tavern, light = parchment) — no decorative blue. Text on a `--primary` background uses `--on-primary`, never `#fff`. Tints use `rgba(var(--primary-rgb),α)` / `rgba(var(--accent-rgb),α)`, never hardcoded RGB. Class colors (`domain/entities/player.js`) and task colors (`shared/constants.js`) are identity colors and stay as they are.
-- Theme: `_initTheme()` in `main.js` reads `localStorage.theme`, falling back to `prefers-color-scheme`. There is no toggle button in the UI; `window.toggleTheme` still exists.- localStorage key: `sched_v2`; `setUidFloor(state)` must be called on load to prevent ID collisions.
+- Theme: `_initTheme()` in `main.js` reads `localStorage.theme`, falling back to `prefers-color-scheme`. The user picks the theme in Configurações (radio buttons `name="cfg-theme"` → `window.setTheme`); `_applyTheme` keeps those radios in sync. The sidebar has no toggle; `window.toggleTheme` still exists.
+- Sidebar active item: `sidebarController.js` `NAV_PARENT` maps views without their own menu entry to the entry that opens them (`cronograma → config`).- localStorage key: `sched_v2`; `setUidFloor(state)` must be called on load to prevent ID collisions.
 
 ## Business rules (summary — full detail in domain/CLAUDE.md)
 

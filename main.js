@@ -1227,14 +1227,14 @@ window.mscSetCompareB = (sessionId) => workoutProgressVC.setCompareB(sessionId);
 
 
 // ── Tema ─────────────────────────────────────────────────────────────────────
-// O botão #theme-toggle saiu da sidebar, mas os dois temas continuam
-// suportados: _initTheme respeita localStorage 'theme' / prefers-color-scheme
-// e window.toggleTheme segue disponível (o `if (btn)` cobre a ausência).
+// A escolha de tema mora em Configurações (radios name="cfg-theme"), não
+// mais na sidebar. _initTheme respeita localStorage 'theme' e só cai em
+// prefers-color-scheme se não houver escolha salva — abrir Configurações
+// nunca troca o tema sozinho, os radios apenas refletem o tema atual.
 
 function _applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
-  const btn = document.getElementById('theme-toggle');
-  if (btn) btn.textContent = theme === 'dark' ? '☀️ Tema Claro' : '🌙 Tema Escuro';
+  document.querySelectorAll('input[name="cfg-theme"]').forEach(r => { r.checked = r.value === theme; });
 }
 
 function _initTheme() {
@@ -1248,6 +1248,12 @@ window.toggleTheme = function () {
   const next    = current === 'dark' ? 'light' : 'dark';
   _applyTheme(next);
   localStorage.setItem('theme', next);
+};
+
+window.setTheme = function (theme) {
+  if (theme !== 'dark' && theme !== 'light') return;
+  _applyTheme(theme);
+  localStorage.setItem('theme', theme);
 };
 
 

@@ -499,6 +499,16 @@ body{padding-left:220px}
 .pomo-toggle-label input[type="checkbox"]{width:16px;height:16px;cursor:pointer;accent-color:var(--primary);flex-shrink:0}
 .pomo-toggle-hint{font-size:.78rem;color:var(--muted);font-style:italic}
 
+/* ── Aparência (escolha de tema em Configurações) ── */
+.theme-choice{border:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0}
+.theme-choice-legend{float:left;font-weight:600;font-size:.9rem;margin-right:6px}
+.theme-choice-opt{display:flex;align-items:center;gap:7px;padding:7px 14px;border-radius:100px;border:1.5px solid var(--border);font-size:.85rem;font-weight:600;color:var(--muted);cursor:pointer;transition:all .2s}
+.theme-choice-opt:hover{background:var(--hover-bg);color:var(--text)}
+.theme-choice-opt input{width:15px;height:15px;margin:0;cursor:pointer;accent-color:var(--primary)}
+.theme-choice-opt:has(input:checked){border-color:var(--primary);background:rgba(var(--primary-rgb),.12);color:var(--text)}
+.theme-choice-opt:has(input:focus-visible){outline:2px solid var(--primary);outline-offset:2px}
+.theme-choice-opt input:focus-visible{outline:none} /* o anel fica na pílula inteira, não duplicado no radio */
+
 /* ── Painel lateral de ferramentas (fora do .wrap, não interfere na largura do cronograma) ── */
 .sched-aside{
   position:fixed;
