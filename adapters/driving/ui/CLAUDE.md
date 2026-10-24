@@ -70,6 +70,13 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 - `collapseAll()`, `expandAll()` — adiciona/remove `.collapsed` em todos os `.day-card`
 - `toggleDay(header)` — alterna `.collapsed` no `.day-card` pai do header clicado
 
+### classEmblemRenderer.js
+`createClassEmblemRenderer({ getState })`
+- `render()`: puts the player's class emblem (hand-drawn SVG, 32×32 viewBox) into every `[data-class-emblem="<px>"]` element. Today those are the sidebar logo (28px) and the Cronograma header (30px).
+- Look: gold body, dark-brown outline and one detail in the class color. That color and the label come from `PLAYER_CLASSES`, never duplicated. Mago = hat, Guerreiro = sword, Arqueiro = bow. If `hasChosenClass` is false, it shows a neutral shield.
+- Accessible: `role="img"` + `aria-label` ("Classe: Mago"). Each call generates unique gradient ids.
+- `main.js` calls it on boot and in `window.selectClass`.
+
 ### readingViewController.js
 `createReadingViewController({ bookUC, habitUC, habitConfig, reviewUC, readingHistoryUC })`
 - `render()` — quatro abas (`setTab('estante'|'meta'|'diario'|'resenhas')`): estante (grade/lista, busca/filtro/ordenação, seções por status), Estante da Meta Anual (Regra #14), Diário do Leitor (Regra #15 — só leitura, gráfico de páginas por dia/mês, média, livros concluídos via `readingHistoryUC`) ou visão geral de resenhas da biblioteca inteira

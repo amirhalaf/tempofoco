@@ -6,6 +6,7 @@ export { createSessionRenderer }  from './sessionRenderer.js';
 export { createModalController }  from './modalController.js';
 export { createSidebarController }      from './sidebarController.js';
 export { createPlayerRenderer }         from './playerRenderer.js';
+export { createClassEmblemRenderer }    from './classEmblemRenderer.js';
 export { createDiaryRenderer }          from './diaryRenderer.js';
 export { createCalendarRenderer }       from './calendarRenderer.js';
 export { createCalendarViewController } from './calendarViewController.js';

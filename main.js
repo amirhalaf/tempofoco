@@ -47,6 +47,7 @@ import {
   createScheduleRenderer,
   createSessionRenderer,
   createPlayerRenderer,
+  createClassEmblemRenderer,
   createDiaryRenderer,
   createCalendarRenderer,
   createCalendarViewController,
@@ -171,6 +172,7 @@ const scheduleUC = makeScheduleUseCases({
 const taskRend    = createTaskRenderer({ getState, useCases: { taskUC } });
 const configCtrl  = createConfigController({ getState, useCases: { configUC } });
 const playerRend  = createPlayerRenderer({ getState, useCases: { playerUC } });
+const emblemRend  = createClassEmblemRenderer({ getState });
 const waterRend    = createWaterRenderer({ habitUC: waterUC, config: HABIT_CONFIGS.water });
 const leituraRend  = createLeituraRenderer({ habitUC: leituraUC, config: HABIT_CONFIGS.leitura, bookUC });
 const academiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia });
@@ -676,7 +678,7 @@ window.stopPomodoro      = ()         => {
 // Jogador / Classe
 window.openClassPicker  = () => { document.getElementById('class-picker-modal').style.display = 'flex'; };
 window.closeClassPicker = () => { document.getElementById('class-picker-modal').style.display = ''; };
-window.selectClass      = (cls) => { playerUC.setClass(cls); playerRend.render(); window.closeClassPicker(); };
+window.selectClass      = (cls) => { playerUC.setClass(cls); playerRend.render(); emblemRend.render(); window.closeClassPicker(); };
 
 // Diário de Estudos
 window.diaryAdd        = () => { const ta = document.getElementById('diary-input'); diaryRend.addEntry(ta?.value || ''); if (ta) ta.value = ''; };
@@ -1340,6 +1342,7 @@ function _raiseUidFloorFromAuxStorage() {
   // gerado — o usuário escolhe pra onde ir a partir do hub. O wizard/
   // cronograma continuam com seu estado preservado (currentStep, schedule
   // etc.) e aparecem normalmente quando o usuário navega pra 'cronograma'.
+  emblemRend.render();
   window.navTo('dashboard');
   if (!getState().player.hasChosenClass) window.openClassPicker();
 })();

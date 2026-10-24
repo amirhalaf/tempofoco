@@ -185,7 +185,9 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 }
 
 header{text-align:center;margin-bottom:20px;padding-bottom:20px;border-bottom:1px solid var(--border)}
-.logo{display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:14px;background:linear-gradient(135deg,var(--primary),var(--accent));font-size:22px;margin-bottom:10px;box-shadow:0 4px 14px rgba(var(--primary-rgb),.32)}
+/* Caixa do emblema de classe: fundo de cartão + borda dourada (num degradê
+   âmbar, o emblema dourado ficaria apagado). */
+.logo{display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:14px;background:var(--card-solid);border:1.5px solid rgba(var(--gold-rgb),.45);margin-bottom:10px;box-shadow:0 4px 14px rgba(0,0,0,.18)}
 h1{font-size:clamp(1.35rem,3vw,1.9rem);font-weight:900;background:linear-gradient(135deg,var(--text) 30%,var(--accent));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;line-height:1.15;letter-spacing:-.01em}
 header p{color:var(--muted);margin-top:5px;font-size:.85rem}
 
@@ -441,10 +443,12 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
   transition:transform .28s ease,background-color .3s;
 }
 .sidebar-logo{
-  padding:22px 20px 18px;font-size:1rem;font-weight:800;
+  display:flex;align-items:center;gap:9px;
+  padding:18px 20px 16px;font-size:1rem;font-weight:800;
   color:var(--text);border-bottom:1px solid var(--border);flex-shrink:0;
   letter-spacing:.01em;
 }
+.sidebar-emblem{display:flex;flex-shrink:0;filter:drop-shadow(0 1px 2px rgba(0,0,0,.25))}
 .sidebar-nav{flex:1;overflow-y:auto;padding:10px 0}
 .nav-item{
   display:flex;align-items:center;gap:10px;
@@ -485,6 +489,9 @@ body{padding-left:220px}
   #menu-toggle{display:flex}
   #sidebar-overlay.open{display:block}
   .wrap{padding-top:58px}
+  /* o ☰ (fixo em top/left 12px, 38px) fica por cima do topo da sidebar
+     aberta — afasta o emblema/nome pra direita dele em vez de ficar coberto */
+  .sidebar-logo{padding-left:62px;min-height:62px}
 }
 
 /* ── Perfil view ── */
