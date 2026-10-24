@@ -1,60 +1,62 @@
+/* Paleta medieval (taverna/pergaminho), herdada do hub do Início e aplicada
+   ao site inteiro. --primary é o âmbar de ação — puxado pro laranja de
+   propósito, pra não se confundir com --yellow ("meta batida, resgatar") nas
+   barras de progresso. --on-primary é a cor do texto sobre fundo --primary
+   (escuro no tema escuro, claro no pergaminho), sempre com contraste ≥ 4.5:1.
+   --success/--warn/--yellow seguem semânticos; no tema claro só escurecem o
+   tom pra continuarem legíveis sobre o creme. */
 :root{
-  --primary:#3B82F6;--primary-dark:#2563EB;--accent:#22D3EE;
-  --primary-rgb:59,130,246;
   --success:#43e97b;--warn:#fa709a;--yellow:#f6c90e;
   --r:14px;--r-sm:9px;
   --ev-prova:#e55353;--ev-entrega:#f59e0b;
 }
 [data-theme="dark"]{
-  --bg:#0F172A;--bg-2:#111827;--card-solid:#1E293B;
-  --card:rgba(30,41,59,.85);--border:rgba(148,163,184,.15);
-  --text:#E5E7EB;--muted:#94A3B8;
-  --sidebar-bg:rgba(15,23,42,.97);
+  --primary:#E3A043;--primary-dark:#C7802B;--accent:#D07A3A;
+  --primary-rgb:227,160,67;--accent-rgb:208,122,58;
+  --on-primary:#1F1406;--gold-rgb:246,201,14;
+  --bg:#120d08;--bg-2:#17110a;--card-solid:#241b11;
+  --card:rgba(36,27,17,.72);--border:rgba(246,201,14,.24);
+  --text:#F3E9D2;--muted:#C9B98F;
+  --sidebar-bg:rgba(20,15,9,.97);
   --input-bg:rgba(255,255,255,.06);
-  --row-bg:rgba(255,255,255,.04);
-  --hover-bg:rgba(255,255,255,.06);
-  --ghost-bg:rgba(255,255,255,.07);
+  --row-bg:rgba(255,255,255,.045);
+  --hover-bg:rgba(246,201,14,.08);
+  --ghost-bg:rgba(255,255,255,.06);
   --track-bg:rgba(255,255,255,.1);
 }
 [data-theme="light"]{
-  --bg:#F0F4F8;--bg-2:#E8EDF2;--card-solid:#FFFFFF;
-  --card:rgba(255,255,255,1);--border:rgba(15,23,42,.18);
-  --text:#0F172A;--muted:#5A6A7A;
-  --sidebar-bg:#EEF2FF;
-  --input-bg:#FFFFFF;
-  --row-bg:rgba(0,0,0,.025);
-  --hover-bg:rgba(0,0,0,.04);
-  --ghost-bg:rgba(0,0,0,.05);
-  --track-bg:rgba(0,0,0,.08);
+  --primary:#8F5B0E;--primary-dark:#74480A;--accent:#9C4F1C;
+  --primary-rgb:143,91,14;--accent-rgb:156,79,28;
+  --on-primary:#FFFBF2;--gold-rgb:166,112,22;
+  --success:#1E8A4C;--warn:#C2416E;--yellow:#8A6D00;
+  --bg:#F5EDDC;--bg-2:#EFE4CE;--card-solid:#FFFBF2;
+  --card:rgba(255,251,242,1);--border:rgba(143,91,14,.26);
+  --text:#2B1D0E;--muted:#6B5636;
+  --sidebar-bg:#EFE4CE;
+  --input-bg:#FFFBF2;
+  --row-bg:rgba(143,91,14,.04);
+  --hover-bg:rgba(143,91,14,.08);
+  --ghost-bg:rgba(143,91,14,.06);
+  --track-bg:rgba(43,29,14,.1);
 }
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden;transition:background-color .3s,color .2s}
-body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellipse at 20% 20%,rgba(59,130,246,.1) 0%,transparent 45%),radial-gradient(ellipse at 80% 80%,rgba(34,211,238,.07) 0%,transparent 45%);pointer-events:none;z-index:0}
-[data-theme="light"] body::before{background:radial-gradient(ellipse at 20% 20%,rgba(59,130,246,.05) 0%,transparent 45%),radial-gradient(ellipse at 80% 80%,rgba(34,211,238,.03) 0%,transparent 45%)}
-[data-theme="light"] .card{box-shadow:0 2px 10px rgba(0,0,0,.08),0 0 0 1px rgba(15,23,42,.04)}
+body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellipse at 20% 20%,rgba(var(--primary-rgb),.08) 0%,transparent 45%),radial-gradient(ellipse at 80% 80%,rgba(var(--accent-rgb),.06) 0%,transparent 45%);pointer-events:none;z-index:0}
+[data-theme="light"] body::before{background:radial-gradient(ellipse at 20% 20%,rgba(var(--primary-rgb),.06) 0%,transparent 45%),radial-gradient(ellipse at 80% 80%,rgba(var(--accent-rgb),.04) 0%,transparent 45%)}
+[data-theme="light"] .card{box-shadow:0 2px 10px rgba(43,29,14,.08),0 0 0 1px rgba(43,29,14,.04)}
 .wrap{position:relative;z-index:1;max-width:1080px;margin:0;padding:18px 14px 72px}
 
 /* ── Início (hub) ───────────────────────────────────────────────────────────
-   Reaproveita os tokens de design do app (--bg, --card, --border, --text,
-   --muted, --input-bg etc.) redefinidos neste escopo: todo componente já
-   existente (.tool-card, botões ghost) herda o visual escuro com detalhes
-   dourados automaticamente, sem precisar duplicar seletores. .player-card
-   fica de fora de propósito — já tem sua própria paleta por classe de
-   jogador (--cls-color etc.), não deve ser sobrescrita aqui.
-   --primary/--success/--warn/--yellow ficam intocados, para as cores
-   semânticas de ação (botões, status) continuarem reconhecíveis. */
+   A paleta dourada nasceu aqui e hoje é a do site inteiro (tokens globais
+   em [data-theme]), então este bloco não redefine mais cor nenhuma — só o
+   que é próprio do hub: painel com fundo --bg-2 (levemente destacado da
+   página), hero com a cena da vila, molduras e cantos ornamentados.
+   --hub-bg é o mesmo fundo do painel, reusado no degradê final do hero pra
+   cena "derreter" nele sem emenda. */
 #inicio-view{
-  --bg:#15100a; --bg-2:#1b140c;
-  --card:rgba(36,27,17,.72); --card-solid:#241b11;
-  --border:rgba(246,201,14,.28);
-  --text:#F3E9D2; --muted:#C9B98F;
-  --input-bg:rgba(255,255,255,.06);
-  --row-bg:rgba(255,255,255,.045);
-  --hover-bg:rgba(246,201,14,.1);
-  --ghost-bg:rgba(255,255,255,.06);
-  --track-bg:rgba(255,255,255,.1);
+  --hub-bg:var(--bg-2);
   position:relative;
-  background:var(--bg);
+  background:var(--hub-bg);
   color:var(--text);
   border-radius:var(--r);
   padding-bottom:28px;
@@ -78,14 +80,16 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
   content:'';
   position:absolute; top:0; left:0; right:0; height:190px;
   background:
-    linear-gradient(to bottom, rgba(10,8,5,.25) 0%, rgba(10,8,5,.35) 50%, rgba(10,8,5,.7) 88%, var(--bg) 100%),
+    linear-gradient(to bottom, rgba(10,8,5,.25) 0%, rgba(10,8,5,.35) 50%, rgba(10,8,5,.7) 88%, var(--hub-bg) 100%),
     url('assets/dashboard-village.jpg') center 38% / cover no-repeat;
   z-index:0;
 }
 .inicio-greeting{
   position:relative; z-index:1;
   font-size:clamp(1.25rem,2.6vw,1.7rem); font-weight:700; letter-spacing:.01em;
-  color:var(--text);
+  /* fixo, não var(--text): a saudação fica sobre a cena noturna nos dois
+     temas — o marrom do pergaminho sumiria em cima da foto escura. */
+  color:#F3E9D2;
   text-shadow:0 2px 14px rgba(0,0,0,.6);
 }
 
@@ -120,34 +124,34 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
   background:var(--card); border:1px solid var(--border); border-radius:var(--r);
   padding:18px; cursor:pointer;
   backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
-  box-shadow:0 0 0 1px rgba(246,201,14,.08) inset;
+  box-shadow:0 0 0 1px rgba(var(--gold-rgb),.08) inset;
   transition:border-color .2s,transform .2s,box-shadow .2s;
 }
 .inicio-nav-card:hover{
-  border-color:#f6c90e; transform:translateY(-2px);
-  box-shadow:0 0 0 1px rgba(246,201,14,.25) inset, 0 8px 20px rgba(0,0,0,.25);
+  border-color:rgb(var(--gold-rgb)); transform:translateY(-2px);
+  box-shadow:0 0 0 1px rgba(var(--gold-rgb),.25) inset, 0 8px 20px rgba(0,0,0,.25);
 }
 /* Cantos ornamentados estilo moldura de pergaminho — só CSS, sem imagem nova. */
 .inicio-nav-card::before,
 .inicio-nav-card::after{
   content:''; position:absolute; width:14px; height:14px;
-  border:1px solid rgba(246,201,14,.5); pointer-events:none;
+  border:1px solid rgba(var(--gold-rgb),.5); pointer-events:none;
 }
 .inicio-nav-card::before{ top:7px; left:7px; border-right:none; border-bottom:none; }
 .inicio-nav-card::after{ bottom:7px; right:7px; border-left:none; border-top:none; }
 .inicio-nav-card-badge{
   width:42px; height:42px; display:flex; align-items:center; justify-content:center;
   font-size:1.25rem; border-radius:50%; margin-bottom:10px;
-  background:radial-gradient(circle,rgba(246,201,14,.22),rgba(246,201,14,.06));
-  border:1px solid rgba(246,201,14,.4);
-  box-shadow:0 0 12px rgba(246,201,14,.15);
+  background:radial-gradient(circle,rgba(var(--gold-rgb),.22),rgba(var(--gold-rgb),.06));
+  border:1px solid rgba(var(--gold-rgb),.4);
+  box-shadow:0 0 12px rgba(var(--gold-rgb),.15);
 }
 .inicio-nav-card-title{ font-weight:700; font-size:1rem; margin-bottom:4px; }
 .inicio-nav-card-sub{ font-size:.8rem; color:var(--muted); }
 
 .inicio-aside{ display:flex; flex-direction:column; gap:14px; }
 .inicio-aside .player-card,
-.inicio-aside .tool-card{ border-top:2px solid rgba(246,201,14,.4); }
+.inicio-aside .tool-card{ border-top:2px solid rgba(var(--gold-rgb),.4); }
 /* Coluna mais compacta — mesmo HTML/JS da Água/Leitura (reaproveitados),
    só reduz o ritmo vertical pra não dominar a página quando as
    configurações abrem. Escopado à aside do hub, não afeta Saúde/Cronograma. */
@@ -188,7 +192,7 @@ header p{color:var(--muted);margin-top:5px;font-size:.85rem}
 [data-theme="light"] .step.active{color:var(--primary)}
 .step.done{border-color:var(--success);color:var(--success);background:rgba(67,233,123,.08)}
 .snum{width:20px;height:20px;border-radius:50%;background:var(--border);display:flex;align-items:center;justify-content:center;font-size:.72rem;flex-shrink:0}
-.step.active .snum{background:var(--primary);color:#fff}
+.step.active .snum{background:var(--primary);color:var(--on-primary)}
 .step.done .snum{background:var(--success);color:#fff}
 
 /* ── Card ── */
@@ -219,7 +223,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 
 /* ── Buttons ── */
 .btn{padding:10px 20px;border-radius:var(--r-sm);border:none;font-size:.9rem;font-weight:700;cursor:pointer;transition:all .22s;display:inline-flex;align-items:center;gap:7px;font-family:inherit}
-.btn-primary{background:linear-gradient(135deg,var(--primary),var(--primary-dark));color:#fff;box-shadow:0 4px 14px rgba(var(--primary-rgb),.28)}
+.btn-primary{background:linear-gradient(135deg,var(--primary),var(--primary-dark));color:var(--on-primary);box-shadow:0 4px 14px rgba(var(--primary-rgb),.28)}
 .btn-primary:hover{transform:translateY(-2px);box-shadow:0 6px 18px rgba(var(--primary-rgb),.38)}
 .btn-success{background:linear-gradient(135deg,#43e97b,#38f9d7);color:#000;box-shadow:0 4px 14px rgba(67,233,123,.2)}
 .btn-success:hover{transform:translateY(-2px)}
@@ -257,7 +261,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 @keyframes pomopulse{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(220,150,60,.0)}50%{opacity:.85;box-shadow:0 0 0 4px rgba(220,150,60,.2)}}
 
 /* ── Pomodoro timer button ── */
-.timer-btn{padding:3px 11px;border-radius:100px;font-size:.68rem;font-weight:700;font-family:inherit;border:1.5px solid rgba(var(--primary-rgb),.28);background:rgba(var(--primary-rgb),.08);color:#93c5fd;cursor:pointer;transition:all .2s;white-space:nowrap}
+.timer-btn{padding:3px 11px;border-radius:100px;font-size:.68rem;font-weight:700;font-family:inherit;border:1.5px solid rgba(var(--primary-rgb),.28);background:rgba(var(--primary-rgb),.08);color:var(--primary);cursor:pointer;transition:all .2s;white-space:nowrap}
 .timer-btn:hover{background:rgba(var(--primary-rgb),.18);border-color:rgba(var(--primary-rgb),.45);transform:translateY(-1px)}
 .timer-btn.timer-running{border-color:rgba(220,150,60,.55);background:rgba(139,90,43,.3);color:#ffcf8b;animation:pomopulse 1s ease-in-out infinite}
 .timer-btn.timer-dimmed{opacity:.45;cursor:default}
@@ -290,7 +294,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .day-head{padding:12px 18px;display:flex;align-items:center;justify-content:space-between;background:var(--row-bg);border-bottom:1px solid var(--border);cursor:pointer;gap:10px;user-select:none}
 .day-head:hover{background:var(--hover-bg)}
 .day-info{display:flex;align-items:center;gap:11px}
-.day-num{width:36px;height:36px;border-radius:9px;background:linear-gradient(135deg,var(--primary),var(--primary-dark));display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.8rem;flex-shrink:0;color:#fff}
+.day-num{width:36px;height:36px;border-radius:9px;background:linear-gradient(135deg,var(--primary),var(--primary-dark));display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.8rem;flex-shrink:0;color:var(--on-primary)}
 .day-title{font-weight:700;font-size:.9rem}
 .day-sub{font-size:.75rem;color:var(--muted);margin-top:2px}
 .day-meta{display:flex;align-items:center;gap:8px}
@@ -318,10 +322,10 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .ses-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px}
 .ses-badge{padding:2px 8px;border-radius:100px;font-size:.68rem;font-weight:700;white-space:nowrap}
 .sb-stage{background:var(--track-bg);color:var(--muted)}
-.sb-pomo{background:rgba(var(--primary-rgb),.15);color:#93c5fd}
-.sb-time{background:rgba(34,211,238,.1);color:#67e8f9}
+.sb-pomo{background:rgba(var(--primary-rgb),.15);color:var(--primary)}
+.sb-time{background:rgba(var(--accent-rgb),.14);color:var(--accent)}
 .sb-e-alta{background:rgba(67,233,123,.15);color:#6ef7b0}
-.sb-e-media{background:rgba(var(--primary-rgb),.12);color:#93c5fd}
+.sb-e-media{background:rgba(var(--primary-rgb),.12);color:var(--primary)}
 .sb-e-baixa{background:rgba(250,112,154,.12);color:#ff8ab0}
 .ses-actions{display:flex;gap:6px;align-items:center;flex-shrink:0}
 .tick-btn{min-width:72px;height:30px;border-radius:8px;border:1.5px solid var(--border);background:transparent;cursor:pointer;font-size:.73rem;font-weight:700;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:4px;transition:all .2s;color:var(--muted);white-space:nowrap}
@@ -330,6 +334,17 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .tick-btn.missed{background:rgba(250,112,154,.12);border-color:var(--warn);color:var(--warn)}
 .resched-btn{font-size:.68rem;padding:3px 8px;border-radius:6px;border:1px solid rgba(246,201,14,.3);background:rgba(246,201,14,.1);color:#f6d365;cursor:pointer;transition:all .18s;font-family:inherit;font-weight:700}
 .resched-btn:hover{background:rgba(246,201,14,.2)}
+
+/* Pergaminho: os badges acima usam tons claros fixos, pensados pro fundo
+   escuro — no creme somem. Mesma semântica (bronze = duração, amarelo =
+   reagendado, verde/rosa = energia), só em tons escuros legíveis. */
+[data-theme="light"] .sb-dur{background:rgba(139,90,43,.14);border-color:rgba(139,90,43,.35);color:#6B3F12}
+[data-theme="light"] .sb-dur-running,
+[data-theme="light"] .timer-btn.timer-running{background:rgba(139,90,43,.22);border-color:rgba(139,90,43,.5);color:#5A3208}
+[data-theme="light"] .sb-resched,
+[data-theme="light"] .resched-btn{color:var(--yellow)}
+[data-theme="light"] .sb-e-alta{color:var(--success)}
+[data-theme="light"] .sb-e-baixa{color:var(--warn)}
 
 /* Missed indicator */
 .missed-banner{display:none;padding:10px 16px;border-radius:var(--r-sm);background:rgba(250,112,154,.1);border:1px solid rgba(250,112,154,.2);color:var(--warn);font-size:.82rem;align-items:center;gap:10px;margin-bottom:14px}
@@ -341,7 +356,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .day-card.today .day-num{background:linear-gradient(135deg,var(--success),#38f9d7)}
 
 /* ── Player Card ── */
-.player-card{--cls-color:var(--primary);--cls-border:rgba(108,99,255,.28);--cls-bg:rgba(108,99,255,.12);--cls-fill:linear-gradient(90deg,var(--primary),#4facfe);position:relative;background:linear-gradient(135deg,var(--cls-bg),rgba(79,172,254,.06));border:1.5px solid var(--cls-border);border-radius:var(--r);padding:11px 16px;margin-bottom:16px;display:flex;flex-direction:column;gap:7px;overflow:hidden;transition:border-color .3s}
+.player-card{--cls-color:var(--primary);--cls-border:rgba(var(--primary-rgb),.28);--cls-bg:rgba(var(--primary-rgb),.12);--cls-fill:linear-gradient(90deg,var(--primary),var(--accent));position:relative;background:linear-gradient(135deg,var(--cls-bg),rgba(var(--accent-rgb),.06));border:1.5px solid var(--cls-border);border-radius:var(--r);padding:11px 16px;margin-bottom:16px;display:flex;flex-direction:column;gap:7px;overflow:hidden;transition:border-color .3s}
 .player-card:empty{display:none}
 .player-top{display:flex;align-items:center;gap:12px}
 .player-avatar{font-size:1.65rem;line-height:1;width:34px;height:34px;display:flex;align-items:center;justify-content:center;flex-shrink:0;filter:drop-shadow(0 0 6px var(--cls-color))}
@@ -353,7 +368,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .player-title{color:var(--cls-color);font-weight:600}
 .player-level-badge{font-size:.82rem;font-weight:700;color:var(--cls-color);white-space:nowrap;background:var(--cls-bg);border:1px solid var(--cls-border);border-radius:99px;padding:3px 10px}
 .player-xp-row{display:flex;align-items:center;gap:10px}
-.player-xp-track{flex:1;height:8px;background:rgba(255,255,255,.08);border-radius:99px;overflow:hidden}
+.player-xp-track{flex:1;height:8px;background:var(--track-bg);border-radius:99px;overflow:hidden}
 .player-xp-fill{height:100%;background:var(--cls-fill);border-radius:99px;transition:width .5s cubic-bezier(.4,0,.2,1)}
 .player-xp-label{font-size:.7rem;color:var(--muted);white-space:nowrap}
 .player-change-btn{align-self:flex-start;background:none;border:none;font-size:.68rem;color:var(--muted);cursor:pointer;padding:0;font-family:inherit;opacity:.7;transition:opacity .15s}
@@ -403,8 +418,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 
 /* ── App navigation ── */
 .app-nav{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:12px}
-.app-nav .btn-notes{background:rgba(34,211,238,.08);border:1.5px solid rgba(34,211,238,.22);color:#67e8f9}
-.app-nav .btn-notes:hover{background:rgba(34,211,238,.15)}
+.app-nav .btn-notes{background:rgba(var(--accent-rgb),.08);border:1.5px solid rgba(var(--accent-rgb),.22);color:var(--accent)}
+.app-nav .btn-notes:hover{background:rgba(var(--accent-rgb),.15)}
 
 /* ── Misc ── */
 .hidden{display:none!important}
@@ -541,7 +556,7 @@ body{padding-left:220px}
   position:fixed; right:0; top:50%;
   transform:translateY(-50%);
   writing-mode:vertical-rl; text-orientation:mixed;
-  background:var(--primary); color:#fff;
+  background:var(--primary); color:var(--on-primary);
   border:none; border-radius:8px 0 0 8px;
   padding:14px 8px; font-size:.7rem; font-weight:700;
   letter-spacing:.06em; cursor:pointer; z-index:399;
@@ -684,7 +699,7 @@ select.cal-input option{background:var(--card-solid);color:var(--text)}
 
 /* today */
 .calv-cell--today .calv-day-num{
-  background:var(--primary);color:#fff;border-radius:50%;
+  background:var(--primary);color:var(--on-primary);border-radius:50%;
   width:26px;height:26px;display:flex;align-items:center;justify-content:center;
 }
 /* selected */
@@ -968,7 +983,7 @@ select.calv-form-input option{background:var(--card-solid);color:var(--text)}
 
 /* ── Leitura aside card ── */
 .leit-book-row {
-  background:rgba(108,99,255,.08); border-radius:var(--r-sm);
+  background:rgba(var(--primary-rgb),.08); border-radius:var(--r-sm);
   padding:8px 10px; margin-bottom:10px;
 }
 .leit-book-title { font-size:.85rem; font-weight:600; color:var(--text); margin-bottom:2px; }
@@ -1001,7 +1016,7 @@ select.calv-form-input option{background:var(--card-solid);color:var(--text)}
   padding:2px 5px; border-radius:var(--r-sm);
   transition:color .2s, background .2s;
 }
-.bib-annual-edit-btn:hover { color:var(--primary); background:rgba(108,99,255,.1); }
+.bib-annual-edit-btn:hover { color:var(--primary); background:rgba(var(--primary-rgb),.1); }
 
 .bib-section { margin-bottom:20px; }
 .bib-section-head {
@@ -1080,7 +1095,7 @@ details[open] .bib-done-summary::before { content:'▼ '; }
   background:var(--card); color:var(--muted); cursor:pointer; font-size:.85rem;
   transition:all .2s;
 }
-.bib-view-toggle-btn.active { color:var(--primary); border-color:var(--primary); background:rgba(108,99,255,.1); }
+.bib-view-toggle-btn.active { color:var(--primary); border-color:var(--primary); background:rgba(var(--primary-rgb),.1); }
 
 /* ── Biblioteca — estante visual (grade) ── */
 .bib-shelf-grid {
@@ -1106,7 +1121,7 @@ details[open] .bib-done-summary::before { content:'▼ '; }
 .bib-cover-img { width:100%; height:100%; object-fit:cover; display:block; }
 .bib-cover-placeholder {
   width:100%; height:100%; display:flex; align-items:center; justify-content:center;
-  font-size:2rem; background:linear-gradient(135deg, rgba(108,99,255,.18), rgba(79,172,254,.18));
+  font-size:2rem; background:linear-gradient(135deg, rgba(var(--primary-rgb),.18), rgba(var(--accent-rgb),.18));
   color:var(--primary);
 }
 .bib-cover-status {
@@ -1181,7 +1196,7 @@ details[open] .bib-done-summary::before { content:'▼ '; }
 .bib-review-item-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
 .bib-review-page-badge {
   font-size:.7rem; font-weight:700; color:var(--primary);
-  background:rgba(108,99,255,.1); border-radius:var(--r-sm); padding:2px 8px;
+  background:rgba(var(--primary-rgb),.1); border-radius:var(--r-sm); padding:2px 8px;
 }
 .bib-review-page-badge--general { color:var(--muted); background:var(--border); }
 .bib-review-date { font-size:.7rem; color:var(--muted); }
@@ -1335,7 +1350,7 @@ details[open] .bib-done-summary::before { content:'▼ '; }
   padding:5px 12px; font-size:.75rem; color:var(--muted); cursor:pointer;
   transition:all .15s; font-family:inherit;
 }
-.msc-group-chip.selected { border-color:var(--primary); color:var(--primary); background:rgba(108,99,255,.1); }
+.msc-group-chip.selected { border-color:var(--primary); color:var(--primary); background:rgba(var(--primary-rgb),.1); }
 
 /* ── Musculação — Diário de Treino (sessão ativa) ── */
 .msc-session-head {
