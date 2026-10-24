@@ -104,7 +104,11 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 /* Largura própria do hub, maior que o .wrap padrão (1080px) usado pelas
    demais páginas — classe aplicada só em #inicio-view (main.js, navTo),
    nunca mexe na regra base de .wrap nem afeta outras telas. */
-.wrap.wrap--inicio{ max-width:1400px; }
+.wrap.wrap--inicio{ max-width:1400px; padding-bottom:18px; }
+/* padding-bottom: o .wrap padrão reserva 72px embaixo (respiro das páginas
+   longas). No hub, que é um painel com fundo próprio, esse espaço virava
+   uma faixa vazia abaixo do painel e uma rolagem de ~100px só pra mostrá-la.
+   18px = o mesmo respiro do topo, painel fica emoldurado por igual. */
 .inicio-main{ display:flex; flex-direction:column; gap:16px; }
 
 .inicio-stats-row{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; }
