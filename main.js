@@ -259,7 +259,12 @@ const wizardCtrl = createWizardController({
   getState,
   useCases:  { configUC, taskUC },
   notifier,
-  onStepRenderers: { 2: () => { configCtrl.syncForm(); _syncHabitToggles(); } },
+  onStepRenderers: {
+    // AUD-03: a etapa 1 sempre redesenha a lista de tarefas salvas. Antes lê
+    // o que estiver digitado nas linhas atuais, para não perder edições.
+    1: () => { taskRend.syncTasksFromDOM(); taskRend.render(); },
+    2: () => { configCtrl.syncForm(); _syncHabitToggles(); },
+  },
   taskRenderer: taskRend,
 });
 
@@ -594,11 +599,14 @@ window.editSched = () => {
 };
 
 // Tarefas
+// Adicionar/remover redesenha a lista: lê antes as edições em andamento das
+// outras linhas para não perdê-las (AUD-03).
 window.addTask     = (name, priority, difficulty, hours, stages) => {
+  taskRend.syncTasksFromDOM();
   taskUC.addTask({ name, priority, difficulty, hours, stages });
   taskRend.render();
 };
-window.removeTask  = (id) => { taskUC.removeTask(id); taskRend.render(); };
+window.removeTask  = (id) => { taskRend.syncTasksFromDOM(); taskUC.removeTask(id); taskRend.render(); };
 window.toggleStage = (el) => { el.classList.toggle('on'); el.classList.toggle('off'); };
 
 // Configurações

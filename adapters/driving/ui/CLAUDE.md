@@ -26,6 +26,7 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 `createTaskRenderer({ getState, useCases: { taskUC } })`
 - `render()` — gera `#task-list` innerHTML com `.task-row` para cada tarefa (inputs editáveis, stage-tags com on/off)
 - `syncTasksFromDOM()` — lê todos os `.task-row` e chama `taskUC.setTasks(updated)` — chamado antes de gerar cronograma
+- **Sempre `syncTasksFromDOM()` antes de `render()`** (AUD-03): `render()` redesenha a lista a partir do estado salvo, então qualquer redesenho (entrar na etapa 1 via `onStepRenderers[1]` em `main.js`, `addTask`, `removeTask`) lê antes o que está digitado nas linhas atuais. Linhas ausentes no DOM deixam a tarefa como está — nunca apaga.
 
 ### routineRenderer.js
 `createRoutineRenderer({ getState, useCases: { routineUC }, notifier })`
