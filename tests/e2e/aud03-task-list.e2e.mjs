@@ -1,6 +1,6 @@
 // AUD-03 — lista de tarefas vazia ao voltar para a etapa 1 do assistente.
 import assert from 'node:assert/strict';
-import { open, readLs, test } from './harness.mjs';
+import { open, readLs, test, waitForApp } from './harness.mjs';
 
 const T1 = { id: '1', name: 'Matemática', hours: 6, priority: 'alta', difficulty: 'alta', stages: ['leitura', 'revisao'], color: '#e85d75', taskStart: '2026-10-24', deadline: '2026-11-07' };
 const T2 = { id: '2', name: 'História', hours: 3, priority: 'baixa', difficulty: 'media', stages: ['leitura'], color: '#4ea8de', taskStart: '2026-10-24', deadline: '2026-11-07' };
@@ -88,7 +88,7 @@ await test('recarregar a página e voltar para a etapa 1 mostra as tarefas salva
   await row(page, 0).locator('.task-name-in').fill('Álgebra');
   await next(page);                                   // grava
   await page.reload();
-  await page.waitForFunction(() => typeof window.navTo === 'function');
+  await waitForApp(page, 'ready');
   await openConfig(page);
   await back(page);
   assert.deepEqual((await shownTasks(page)).map(t => t.name), ['Álgebra', 'História']);

@@ -25,7 +25,8 @@ function _normalizeEntry(e) {
   return { id, text, createdAt };
 }
 
-export function createDiaryRenderer() {
+/** @param {{ canWrite?: () => boolean }} [opts] — portão de gravação entre abas (AUD-05) */
+export function createDiaryRenderer({ canWrite } = {}) {
   let _entries = _load();
 
   function _load() {
@@ -44,6 +45,7 @@ export function createDiaryRenderer() {
   }
 
   function _save() {
+    if (canWrite && !canWrite()) return;
     try { localStorage.setItem(DIARY_KEY, JSON.stringify(_entries)); } catch {}
   }
 

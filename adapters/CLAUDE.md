@@ -7,6 +7,8 @@ Adapters `driven/` não importam de `adapters/driving/` e vice-versa. Ambos só 
 
 ## driven/ — Infraestrutura
 
+**Controle de aba (AUD-05):** `tabOwnership.js` (`createTabOwnership()`) — Web Locks `tempofoco-app` + cerca síncrona `localStorage.tf_owner`. `canWrite()` é o portão de **toda** gravação: as fábricas de repositório recebem `{ onSaveError, canWrite }`, e o `diaryRenderer` e o tema (`main.js`) também consultam. Portão fechado → `save()` devolve `false` **sem** o aviso de armazenamento cheio (a tela de pausa explica). Novo caminho de gravação = tem que passar por `canWrite()`.
+
 **Contrato de gravação (AUD-06):** todo repositório recebe `{ onSaveError }` na fábrica e seu `save()` devolve `true`/`false` — nunca engole a falha em silêncio. `main.js` liga todos ao `storageFailureAlert.js` (`createStorageFailureAlert(notifier)`), que mostra **um** aviso por operação (falhas seguintes no mesmo ciclo síncrono são ignoradas). Quem depende da gravação (XP, resgate, bônus, nome/classe) usa o retorno para não aplicar nem anunciar a mudança.
 Implementam as portas definidas em `application/ports/`.
 

@@ -1,7 +1,7 @@
 // "Ver cronograma" em Configurações — caminho de volta a um cronograma já gerado
 // sem regenerar (o item "Cronograma" saiu da barra lateral no commit 94da4e3).
 import assert from 'node:assert/strict';
-import { open, readLs, test, totalXp } from './harness.mjs';
+import { open, readLs, test, totalXp, waitForApp } from './harness.mjs';
 
 const TASK = { id: '1', name: 'Matemática', hours: 2, priority: 'alta', difficulty: 'alta', stages: ['leitura', 'revisao'], color: '#e85d75', taskStart: '', deadline: '' };
 const BASE = {
@@ -18,7 +18,7 @@ const allSessions = s => s.schedule.flatMap(d => d.sessions);
 
 async function reload(page) {
   await page.reload();
-  await page.waitForFunction(() => typeof window.navTo === 'function');
+  await waitForApp(page, 'ready');
 }
 
 async function openConfig(page, mobile) {

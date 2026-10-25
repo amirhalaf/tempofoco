@@ -3645,6 +3645,95 @@ console.log('\n[AUD-06 falhas de gravação / integridade do XP]');
   });
 }
 
+// ── AUD-05: controle de aba (Web Locks + cerca síncrona de dono) ────────────
+console.log('\n[AUD-05 controle de aba]');
+{
+  const { createTabOwnership } = await import('../adapters/driven/tabOwnership.js').catch(() => ({}));
+  async function testAsync(name, fn) {
+    try { await fn(); console.log(`  ✓ ${name}`); passed++; }
+    catch (err) { console.error(`  ✗ ${name}`); console.error(`    ${err.message}`); failed++; }
+  }
+  const need = () => { if (!createTabOwnership) throw new Error('createTabOwnership não existe'); return createTabOwnership; };
+  // localStorage falso compartilhado pelas "abas" do teste
+  function fakeStorage() {
+    const store = {};
+    return { store, api: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } } };
+  }
+  // Web Locks falso: concede se livre; segura até o callback resolver.
+  function fakeLocks() {
+    let holder = null;
+    return {
+      request(name, opts, cb) {
+        if (holder && !opts.steal) return Promise.reject(new DOMException('timeout', 'TimeoutError'));
+        holder = {};
+        return Promise.resolve(cb({ name }));
+      },
+    };
+  }
+  async function withStorage(fn) {
+    const original = globalThis.localStorage;
+    const fake = fakeStorage();
+    globalThis.localStorage = fake.api;
+    try { return await fn(fake.store); } finally { globalThis.localStorage = original; }
+  }
+
+  await testAsync('sem controle a aba não grava; com o controle grava e marca tf_owner', () => withStorage(async (store) => {
+    const tab = need()({ locks: fakeLocks() });
+    assert.equal(tab.canWrite(), false);
+    assert.equal(await tab.acquire(), true);
+    assert.equal(tab.canWrite(), true);
+    assert.equal(store.tf_owner, tab.id);
+  }));
+
+  await testAsync('cerca síncrona: dono trocado no disco recusa a gravação mesmo antes do aviso de perda', () => withStorage(async (store) => {
+    const tab = need()({ locks: fakeLocks() });
+    await tab.acquire();
+    store.tf_owner = 'outra-aba';                    // outra aba assumiu; nenhum evento chegou ainda
+    assert.equal(tab.hasControl(), true, 'esta aba ainda "acha" que tem a trava');
+    assert.equal(tab.canWrite(), false);
+  }));
+
+  await testAsync('trava ocupada: acquire devolve false e nada pode ser gravado', () => withStorage(async () => {
+    const locks = fakeLocks();
+    const a = need()({ locks });
+    const b = need()({ locks });
+    assert.equal(await a.acquire(), true);
+    assert.equal(await b.acquire(), false);
+    assert.equal(b.canWrite(), false);
+  }));
+
+  await testAsync('release (erro na inicialização) solta o controle', () => withStorage(async () => {
+    const tab = need()({ locks: fakeLocks() });
+    await tab.acquire();
+    tab.release();
+    assert.equal(tab.canWrite(), false);
+  }));
+
+  await testAsync('sem Web Locks: não se declara protegido; a aba mais nova vira a dona e a anterior para de gravar', () => withStorage(async () => {
+    const a = need()({ locks: null });
+    const b = need()({ locks: null });
+    assert.equal(a.isProtected, false);
+    await a.acquire();
+    assert.equal(a.canWrite(), true);
+    await b.acquire();
+    assert.equal(b.canWrite(), true);
+    assert.equal(a.canWrite(), false);
+  }));
+
+  test('repositório com portão fechado recusa sem gravar e sem o aviso de armazenamento cheio', () => {
+    const calls = [];
+    const original = globalThis.localStorage;
+    const fake = fakeStorage();
+    globalThis.localStorage = fake.api;
+    try {
+      const repo = createCalendarRepository({ onSaveError: k => calls.push(k), canWrite: () => false });
+      assert.equal(repo.save([{ id: 1 }]), false);
+      assert.equal(fake.store.calendar_v1, undefined);
+    } finally { globalThis.localStorage = original; }
+    assert.deepEqual(calls, []);
+  });
+}
+
 // ── Sumário ──────────────────────────────────────────────────────────────────
 const total = passed + failed;
 console.log(`\n${total} testes: ${passed} ✓  ${failed} ✗`);

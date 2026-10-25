@@ -1,6 +1,6 @@
 // AUD-06 — falhas de gravação silenciosas e XP sem persistência correspondente.
 import assert from 'node:assert/strict';
-import { open, readLs, test, totalXp } from './harness.mjs';
+import { open, readLs, test, totalXp, waitForApp } from './harness.mjs';
 
 const PLAYER = { name: 'Ana', playerClass: 'mago', level: 1, xp: 0, hasChosenClass: true };
 const TASK = { id: '1', name: 'Matemática', hours: 2, priority: 'alta', difficulty: 'alta', stages: ['leitura', 'revisao'], color: '#e85d75', taskStart: '2026-10-24', deadline: '2026-10-30' };
@@ -31,7 +31,7 @@ const xpDisk = async page => totalXp((await readLs(page, 'sched_v2')).player);
 const xpLabel = page => page.textContent('#player-card .player-xp-label');
 async function reload(page) {
   await page.reload();
-  await page.waitForFunction(() => typeof window.navTo === 'function');
+  await waitForApp(page, 'ready');
 }
 
 await test('S1 · resgatar água com o estado principal falhando: sem XP falso, resgate desfeito', async () => {

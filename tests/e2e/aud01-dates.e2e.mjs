@@ -1,6 +1,6 @@
 // AUD-01 — datas gravadas em UTC em vez da data local do aparelho.
 import assert from 'node:assert/strict';
-import { open, readLs, test, totalXp } from './harness.mjs';
+import { open, readLs, test, totalXp, waitForApp } from './harness.mjs';
 
 const PLAYER = { sched_v2: { player: { name: 'Ana', playerClass: 'mago', level: 1, xp: 0, hasChosenClass: true } } };
 
@@ -76,7 +76,7 @@ await test('dados antigos: reparo com evidência, preserva o resto, não repaga 
   assert.equal(totalXp((await readLs(page, 'sched_v2')).player), xp0, 'nenhum XP de progresso repago');
 
   await page.reload();
-  await page.waitForFunction(() => typeof window.navTo === 'function');
+  await waitForApp(page, 'ready');
   await page.click('#sidebar .nav-item[data-view="saude"]');
   const again = await readLs(page, 'habit_water_v1');
   assert.deepEqual(again, w, 'segunda carga não muda nada');

@@ -9,3 +9,4 @@ export { createExerciseRepository }     from './exerciseRepository.js';
 export { createWorkoutPlanRepository }  from './workoutPlanRepository.js';
 export { createWorkoutSessionRepository } from './workoutSessionRepository.js';
 export { createStorageFailureAlert }  from './storageFailureAlert.js';
+export { createTabOwnership }         from './tabOwnership.js';

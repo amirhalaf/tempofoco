@@ -1,6 +1,6 @@
 // AUD-04 — XSS pelo nome do jogador na tela Perfil.
 import assert from 'node:assert/strict';
-import { open, readLs, test } from './harness.mjs';
+import { open, readLs, test, waitForApp } from './harness.mjs';
 
 const player = name => ({ sched_v2: { player: { name, playerClass: 'mago', level: 1, xp: 0, hasChosenClass: true } } });
 
@@ -60,7 +60,7 @@ await test('nome comum com caracteres especiais aparece literalmente e fica igua
   // A saudação só é redesenhada ao carregar o Início (AUD-16, fora deste escopo):
   // confere depois de recarregar.
   await page.reload();
-  await page.waitForFunction(() => typeof window.navTo === 'function');
+  await waitForApp(page, 'ready');
   assert.ok((await page.textContent('#inicio-greeting')).endsWith(`, ${name}`), 'saudação');
   await ctx.close();
 });

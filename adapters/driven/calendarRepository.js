@@ -9,7 +9,7 @@ const CALENDAR_KEY = 'calendar_v1';
  *   load()        → CalendarEvent[]
  *   save(events)  → boolean (false se a gravação falhou; avisa onSaveError)
  */
-export function createCalendarRepository({ onSaveError } = {}) {
+export function createCalendarRepository({ onSaveError, canWrite } = {}) {
   function load() {
     try {
       const raw = localStorage.getItem(CALENDAR_KEY);
@@ -23,6 +23,8 @@ export function createCalendarRepository({ onSaveError } = {}) {
   }
 
   function save(events) {
+    // AUD-05: só a aba que tem o controle grava (sem aviso: a tela de pausa explica).
+    if (canWrite && !canWrite()) return false;
     try {
       localStorage.setItem(CALENDAR_KEY, JSON.stringify(events));
       return true;

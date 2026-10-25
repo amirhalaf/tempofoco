@@ -4,7 +4,7 @@
  * padrão de um agregado por chave usado em todo o projeto.
  * Armazena: { sessions: WorkoutSession[] }
  */
-export function createWorkoutSessionRepository({ onSaveError } = {}) {
+export function createWorkoutSessionRepository({ onSaveError, canWrite } = {}) {
   const KEY = 'musculacao_sessoes_v1';
 
   function load() {
@@ -18,6 +18,8 @@ export function createWorkoutSessionRepository({ onSaveError } = {}) {
 
   /** @returns {boolean} false se a gravação falhou (avisa onSaveError — AUD-06). */
   function save(data) {
+    // AUD-05: só a aba que tem o controle grava (sem aviso: a tela de pausa explica).
+    if (canWrite && !canWrite()) return false;
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
       return true;

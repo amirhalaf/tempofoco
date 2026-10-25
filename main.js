@@ -20,6 +20,7 @@ import {
   createWorkoutPlanRepository,
   createWorkoutSessionRepository,
   createStorageFailureAlert,
+  createTabOwnership,
 } from './adapters/driven/index.js';
 
 import {
@@ -86,9 +87,15 @@ const setState = (next) => { _state = next; };
 // ── Infraestrutura ────────────────────────────────────────────────────────────
 
 const notifier    = createDomNotifier();
+// AUD-05: só a aba que tem o controle grava. canWrite() é o portão síncrono
+// de TODA gravação do app (repositórios, diário, tema).
+const tabOwnership = createTabOwnership();
 // AUD-06: todo repositório avisa (uma vez por operação) quando o navegador
 // recusa uma gravação — nenhuma falha de gravação fica silenciosa.
-const storage     = { onSaveError: createStorageFailureAlert(notifier).onSaveError };
+const storage     = {
+  onSaveError: createStorageFailureAlert(notifier).onSaveError,
+  canWrite:    tabOwnership.canWrite,
+};
 const repository  = createLocalStorageRepository(storage);
 const timer       = createIntervalTimerDriver();
 const calRepo     = createCalendarRepository(storage);
@@ -220,7 +227,7 @@ const missionsRend = createMissionsRenderer({
   ],
 });
 
-const diaryRend = createDiaryRenderer();
+const diaryRend = createDiaryRenderer({ canWrite: tabOwnership.canWrite });
 // Defensivo: diaryRend.render() não deve conseguir travar a transição
 // wizard->cronograma (nem a inicialização) caso algo inesperado aconteça
 // aqui — mesmo com diary_v1 já endurecido contra formato corrompido,
@@ -1280,6 +1287,7 @@ function _readThemePref() {
 }
 
 function _saveThemePref(theme) {
+  if (!tabOwnership.canWrite()) return;   // AUD-05: aba sem controle não grava
   try { localStorage.setItem('theme', theme); } catch { /* armazenamento indisponível */ }
 }
 
@@ -1358,8 +1366,9 @@ function _raiseUidFloorFromAuxStorage() {
   }
 }
 
-(function init() {
-  _initTheme();
+// Inicialização com efeitos persistentes (migração, recuperação, padrões).
+// Só roda depois que a aba obteve o controle (start(), AUD-05).
+function init() {
   const saved = repository.load();
   if (saved) setState({ ..._state, ...saved, player: { ...createPlayer(), ...saved.player } });
   // AUD-02: cria o registro de XP por unidade (uma vez) para estados antigos.
@@ -1391,4 +1400,66 @@ function _raiseUidFloorFromAuxStorage() {
   emblemRend.render();
   window.navTo('dashboard');
   if (!getState().player.hasChosenClass) window.openClassPicker();
+}
+
+// ── Controle de aba (AUD-05) ─────────────────────────────────────────────────
+// Uma aba sem o controle não carrega o estado nem grava nada: mostra a tela
+// de bloqueio. "Usar nesta aba" recarrega a página pedindo a trava com steal,
+// para assumir SEMPRE a partir do estado atual do armazenamento.
+
+const TAKEOVER_FLAG = 'tf_takeover';
+const _TAB_LOCK_TEXT = {
+  locked: ['O TempoFoco está aberto em outra aba',
+    'Para não perder progresso, só uma aba pode usar o TempoFoco por vez. Continue na outra aba ou use esta — a outra será pausada.'],
+  paused: ['Esta aba foi pausada',
+    'O TempoFoco foi aberto em outra aba, e esta parou de salvar para não apagar o que for feito lá. Para voltar a usar aqui, a página será recarregada com os dados atuais.'],
+};
+
+function _setAppState(state) { document.documentElement.dataset.appState = state; }
+
+function _showTabLock(kind) {
+  const [title, text] = _TAB_LOCK_TEXT[kind];
+  document.getElementById('tab-lock-title').textContent = title;
+  document.getElementById('tab-lock-text').textContent  = text;
+  const el = document.getElementById('tab-lock');
+  el.hidden = false;
+  el.querySelector('button')?.focus();
+}
+
+window.takeOverTab = () => {
+  try { sessionStorage.setItem(TAKEOVER_FLAG, '1'); } catch { /* sem sessionStorage: recarrega e tenta normal */ }
+  location.reload();
+};
+
+// Perdeu o controle: nenhum Pomodoro pode terminar (e gravar) aqui; o portão
+// canWrite() já recusa qualquer gravação, inclusive de callbacks atrasados.
+tabOwnership.onLost(() => {
+  timer.stop();
+  _setAppState('paused');
+  _showTabLock('paused');
+});
+
+(async function start() {
+  _setAppState('starting');
+  _initTheme();                                    // só leitura
+  let steal = false;
+  try {
+    steal = sessionStorage.getItem(TAKEOVER_FLAG) === '1';
+    sessionStorage.removeItem(TAKEOVER_FLAG);
+  } catch { /* sessionStorage indisponível */ }
+
+  if (!(await tabOwnership.acquire({ steal }))) {
+    _setAppState('locked');
+    _showTabLock('locked');
+    return;
+  }
+  if (!tabOwnership.isProtected) document.getElementById('tab-unprotected').hidden = false;
+  try {
+    init();
+    _setAppState('ready');
+  } catch (err) {
+    tabOwnership.release();                        // não bloqueia as outras abas
+    _setAppState('error');
+    throw err;
+  }
 })();

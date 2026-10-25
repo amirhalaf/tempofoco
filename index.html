@@ -297,6 +297,20 @@
 
 <div class="toast" id="toast"></div>
 
+<!-- AUD-05: só uma aba usa o TempoFoco por vez (textos preenchidos em main.js) -->
+<div class="tab-lock" id="tab-lock" role="alertdialog" aria-modal="true" aria-labelledby="tab-lock-title" aria-describedby="tab-lock-text" hidden>
+  <div class="modal">
+    <h3 id="tab-lock-title"></h3>
+    <p id="tab-lock-text"></p>
+    <div class="modal-actions" id="tab-lock-actions">
+      <button class="btn btn-primary" onclick="takeOverTab()">Usar nesta aba</button>
+    </div>
+  </div>
+</div>
+<div class="tab-unprotected" id="tab-unprotected" role="status" hidden>
+  ⚠️ Seu navegador não permite travar o TempoFoco em uma única aba. Use apenas uma aba: ao abrir outra, esta deixa de salvar.
+</div>
+
 <script type="module" src="main.js"></script>
 </body>
 </html>

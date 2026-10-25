@@ -417,6 +417,10 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .modal h3{font-size:1.1rem;margin-bottom:12px}
 .modal p{color:var(--muted);margin-bottom:18px;font-size:.88rem;line-height:1.55}
 .modal-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+/* AUD-05: tela de aba bloqueada/pausada (acima de tudo, inclusive do toast) */
+.tab-lock{position:fixed;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
+.tab-lock[hidden],.tab-unprotected[hidden]{display:none}
+.tab-unprotected{position:fixed;left:16px;right:16px;bottom:16px;z-index:150;max-width:640px;margin:0 auto;padding:10px 14px;border-radius:var(--r-sm);background:var(--card-solid);border:1px solid var(--warn);color:var(--text);font-size:.82rem;line-height:1.4}
 
 /* ── Toast ── */
 .toast{position:fixed;bottom:22px;right:20px;padding:10px 18px;border-radius:var(--r-sm);font-weight:600;font-size:.85rem;z-index:200;display:none;animation:slin .3s ease}

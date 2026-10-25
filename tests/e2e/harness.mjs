@@ -67,7 +67,8 @@ export async function shutdown() {
 /**
  * Abre o app num contexto novo.
  * @param {{ storage?: Object<string, any>, timezoneId?: string, clock?: string,
- *           viewport?: {width:number,height:number}, initScript?: Function }} opts
+ *           viewport?: {width:number,height:number}, initScript?: Function,
+ *           expectState?: 'ready'|'locked'|'paused'|'error' }} opts
  *   storage é gravado no localStorage só no primeiro carregamento do contexto
  *   (recarregar a página não reescreve os dados).
  */
@@ -93,8 +94,20 @@ export async function open(opts = {}) {
   page.on('dialog', d => d.accept());
   if (opts.clock) await page.clock.install({ time: new Date(opts.clock) });
   await page.goto(base);
-  await page.waitForFunction(() => typeof window.navTo === 'function');
+  await waitForApp(page, opts.expectState);
   return { ctx, page, errors };
+}
+
+/**
+ * Espera a inicialização assíncrona terminar (AUD-05: o app só inicia depois
+ * de obter o controle da aba). Sem `state`, aceita qualquer estado final.
+ * @param {'ready'|'locked'|'paused'|'error'} [state]
+ */
+export async function waitForApp(page, state) {
+  await page.waitForFunction(
+    (s) => { const v = document.documentElement.dataset.appState; return s ? v === s : ['ready', 'locked', 'paused', 'error'].includes(v); },
+    state,
+  );
 }
 
 /** Lê e desserializa uma chave do localStorage da página. */
