@@ -2,7 +2,7 @@
 // Único arquivo que conhece todas as camadas.
 // Responsabilidade: instanciar, injetar dependências e expor handlers globais.
 
-import { fmtD, raiseUidFloor }            from './shared/index.js';
+import { fmtD, raiseUidFloor, esc }       from './shared/index.js';
 import { calcTodayAmount }               from './domain/services/habitStreakCalculator.js';
 import { calcPagesToApply }              from './domain/services/bookProgressCalculator.js';
 import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
@@ -457,7 +457,7 @@ function _renderPerfilView() {
     <div class="sched-header"><h2>👤 Perfil</h2></div>
     <div class="perfil-inner">
       <div class="card" style="margin-bottom:14px">
-        <div class="ctitle" style="margin-bottom:10px">${PLAYER_CLASSES[p.playerClass]?.icon || '⚔️'} ${p.name || 'Aventureiro'}</div>
+        <div class="ctitle" style="margin-bottom:10px">${PLAYER_CLASSES[p.playerClass]?.icon || '⚔️'} ${esc(p.name || 'Aventureiro')}</div>
         <div style="font-size:.8rem;color:var(--muted);margin-bottom:10px">${PLAYER_CLASSES[p.playerClass]?.label || 'Classe não escolhida'}</div>
         <div style="display:flex;justify-content:space-between;font-size:.78rem;color:var(--muted);margin-bottom:5px">
           <span>Nível ${p.level}</span><span>${p.xp} / ${xpNeed} XP</span>
