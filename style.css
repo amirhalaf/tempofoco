@@ -747,6 +747,24 @@ select.cal-input option{background:var(--card-solid);color:var(--text)}
   backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
   display:flex;flex-direction:column;gap:0;
 }
+/* AUD-10: o painel tem 280px fixos; com menos de ~600px de área útil a grade
+   ficava espremida e as células passavam por baixo do painel (celular e a faixa
+   769–840px, quando o menu lateral volta). Decide pela largura disponível para o
+   calendário (container query): abaixo de 620px o painel desce para baixo da
+   grade e ocupa a largura toda — nada é escondido. Fica depois da regra base do
+   painel para valer sobre ela. */
+#calendar-view{container-type:inline-size}
+@container (max-width:619px){
+  .calv-layout{flex-direction:column;align-items:stretch}
+  .calv-panel{width:auto;min-height:0}
+}
+/* Navegadores sem container queries: o mesmo empilhamento nos celulares. */
+@supports not (container-type:inline-size){
+  @media (max-width:640px){
+    .calv-layout{flex-direction:column;align-items:stretch}
+    .calv-panel{width:auto;min-height:0}
+  }
+}
 .calv-panel-idle{
   flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
   color:var(--muted);text-align:center;gap:10px;
