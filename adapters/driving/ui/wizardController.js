@@ -32,10 +32,16 @@ export function createWizardController({
     }
   }
 
-  function goStep(n) {
+  /**
+   * @param {number} n
+   * @param {{ validate?: boolean }} [opts] — validate:false ao abrir pelo menu
+   *   (AUD-08): Configurações (tema, datas, hábitos) abre mesmo sem tarefa
+   *   válida. "Próximo →" valida; gerar o cronograma valida por conta própria.
+   */
+  function goStep(n, { validate = true } = {}) {
     if (n > 1) {
       taskRenderer.syncTasksFromDOM();
-      if (taskUC.getValidTasks().length === 0) {
+      if (validate && taskUC.getValidTasks().length === 0) {
         notifier.notify('Adicione pelo menos uma tarefa antes de continuar.', 'err');
         return;
       }
@@ -55,6 +61,7 @@ export function createWizardController({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  /** Abre o assistente numa etapa a partir da navegação (menu), sem validar tarefas. */
   function showWizard(n) {
     document.getElementById('wizard').classList.remove('hidden');
     // "Ver cronograma" só existe quando há um cronograma gerado para abrir
@@ -62,7 +69,7 @@ export function createWizardController({
     const s = getState();
     const existing = document.getElementById('wiz-existing-sched');
     if (existing) existing.hidden = !(s.schedGenerated && s.schedule?.length > 0);
-    goStep(n || 1);
+    goStep(n || 1, { validate: false });
   }
 
   function showSchedule() {

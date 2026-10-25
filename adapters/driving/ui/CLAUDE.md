@@ -18,8 +18,8 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 
 ### wizardController.js
 `createWizardController({ getState, useCases: { configUC, taskUC }, notifier, onStepRenderers, taskRenderer, routineRenderer })`
-- `goStep(n)` — valida tarefas no step 2, sincroniza DOM, chama `configUC.setCurrentStep`, mostra painel correto, chama `onStepRenderers[n]()` se definido
-- `showWizard(n)`, `showSchedule()` — alterna entre `#wizard` e `#sched-view`
+- `goStep(n, { validate = true })` — sincroniza DOM, valida tarefas ao avançar ("Próximo →"), chama `configUC.setCurrentStep`, mostra painel correto, chama `onStepRenderers[n]()` se definido
+- `showWizard(n)` — abre pela navegação (menu) **sem** validar tarefas (AUD-08: Configurações/tema sempre acessíveis; gerar o cronograma valida em `scheduleUC.generate`). `showSchedule()` — alterna para `#sched-view`
 - `updateStepIndicator(n)` — atualiza classes `active`/`done` nos `#stp*`
 
 ### taskRenderer.js
