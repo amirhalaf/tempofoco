@@ -1245,8 +1245,19 @@ function _applyTheme(theme) {
   document.querySelectorAll('input[name="cfg-theme"]').forEach(r => { r.checked = r.value === theme; });
 }
 
+// AUD-07: com o armazenamento bloqueado pelo navegador, acessar localStorage
+// lança SecurityError. A preferência de tema não pode derrubar o boot: sem
+// armazenamento, o tema vale só para a sessão (os repositórios já se protegem).
+function _readThemePref() {
+  try { return localStorage.getItem('theme'); } catch { return null; }
+}
+
+function _saveThemePref(theme) {
+  try { localStorage.setItem('theme', theme); } catch { /* armazenamento indisponível */ }
+}
+
 function _initTheme() {
-  const saved = localStorage.getItem('theme');
+  const saved = _readThemePref();
   const theme = saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   _applyTheme(theme);
 }
@@ -1255,13 +1266,13 @@ window.toggleTheme = function () {
   const current = document.documentElement.getAttribute('data-theme') || 'dark';
   const next    = current === 'dark' ? 'light' : 'dark';
   _applyTheme(next);
-  localStorage.setItem('theme', next);
+  _saveThemePref(next);
 };
 
 window.setTheme = function (theme) {
   if (theme !== 'dark' && theme !== 'light') return;
   _applyTheme(theme);
-  localStorage.setItem('theme', theme);
+  _saveThemePref(theme);
 };
 
 
