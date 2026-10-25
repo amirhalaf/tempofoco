@@ -1,3 +1,12 @@
 export { createLocalStorageRepository } from './localStorageRepository.js';
 export { createDomNotifier }            from './domNotifier.js';
 export { createIntervalTimerDriver }    from './intervalTimerDriver.js';
+export { createCalendarRepository }     from './calendarRepository.js';
+export { createHabitRepository }        from './habitRepository.js';
+export { createBookRepository }         from './bookRepository.js';
+export { createReviewRepository }       from './reviewRepository.js';
+export { createExerciseRepository }     from './exerciseRepository.js';
+export { createWorkoutPlanRepository }  from './workoutPlanRepository.js';
+export { createWorkoutSessionRepository } from './workoutSessionRepository.js';
+export { createStorageFailureAlert }  from './storageFailureAlert.js';
+export { createTabOwnership }         from './tabOwnership.js';

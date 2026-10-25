@@ -63,7 +63,7 @@ export function createSessionRenderer({ getState, timerDriver }) {
     const laggingTasks = Object.values(taskStats)
       .filter(t => t.total > 2 && (t.done / t.total) < 0.3);
     if (laggingTasks.length > 0) {
-      insights.push({ icon: '⚠️', text: `"${laggingTasks[0].name}" está com progresso baixo. Considere priorizar esta matéria.` });
+      insights.push({ icon: '⚠️', text: `"${esc(laggingTasks[0].name)}" está com progresso baixo. Considere priorizar esta matéria.` });
     }
 
     const taskRowsHtml = Object.values(taskStats).filter(t => t.total > 0).map(t => {

@@ -44,7 +44,9 @@ export function generateSchedule({ tasks, routine, energy, cfg }) {
   // ── Passo 2: expansão em unidades ───────────────────────────────────────────
   const workQueue = [];
   sortedTasks.forEach(task => {
-    expandTaskToUnits(task, sessionMins).forEach(unit => workQueue.push(unit));
+    // unitIndex = posição da unidade na expansão da tarefa: identidade estável
+    // da sessão para o XP (AUD-02), independente de datas, prioridade e ordem.
+    expandTaskToUnits(task, sessionMins).forEach((unit, unitIndex) => workQueue.push({ ...unit, unitIndex }));
   });
 
   // ── Passo 3: pré-calcular slots de todos os dias ─────────────────────────────
@@ -101,6 +103,7 @@ export function generateSchedule({ tasks, routine, energy, cfg }) {
 
         sessions.push({
           id:         uid(),
+          xpKey:      `${unit.taskId}#${unit.unitIndex}`,
           taskId:     unit.taskId,
           taskName:   unit.taskName,
           stage:      unit.stage,

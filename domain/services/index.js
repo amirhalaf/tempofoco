@@ -5,5 +5,6 @@ export { generateSchedule }                         from './scheduleGenerator.js
 export { pickBestUnit }                             from './unitPicker.js';
 export { nextSessionState }                         from './sessionStateMachine.js';
 export { findFreeSlot, buildRescheduledSession }    from './rescheduler.js';
-export { gradePct, gradeLevel, groupGradesBySubject } from './gradeAnalyzer.js';
-export { calcMedia, calcStatus }                      from './subjectNoteAnalyzer.js';
+export { calcSessionXp, xpForNextLevel, applyXp }     from './xpCalculator.js';
+export { sessionXpKey, planSessionReward, buildLegacyXpLedger } from './sessionXpLedger.js';
+export { repairUtcShiftedHabitDates }               from './habitDateRepair.js';

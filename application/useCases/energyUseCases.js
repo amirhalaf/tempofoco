@@ -7,7 +7,7 @@ export function makeEnergyUseCases({ getState, setState, repository, notifier })
 
   function addEnergySlot() {
     const state = getState();
-    const slot  = createEnergySlot({ start: '22:00', end: '24:00', level: 'baixa' });
+    const slot  = createEnergySlot({ start: '22:00', end: '23:59', level: 'baixa' });
     setState({ ...state, energy: [...state.energy, slot] });
     repository.save(getState());
   }

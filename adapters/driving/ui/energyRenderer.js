@@ -49,7 +49,7 @@ export function createEnergyRenderer({ getState, useCases }) {
       div.innerHTML = `
         <input type="time" class="inp-es" value="${entry.start}"
                oninput="syncEnergy()" />
-        <input type="time" class="inp-ee" value="${entry.end}"
+        <input type="time" class="inp-ee" value="${entry.end === '24:00' ? '23:59' : entry.end}"
                oninput="syncEnergy()" />
         <select class="sel-el" onchange="syncEnergy()">
           <option value="alta"  ${entry.level === 'alta'  ? 'selected' : ''}>⚡ Alta</option>

@@ -1,10 +1,9 @@
 /**
- * Controlador de navegação do wizard (etapas 1-4) e transição de views.
+ * Controlador de navegação do wizard (2 etapas: Tarefas e Config).
  *
  * @param {{ getState, useCases: { configUC, taskUC }, notifier,
- *           onStepRenderers: { 3: () => void, 4: () => void },
- *           taskRenderer: { render, syncTasksFromDOM },
- *           routineRenderer: { render } }} ctx
+ *           onStepRenderers?: { [n: number]: () => void },
+ *           taskRenderer: { render, syncTasksFromDOM } }} ctx
  */
 export function createWizardController({
   getState,
@@ -12,16 +11,14 @@ export function createWizardController({
   notifier,
   onStepRenderers = {},
   taskRenderer,
-  routineRenderer,
 }) {
   const { configUC, taskUC } = useCases;
 
   function updateStepIndicator(currentN) {
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 3; i++) {
       const el   = document.getElementById(`stp${i}`);
       if (!el) continue;
       const snum = el.querySelector('.snum');
-
       if (i < currentN) {
         el.className     = 'step done';
         snum.textContent = '✓';
@@ -35,56 +32,50 @@ export function createWizardController({
     }
   }
 
-  function goStep(n) {
-    const state = getState();
-
-    // Validação ao sair da etapa de tarefas
-    if (n === 2) {
+  /**
+   * @param {number} n
+   * @param {{ validate?: boolean }} [opts] — validate:false ao abrir pelo menu
+   *   (AUD-08): Configurações (tema, datas, hábitos) abre mesmo sem tarefa
+   *   válida. "Próximo →" valida; gerar o cronograma valida por conta própria.
+   */
+  function goStep(n, { validate = true } = {}) {
+    if (n > 1) {
       taskRenderer.syncTasksFromDOM();
-      if (taskUC.getValidTasks().length === 0) {
+      if (validate && taskUC.getValidTasks().length === 0) {
         notifier.notify('Adicione pelo menos uma tarefa antes de continuar.', 'err');
         return;
       }
     }
 
-    if (n > 1) taskRenderer.syncTasksFromDOM();
-
     configUC.setCurrentStep(n);
 
-    for (let i = 1; i <= 4; i++) {
-      document.getElementById(`panel-${i}`).classList.toggle('hidden', i !== n);
+    for (let i = 1; i <= 2; i++) {
+      const panel = document.getElementById(`panel-${i}`);
+      if (panel) panel.classList.toggle('hidden', i !== n);
     }
 
     updateStepIndicator(n);
 
-    // Ações específicas ao entrar em certas etapas
-    if (n === 3 && onStepRenderers[3]) onStepRenderers[3]();
-    if (n === 4) {
-      const cfg = getState().cfg;
-      document.getElementById('cfg-start').value  = cfg.start || '';
-      document.getElementById('cfg-exam').value   = cfg.exam  || '';
-      document.getElementById('ses-dur').value    = cfg.sessionMins || 25;
-      document.getElementById('ses-break').value  = cfg.breakMins   || 5;
-      if (onStepRenderers[4]) onStepRenderers[4]();
-    }
+    if (onStepRenderers[n]) onStepRenderers[n]();
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  /** Abre o assistente numa etapa a partir da navegação (menu), sem validar tarefas. */
   function showWizard(n) {
     document.getElementById('wizard').classList.remove('hidden');
-    document.getElementById('sched-view').style.display  = 'none';
-    document.getElementById('grades-view').style.display = 'none';
-    document.getElementById('notas-view').style.display  = 'none';
-    goStep(n || 1);
+    // "Ver cronograma" só existe quando há um cronograma gerado para abrir
+    // (mesma condição que navTo('cronograma') usa para mostrá-lo).
+    const s = getState();
+    const existing = document.getElementById('wiz-existing-sched');
+    if (existing) existing.hidden = !(s.schedGenerated && s.schedule?.length > 0);
+    goStep(n || 1, { validate: false });
   }
 
   function showSchedule() {
     document.getElementById('wizard').classList.add('hidden');
-    document.getElementById('sched-view').style.display  = 'block';
-    document.getElementById('grades-view').style.display = 'none';
-    document.getElementById('notas-view').style.display  = 'none';
-    updateStepIndicator(5);
+    document.getElementById('sched-view').style.display = 'block';
+    updateStepIndicator(3);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 

@@ -10,7 +10,8 @@ export function createSubjectNoteRenderer({ getState, useCases: { subjectNoteUC 
   function showView() {
     document.getElementById('wizard').classList.add('hidden');
     document.getElementById('sched-view').style.display  = 'none';
-    document.getElementById('grades-view').style.display = 'none';
+    const calEl = document.getElementById('calendar-view');
+    if (calEl) calEl.style.display = 'none';
     view.style.display = 'block';
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });

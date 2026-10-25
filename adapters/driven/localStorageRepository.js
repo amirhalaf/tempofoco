@@ -11,7 +11,7 @@ const STORAGE_KEY = 'sched_v2';
  *
  * @returns {import('../../application/ports/stateRepository.js').StateRepository}
  */
-export function createLocalStorageRepository() {
+export function createLocalStorageRepository({ onSaveError, canWrite } = {}) {
   function load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -21,7 +21,9 @@ export function createLocalStorageRepository() {
       if (Array.isArray(parsed.schedule)) {
         parsed.schedule.forEach(day => {
           if (day.date && typeof day.date === 'string') {
-            day.date = new Date(day.date + 'T00:00:00');
+            day.date = day.date.includes('T')
+              ? new Date(day.date)
+              : new Date(day.date + 'T00:00:00');
           }
         });
       }
@@ -33,11 +35,21 @@ export function createLocalStorageRepository() {
     }
   }
 
+  /**
+   * @returns {boolean} false se a gravação falhou (quota excedida, modo
+   *   privado...) e avisa onSaveError (aviso central, AUD-06). Quem precisa
+   *   garantir consistência (conclusão de sessão, XP, nome/classe) usa o
+   *   retorno para não aplicar a mudança em memória.
+   */
   function save(state) {
+    // AUD-05: só a aba que tem o controle grava (sem aviso: a tela de pausa explica).
+    if (canWrite && !canWrite()) return false;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
     } catch {
-      // quota excedida ou modo privado — ignora silenciosamente
+      onSaveError?.(STORAGE_KEY);
+      return false;
     }
   }
 

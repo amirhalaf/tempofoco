@@ -68,7 +68,7 @@ export function createScheduleRenderer({ getState, timerDriver, sessionRenderer 
       const card = document.createElement('div');
       card.className = 'day-card' + (isToday ? ' today' : '');
       card.innerHTML = `
-        <div class="day-head" onclick="toggleDay(this)">
+        <div class="day-head" role="button" tabindex="0" aria-expanded="true" onclick="toggleDay(this)">
           <div class="day-info">
             <div class="day-num">${idx + 1}</div>
             <div>
@@ -83,7 +83,10 @@ export function createScheduleRenderer({ getState, timerDriver, sessionRenderer 
         </div>
         <div class="day-body">${sessionsHtml}</div>`;
 
-      if (!isToday && !isPast && idx > 0) card.classList.add('collapsed');
+      if (!isToday && !isPast && idx > 0) {
+        card.classList.add('collapsed');
+        card.querySelector('.day-head').setAttribute('aria-expanded', 'false');   // AUD-09
+      }
       dayList.appendChild(card);
     });
 
@@ -133,8 +136,10 @@ export function createScheduleRenderer({ getState, timerDriver, sessionRenderer 
 
     const reschedBadge  = session.rescheduled
       ? `<span class="ses-badge sb-resched">📋 Reposição</span>` : '';
-    const rescheduleBtn = isMissed
-      ? `<button class="resched-btn" onclick="rescheduleSession('${session.id}')">↩ Tentar novamente</button>` : '';
+    // No máximo uma reposição por sessão (AUD-02): sem botão quando ela já existe.
+    const hasReplacement = state.schedule.some(d => d.sessions.some(s => s.reschedFromId === session.id));
+    const rescheduleBtn = isMissed && !hasReplacement
+      ?`<button class="resched-btn" onclick="rescheduleSession('${session.id}')">↩ Tentar novamente</button>` : '';
 
     const durMins = session.sessionMins || state.cfg.sessionMins || 25;
     const usePomo = state.cfg.usePomodoro !== false;
