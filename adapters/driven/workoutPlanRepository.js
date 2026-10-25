@@ -4,7 +4,7 @@
  * bookRepository.js/reviewRepository.js (cada agregado, sua própria chave).
  * Armazena: { plans: WorkoutPlan[] }
  */
-export function createWorkoutPlanRepository() {
+export function createWorkoutPlanRepository({ onSaveError } = {}) {
   const KEY = 'musculacao_fichas_v1';
 
   function load() {
@@ -16,10 +16,15 @@ export function createWorkoutPlanRepository() {
     }
   }
 
+  /** @returns {boolean} false se a gravação falhou (avisa onSaveError — AUD-06). */
   function save(data) {
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
-    } catch {}
+      return true;
+    } catch {
+      onSaveError?.(KEY);
+      return false;
+    }
   }
 
   return { load, save };

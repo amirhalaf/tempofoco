@@ -4,6 +4,7 @@ import {
   getGoalBookIds, addBookToGoal, removeBookFromGoal, calcGoalShelfStats,
 }                                                             from '../../domain/services/annualGoalShelf.js';
 import { isValidImageUrl, asArray }                          from '../../shared/utils.js';
+import { compensateFailedXp }                                from './xpCompensation.js';
 
 const DEFAULT_ANNUAL_GOAL = 12;
 
@@ -36,16 +37,30 @@ export function makeBookUseCases({ repository, playerUC, notifier }) {
     return data;
   }
 
+  /** @returns {boolean} false se a gravação falhou (o aviso vem do repositório). */
   function _save(data) {
-    repository.save(data);
+    return repository.save(data) !== false;
   }
 
-  /** Concede o bônus de conclusão (uma vez por livro) e notifica o jogador. */
-  function _grantCompletionBonus(book) {
-    const bonus = calcBookCompletionBonus();
+  /**
+   * Grava o livro alterado e, se ele acabou de ser concluído, concede o bônus
+   * (AUD-06). Sem o livro gravado, nada é concedido; se o XP falhar, o livro
+   * volta a como estava (compensação) e o bônus continua disponível.
+   */
+  function _saveAndReward(previous, data, book, bonusAwarded) {
+    if (!_save(data)) return { saved: false, bonusAwarded: false };
+    if (!bonusAwarded) return { saved: true, bonusAwarded: false };
+
+    const bonus    = calcBookCompletionBonus();
     const xpResult = playerUC.addXp(bonus);
+    if (xpResult?.saved === false) {
+      return {
+        bonusAwarded: false,
+        ...compensateFailedXp({ repository, previous, notifier, undone: 'A conclusão do livro foi desfeita — tente de novo.' }),
+      };
+    }
     notifier.notify(`📚 "${book.title}" concluído! +${bonus} XP 🎉`, 'ok');
-    return xpResult;
+    return { saved: true, bonusAwarded: true, xpResult };
   }
 
   /** Retorna todos os livros (lista completa). */
@@ -59,7 +74,7 @@ export function makeBookUseCases({ repository, playerUC, notifier }) {
     return books[books.length - 1] ?? null;
   }
 
-  /** Adiciona novo livro. */
+  /** Adiciona novo livro. @returns {object|null} null se a gravação falhou */
   function addBook({ title, totalPages, author, coverUrl }) {
     const data = _load();
     const book = createBook({
@@ -69,8 +84,7 @@ export function makeBookUseCases({ repository, playerUC, notifier }) {
       coverUrl: isValidImageUrl(coverUrl) ? coverUrl : '',
     });
     data.books.push(book);
-    _save(data);
-    return book;
+    return _save(data) ? book : null;
   }
 
   /** Remove livro pelo id. */
@@ -85,45 +99,40 @@ export function makeBookUseCases({ repository, playerUC, notifier }) {
    * Se totalPages for atingido, marca como concluído e concede o bônus de
    * XP de conclusão — uma única vez por livro (domain/bookProgressCalculator
    * garante a idempotência via book.xpBonusClaimed).
-   * @returns {{ book: object|null, completed: boolean, bonusAwarded: boolean, xpResult?: object }}
+   * @returns {{ book: object|null, completed: boolean, bonusAwarded: boolean, xpResult?: object,
+   *             saved?: boolean, inconsistent?: boolean }} saved:false → nada mudou (AUD-06)
    */
   function addPages(bookId, pages) {
     if (!pages || pages <= 0) return { book: null, completed: false, bonusAwarded: false };
+    const previous = _load();
     const data = _load();
     const book = data.books.find(b => b.id === bookId);
     if (!book) return { book: null, completed: false, bonusAwarded: false };
 
     const result = applyPages(book, pages);
     Object.assign(book, result.book);
-    _save(data);
-
-    if (result.bonusAwarded) {
-      const xpResult = _grantCompletionBonus(book);
-      return { book, completed: true, bonusAwarded: true, xpResult };
-    }
-    return { book, completed: result.completed, bonusAwarded: false };
+    const r = _saveAndReward(previous, data, book, result.bonusAwarded);
+    if (!r.saved) return { book: null, completed: false, ...r };
+    return { book, completed: result.completed, ...r };
   }
 
   /**
    * Troca o status manualmente (quero_ler | reading | done | abandonado).
    * Marcar como 'done' passa pela mesma regra de conclusão do addPages —
    * não é possível ganhar o bônus de novo saindo e voltando para 'done'.
-   * @returns {{ book: object|null, bonusAwarded: boolean, xpResult?: object }}
+   * @returns {{ book: object|null, bonusAwarded: boolean, xpResult?: object,
+   *             saved?: boolean, inconsistent?: boolean }} saved:false → nada mudou (AUD-06)
    */
   function setStatus(id, newStatus) {
+    const previous = _load();
     const data = _load();
     const book = data.books.find(b => b.id === id);
     if (!book) return { book: null, bonusAwarded: false };
 
     const result = applyStatusChange(book, newStatus);
     Object.assign(book, result.book);
-    _save(data);
-
-    if (result.bonusAwarded) {
-      const xpResult = _grantCompletionBonus(book);
-      return { book, bonusAwarded: true, xpResult };
-    }
-    return { book, bonusAwarded: false };
+    const r = _saveAndReward(previous, data, book, result.bonusAwarded);
+    return { book: r.saved ? book : null, ...r };
   }
 
   /** Define a avaliação pessoal (1-5 estrelas) ou limpa (null). */

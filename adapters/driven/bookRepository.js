@@ -2,7 +2,7 @@
  * Repositório de livros da Biblioteca.
  * Armazena: { books: Book[], annualGoal: number }
  */
-export function createBookRepository() {
+export function createBookRepository({ onSaveError } = {}) {
   const KEY = 'biblioteca_v1';
 
   function load() {
@@ -14,10 +14,15 @@ export function createBookRepository() {
     }
   }
 
+  /** @returns {boolean} false se a gravação falhou (avisa onSaveError — AUD-06). */
   function save(data) {
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
-    } catch {}
+      return true;
+    } catch {
+      onSaveError?.(KEY);
+      return false;
+    }
   }
 
   return { load, save };

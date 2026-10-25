@@ -11,7 +11,7 @@ const STORAGE_KEY = 'sched_v2';
  *
  * @returns {import('../../application/ports/stateRepository.js').StateRepository}
  */
-export function createLocalStorageRepository() {
+export function createLocalStorageRepository({ onSaveError } = {}) {
   function load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -37,14 +37,16 @@ export function createLocalStorageRepository() {
 
   /**
    * @returns {boolean} false se a gravação falhou (quota excedida, modo
-   *   privado...). Quem precisa garantir consistência (conclusão de sessão +
-   *   XP, AUD-02) usa o retorno para desfazer o estado em memória.
+   *   privado...) e avisa onSaveError (aviso central, AUD-06). Quem precisa
+   *   garantir consistência (conclusão de sessão, XP, nome/classe) usa o
+   *   retorno para não aplicar a mudança em memória.
    */
   function save(state) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       return true;
     } catch {
+      onSaveError?.(STORAGE_KEY);
       return false;
     }
   }

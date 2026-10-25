@@ -3,7 +3,7 @@
  * Cada hábito usa sua própria chave de storage (definida em HABIT_CONFIGS[x].storageKey).
  * @param {string} storageKey
  */
-export function createHabitRepository(storageKey) {
+export function createHabitRepository(storageKey, { onSaveError } = {}) {
   function load() {
     try {
       const raw = localStorage.getItem(storageKey);
@@ -13,10 +13,15 @@ export function createHabitRepository(storageKey) {
     }
   }
 
+  /** @returns {boolean} false se a gravação falhou (avisa onSaveError — AUD-06). */
   function save(data) {
     try {
       localStorage.setItem(storageKey, JSON.stringify(data));
-    } catch {}
+      return true;
+    } catch {
+      onSaveError?.(storageKey);
+      return false;
+    }
   }
 
   return { load, save };

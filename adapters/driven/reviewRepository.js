@@ -3,7 +3,7 @@
  * Chave separada de `biblioteca_v1` — mesmo padrão de `calendarRepository.js`.
  * Armazena: { reviews: Review[] }
  */
-export function createReviewRepository() {
+export function createReviewRepository({ onSaveError } = {}) {
   const KEY = 'biblioteca_resenhas_v1';
 
   function load() {
@@ -15,10 +15,15 @@ export function createReviewRepository() {
     }
   }
 
+  /** @returns {boolean} false se a gravação falhou (avisa onSaveError — AUD-06). */
   function save(data) {
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
-    } catch {}
+      return true;
+    } catch {
+      onSaveError?.(KEY);
+      return false;
+    }
   }
 
   return { load, save };

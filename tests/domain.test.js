@@ -3352,6 +3352,299 @@ console.log('\n[AUD-02 identidade de sessão / XP único / reposição única]')
   });
 }
 
+// ── AUD-06: falhas de gravação explícitas e integridade do XP ───────────────
+console.log('\n[AUD-06 falhas de gravação / integridade do XP]');
+{
+  const driven = await import('../adapters/driven/index.js');
+  const { makePlayerUseCases } = await import('../application/useCases/playerUseCases.js');
+  const clone = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
+  const totalXp = p => p.level * (p.level - 1) / 2 * 100 + p.xp;
+
+  // localStorage falso: setItem lança para as chaves em `failing`.
+  function withFakeStorage(failing, fn) {
+    const original = globalThis.localStorage;
+    const store = {};
+    globalThis.localStorage = {
+      getItem: k => (k in store ? store[k] : null),
+      setItem: (k, v) => { if (failing.has(k)) throw new Error('QuotaExceededError'); store[k] = String(v); },
+    };
+    try { return fn(store); } finally { globalThis.localStorage = original; }
+  }
+
+  const REPOS = [
+    ['sched_v2',                 o => driven.createLocalStorageRepository(o),        { player: { level: 1, xp: 0 } }],
+    ['habit_water_v1',           o => driven.createHabitRepository('habit_water_v1', o), { logs: [] }],
+    ['biblioteca_v1',            o => driven.createBookRepository(o),                { books: [] }],
+    ['biblioteca_resenhas_v1',   o => driven.createReviewRepository(o),              { reviews: [] }],
+    ['musculacao_exercicios_v1', o => driven.createExerciseRepository(o),            { custom: [] }],
+    ['musculacao_fichas_v1',     o => driven.createWorkoutPlanRepository(o),         { plans: [] }],
+    ['musculacao_sessoes_v1',    o => driven.createWorkoutSessionRepository(o),      { sessions: [] }],
+    ['calendar_v1',              o => driven.createCalendarRepository(o),            []],
+  ];
+
+  for (const [key, make, sample] of REPOS) {
+    test(`repositório ${key}: falha de gravação devolve false e avisa onSaveError uma vez`, () => {
+      const calls = [];
+      withFakeStorage(new Set([key]), (store) => {
+        const repo = make({ onSaveError: k => calls.push(k) });
+        assert.equal(repo.save(sample), false);
+        assert.equal(store[key], undefined);
+      });
+      assert.deepEqual(calls, [key]);
+    });
+
+    test(`repositório ${key}: gravação normal devolve true, grava e não avisa`, () => {
+      const calls = [];
+      withFakeStorage(new Set(), (store) => {
+        const repo = make({ onSaveError: k => calls.push(k) });
+        assert.equal(repo.save(sample), true);
+        assert.deepEqual(JSON.parse(store[key]), sample);
+      });
+      assert.deepEqual(calls, []);
+    });
+  }
+
+  // ── Repositórios falsos para os casos de uso ──────────────────────────────
+  /** Repositório de chave única; `failOn` = números das chamadas a save() que falham (1, 2, ...). */
+  function fakeRepo(initial = null, failOn = []) {
+    const r = { data: clone(initial), calls: 0, failOn: new Set(failOn), failAll: false };
+    r.load = () => clone(r.data);
+    r.save = (d) => { r.calls++; if (r.failAll || r.failOn.has(r.calls)) return false; r.data = clone(d); return true; };
+    return r;
+  }
+  function playerCtx({ failAll = false } = {}) {
+    let state = { player: { name: 'Ana', playerClass: 'mago', level: 1, xp: 0, hasChosenClass: true } };
+    const sched = fakeRepo(state);
+    sched.failAll = failAll;
+    const notes = [];
+    const notifier = { notify: (m, t) => notes.push({ m, t }) };
+    const playerUC = makePlayerUseCases({ getState: () => state, setState: n => { state = n; }, repository: sched, notifier });
+    return { playerUC, sched, notes, notifier, xp: () => totalXp(state.player), state: () => state };
+  }
+  const WATER = HABIT_CONFIGS.water;
+  const habitWith = (habitRepo, p) => makeHabitUseCases({ repository: habitRepo, config: WATER, playerUC: p.playerUC, notifier: p.notifier });
+
+  // ── playerUC ───────────────────────────────────────────────────────────────
+  test('addXp: falha ao gravar não muda o XP em memória nem anuncia level up', () => {
+    const p = playerCtx({ failAll: true });
+    const r = p.playerUC.addXp(250);
+    assert.equal(r.saved, false);
+    assert.equal(r.gained, 0);
+    assert.equal(p.xp(), 0);
+    assert.equal(p.notes.filter(n => /Level Up/.test(n.m)).length, 0);
+  });
+
+  test('addXp: gravação normal continua concedendo XP e level up', () => {
+    const p = playerCtx();
+    const r = p.playerUC.addXp(150);
+    assert.equal(r.saved, true);
+    assert.equal(r.didLevelUp, true);
+    assert.equal(p.xp(), 150);
+  });
+
+  test('setName/setClass: falha ao gravar não muda o estado e devolve false', () => {
+    const p = playerCtx({ failAll: true });
+    assert.equal(p.playerUC.setName('Beatriz'), false);
+    assert.equal(p.playerUC.setClass('guerreiro'), false);
+    assert.equal(p.state().player.name, 'Ana');
+    assert.equal(p.state().player.playerClass, 'mago');
+  });
+
+  test('setName/setClass: gravação normal devolve true e muda o estado', () => {
+    const p = playerCtx();
+    assert.equal(p.playerUC.setName('Beatriz'), true);
+    assert.equal(p.playerUC.setClass('guerreiro'), true);
+    assert.equal(p.sched.data.player.name, 'Beatriz');
+  });
+
+  // ── Hábitos: adicionar quantidade ──────────────────────────────────────────
+  test('addAmount: falha ao gravar o hábito não concede XP nem anuncia "+XP"', () => {
+    const p = playerCtx();
+    const repo = fakeRepo(null); repo.failAll = true;
+    const uc = habitWith(repo, p);
+    for (let i = 0; i < 4; i++) {
+      const r = uc.addAmount(250);
+      assert.equal(r.saved, false);
+      assert.equal(r.xpGranted, 0);
+    }
+    assert.equal(p.xp(), 0, 'XP repetível sem lançamento gravado');
+    assert.equal(p.notes.filter(n => /\+\d+ XP/.test(n.m)).length, 0);
+  });
+
+  test('addAmount: falha ao gravar o XP desfaz o lançamento (compensação)', () => {
+    const p = playerCtx({ failAll: true });
+    const repo = fakeRepo({ logs: [] });
+    const uc = habitWith(repo, p);
+    const r = uc.addAmount(250);
+    assert.equal(r.saved, false);
+    assert.equal(p.xp(), 0);
+    assert.deepEqual(repo.data.logs, [], 'lançamento desfeito');
+    assert.equal(repo.data.progressCheckpoint ?? 0, 0);
+    assert.equal(p.notes.at(-1).t, 'err');
+  });
+
+  test('addAmount: se a compensação também falha, avisa a inconsistência e não anuncia sucesso', () => {
+    const p = playerCtx({ failAll: true });
+    const repo = fakeRepo({ logs: [] }, [2]);       // 1ª gravação ok, 2ª (compensação) falha
+    const uc = habitWith(repo, p);
+    const r = uc.addAmount(250);
+    assert.equal(r.saved, false);
+    assert.equal(r.inconsistent, true);
+    assert.equal(p.xp(), 0);
+    assert.equal(p.notes.at(-1).t, 'err');
+    assert.match(p.notes.at(-1).m, /inconsist/i);
+    assert.equal(p.notes.filter(n => /\+\d+ XP/.test(n.m)).length, 0);
+  });
+
+  test('addAmount: gravação normal mantém lançamento e XP de progresso', () => {
+    const p = playerCtx();
+    const repo = fakeRepo(null);
+    const r = habitWith(repo, p).addAmount(500);
+    assert.equal(r.saved, true);
+    assert.equal(r.xpGranted, 10);
+    assert.equal(p.xp(), 10);
+    assert.equal(repo.data.logs.length, 1);
+  });
+
+  // ── Hábitos: resgate ───────────────────────────────────────────────────────
+  const metGoal = () => {
+    const p = playerCtx();
+    const repo = fakeRepo(null);
+    habitWith(repo, p).addAmount(2000);
+    return { repo, before: p.xp() };
+  };
+
+  test('claimReward: falha ao gravar o hábito não concede XP', () => {
+    const { repo, before } = metGoal();
+    const p = playerCtx();
+    repo.failAll = true;
+    const r = habitWith(repo, p).claimReward();
+    assert.equal(r.success, false);
+    assert.equal(r.saved, false);
+    assert.equal(p.xp(), 0);
+    assert.ok(before > 0);
+  });
+
+  test('claimReward: falha ao gravar o XP desfaz o resgate e permite resgatar depois', () => {
+    const { repo } = metGoal();
+    const p = playerCtx({ failAll: true });
+    const uc = habitWith(repo, p);
+    const r = uc.claimReward();
+    assert.equal(r.success, false);
+    assert.equal(r.saved, false);
+    assert.equal(repo.data.claimedDate, null, 'resgate desfeito');
+    assert.equal(repo.data.streak ?? 0, 0);
+    assert.equal(p.xp(), 0);
+    assert.equal(p.notes.filter(n => /Missão concluída/.test(n.m)).length, 0);
+    p.sched.failAll = false;                         // armazenamento volta
+    const again = uc.claimReward();
+    assert.equal(again.success, true);
+    assert.equal(p.xp(), WATER.xpBase);
+  });
+
+  test('claimReward: se a compensação também falha, avisa a inconsistência', () => {
+    const { repo } = metGoal();
+    const p = playerCtx({ failAll: true });
+    repo.calls = 0; repo.failOn = new Set([2]);       // resgate grava, compensação falha
+    const r = habitWith(repo, p).claimReward();
+    assert.equal(r.success, false);
+    assert.equal(r.inconsistent, true);
+    assert.match(p.notes.at(-1).m, /inconsist/i);
+    assert.equal(p.notes.filter(n => /Missão concluída/.test(n.m)).length, 0);
+  });
+
+  test('claimReward: gravação normal continua resgatando uma vez', () => {
+    const { repo } = metGoal();
+    const p = playerCtx();
+    const uc = habitWith(repo, p);
+    assert.equal(uc.claimReward().success, true);
+    assert.equal(uc.claimReward().success, false);
+    assert.equal(p.xp(), WATER.xpBase);
+  });
+
+  // ── Biblioteca: salvar livro e bônus de conclusão ──────────────────────────
+  const bookWith = (repo, p) => makeBookUseCases({ repository: repo, playerUC: p.playerUC, notifier: p.notifier });
+
+  test('addBook: falha ao gravar devolve null (sem livro "fantasma")', () => {
+    const p = playerCtx();
+    const repo = fakeRepo(null); repo.failAll = true;
+    assert.equal(bookWith(repo, p).addBook({ title: 'Dom Casmurro', totalPages: 200 }), null);
+  });
+
+  test('addPages: falha ao gravar o livro não concede bônus', () => {
+    const p = playerCtx();
+    const repo = fakeRepo(null);
+    const uc = bookWith(repo, p);
+    const book = uc.addBook({ title: 'Curto', totalPages: 10 });
+    repo.failAll = true;
+    const r = uc.addPages(book.id, 10);
+    assert.equal(r.saved, false);
+    assert.equal(r.bonusAwarded, false);
+    assert.equal(p.xp(), 0);
+  });
+
+  test('bônus de conclusão: falha ao gravar o XP desfaz a conclusão do livro (compensação)', () => {
+    const p = playerCtx();
+    const repo = fakeRepo(null);
+    const uc = bookWith(repo, p);
+    const book = uc.addBook({ title: 'Curto', totalPages: 10 });
+    p.sched.failAll = true;
+    const r = uc.setStatus(book.id, 'done');
+    assert.equal(r.saved, false);
+    assert.equal(r.bonusAwarded, false);
+    const stored = repo.data.books[0];
+    assert.equal(stored.status, 'reading');
+    assert.equal(stored.xpBonusClaimed, false);
+    assert.equal(p.notes.filter(n => /concluído! \+/.test(n.m)).length, 0);
+    p.sched.failAll = false;
+    assert.equal(uc.setStatus(book.id, 'done').bonusAwarded, true, 'bônus continua disponível');
+    assert.equal(p.xp(), 100);
+  });
+
+  test('bônus de conclusão: se a compensação também falha, avisa a inconsistência', () => {
+    const p = playerCtx();
+    const repo = fakeRepo(null);
+    const uc = bookWith(repo, p);
+    const book = uc.addBook({ title: 'Curto', totalPages: 10 });
+    p.sched.failAll = true;
+    repo.calls = 0; repo.failOn = new Set([2]);
+    const r = uc.addPages(book.id, 10);
+    assert.equal(r.bonusAwarded, false);
+    assert.equal(r.inconsistent, true);
+    assert.match(p.notes.at(-1).m, /inconsist/i);
+  });
+
+  test('bônus de conclusão: gravação normal concede uma vez', () => {
+    const p = playerCtx();
+    const repo = fakeRepo(null);
+    const uc = bookWith(repo, p);
+    const book = uc.addBook({ title: 'Curto', totalPages: 10 });
+    assert.equal(uc.addPages(book.id, 10).bonusAwarded, true);
+    assert.equal(uc.setStatus(book.id, 'done').bonusAwarded, false);
+    assert.equal(p.xp(), 100);
+  });
+
+  // ── Aviso central ──────────────────────────────────────────────────────────
+  const alertMod = await import('../adapters/driven/storageFailureAlert.js').catch(() => ({}));
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  async function testAsync(name, fn) {
+    try { await fn(); console.log(`  ✓ ${name}`); passed++; }
+    catch (err) { console.error(`  ✗ ${name}`); console.error(`    ${err.message}`); failed++; }
+  }
+
+  await testAsync('aviso central: várias falhas na mesma operação geram um único aviso', async () => {
+    if (!alertMod.createStorageFailureAlert) throw new Error('createStorageFailureAlert não existe');
+    const notes = [];
+    const alert = alertMod.createStorageFailureAlert({ notify: (m, t) => notes.push({ m, t }) });
+    alert.onSaveError('a'); alert.onSaveError('b'); alert.onSaveError('a');
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].t, 'err');
+    await tick();
+    alert.onSaveError('a');                          // operação seguinte avisa de novo
+    assert.equal(notes.length, 2);
+  });
+}
+
 // ── Sumário ──────────────────────────────────────────────────────────────────
 const total = passed + failed;
 console.log(`\n${total} testes: ${passed} ✓  ${failed} ✗`);

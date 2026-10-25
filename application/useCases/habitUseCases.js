@@ -6,6 +6,7 @@ import {
 import { calcXpReward, calcProgressXp } from '../../domain/services/xpCalculator.js';
 import { createHabitLog } from '../../domain/entities/habitLog.js';
 import { repairUtcShiftedHabitDates } from '../../domain/services/habitDateRepair.js';
+import { compensateFailedXp } from './xpCompensation.js';
 import { fmtD, asArray }  from '../../shared/utils.js';
 
 /**
@@ -65,6 +66,10 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
    *   Regra #15). Água/academia/creatina nunca passam isso — comportamento
    *   idêntico ao de antes. Puramente informativo: não entra em
    *   calcProgressXp/calcXpReward nem em nenhum cálculo de XP/ofensiva.
+   *   `silent` (opcional) suprime só o toast "+N XP" (o XP é concedido igual),
+   *   para não cobrir um aviso mais importante da mesma ação.
+   * @returns {{ data, xpGranted:number, saved:boolean, inconsistent?:boolean }}
+   *   saved:false → nada foi registrado nem concedido (AUD-06)
    */
   function addAmount(amount, meta = {}) {
     const today  = fmtD(new Date());
@@ -84,14 +89,20 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
       progressCheckpointDate: today,
       progressCheckpoint:     newCheckpoint,
     };
-    repository.save(updated);
+    // AUD-06: sem o lançamento gravado, nenhum XP (senão seria repetível).
+    if (repository.save(updated) === false) return { data, xpGranted: 0, saved: false };
 
     if (xp > 0) {
-      playerUC.addXp(xp);
-      notifier.notify(`${config.icon} +${xp} XP`, 'ok');
+      if (playerUC.addXp(xp)?.saved === false) {
+        return {
+          data, xpGranted: 0,
+          ...compensateFailedXp({ repository, previous: data, notifier, undone: 'O lançamento foi desfeito — tente de novo.' }),
+        };
+      }
+      if (!meta.silent) notifier.notify(`${config.icon} +${xp} XP`, 'ok');
     }
 
-    return { data: updated, xpGranted: xp };
+    return { data: updated, xpGranted: xp, saved: true };
   }
 
   /** Remove um lançamento. O estado de claim permanece intacto. */
@@ -105,7 +116,8 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
   /**
    * Único ponto de concessão de XP e progressão de streak.
    * Só executa se a meta efetiva estiver atingida e ainda não foi claimed hoje.
-   * @returns {{ success:boolean, xp?:number, xpResult?:object }}
+   * @returns {{ success:boolean, xp?:number, xpResult?:object, saved?:boolean, inconsistent?:boolean }}
+   *   saved:false → o resgate não ficou gravado e nenhum XP foi concedido (AUD-06)
    */
   function claimReward() {
     const today    = fmtD(new Date());
@@ -128,10 +140,16 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
       completedDates:    [...(data.completedDates ?? []), today],
     };
 
-    repository.save(updated);
+    if (repository.save(updated) === false) return { success: false, saved: false };
     const xpResult = playerUC.addXp(xp);
+    if (xpResult?.saved === false) {
+      return {
+        success: false,
+        ...compensateFailedXp({ repository, previous: data, notifier, undone: 'O resgate foi desfeito — tente de novo.' }),
+      };
+    }
     notifier.notify(`${config.icon} Missão concluída! +${xp} XP 🎯`, 'ok');
-    return { success: true, xp, xpResult };
+    return { success: true, xp, xpResult, saved: true };
   }
 
   /** Persiste meta diária personalizada dentro de settings. */

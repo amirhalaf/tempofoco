@@ -19,6 +19,7 @@ import {
   createExerciseRepository,
   createWorkoutPlanRepository,
   createWorkoutSessionRepository,
+  createStorageFailureAlert,
 } from './adapters/driven/index.js';
 
 import {
@@ -84,19 +85,22 @@ const setState = (next) => { _state = next; };
 
 // ── Infraestrutura ────────────────────────────────────────────────────────────
 
-const repository  = createLocalStorageRepository();
 const notifier    = createDomNotifier();
+// AUD-06: todo repositório avisa (uma vez por operação) quando o navegador
+// recusa uma gravação — nenhuma falha de gravação fica silenciosa.
+const storage     = { onSaveError: createStorageFailureAlert(notifier).onSaveError };
+const repository  = createLocalStorageRepository(storage);
 const timer       = createIntervalTimerDriver();
-const calRepo     = createCalendarRepository();
-const waterRepo    = createHabitRepository(HABIT_CONFIGS.water.storageKey);
-const leituraRepo  = createHabitRepository(HABIT_CONFIGS.leitura.storageKey);
-const academiaRepo = createHabitRepository(HABIT_CONFIGS.academia.storageKey);
-const creatinaRepo = createHabitRepository(HABIT_CONFIGS.creatina.storageKey);
-const bookRepo     = createBookRepository();
-const reviewRepo   = createReviewRepository();
-const planRepo     = createWorkoutPlanRepository();
-const exerciseRepo = createExerciseRepository();
-const sessionRepo  = createWorkoutSessionRepository();
+const calRepo     = createCalendarRepository(storage);
+const waterRepo    = createHabitRepository(HABIT_CONFIGS.water.storageKey, storage);
+const leituraRepo  = createHabitRepository(HABIT_CONFIGS.leitura.storageKey, storage);
+const academiaRepo = createHabitRepository(HABIT_CONFIGS.academia.storageKey, storage);
+const creatinaRepo = createHabitRepository(HABIT_CONFIGS.creatina.storageKey, storage);
+const bookRepo     = createBookRepository(storage);
+const reviewRepo   = createReviewRepository(storage);
+const planRepo     = createWorkoutPlanRepository(storage);
+const exerciseRepo = createExerciseRepository(storage);
+const sessionRepo  = createWorkoutSessionRepository(storage);
 
 
 // ── Use cases ─────────────────────────────────────────────────────────────────
@@ -684,7 +688,15 @@ window.stopPomodoro      = ()         => {
 // Jogador / Classe
 window.openClassPicker  = () => { document.getElementById('class-picker-modal').style.display = 'flex'; };
 window.closeClassPicker = () => { document.getElementById('class-picker-modal').style.display = ''; };
-window.selectClass      = (cls) => { playerUC.setClass(cls); playerRend.render(); emblemRend.render(); window.closeClassPicker(); };
+// Se a classe não for gravada (AUD-06), nada muda na tela e o aviso de erro
+// aparece. O seletor fecha mesmo assim: ele não tem botão de fechar, e com o
+// armazenamento bloqueado (AUD-07) prenderia a pessoa. Sem classe gravada, ele
+// reaparece no próximo carregamento.
+window.selectClass      = (cls) => {
+  playerUC.setClass(cls);
+  playerRend.render(); emblemRend.render();
+  window.closeClassPicker();
+};
 
 // Diário de Estudos
 window.diaryAdd        = () => { const ta = document.getElementById('diary-input'); diaryRend.addEntry(ta?.value || ''); if (ta) ta.value = ''; };
@@ -766,8 +778,9 @@ window.habitClaim = (habitId) => {
   if (cfg.mode === 'boolean') {
     const data = uc.getData();
     const todayAmt = calcTodayAmount(data.logs, fmtD(new Date()));
-    if (todayAmt < data.goalAmount) {
-      uc.addAmount(1);
+    if (todayAmt < data.goalAmount && uc.addAmount(1).saved === false) {
+      _habitEntries.forEach(({ rend }) => rend.render());
+      return;                                // nada gravado: não tenta resgatar (AUD-06)
     }
   }
   const { success, xpResult } = uc.claimReward();
@@ -853,10 +866,12 @@ window.bibSaveBook    = () => {
   const pages    = document.getElementById('bib-form-pages')?.value  || '';
   const author   = document.getElementById('bib-form-author')?.value || '';
   const coverUrl = document.getElementById('bib-form-cover')?.value  || '';
-  if (!readingVC.saveBook(title, pages, author, coverUrl)) {
+  const saved = readingVC.saveBook(title, pages, author, coverUrl);
+  if (saved === false) {
     notifier.notify('Preencha título e número de páginas.', 'err');
     return;
   }
+  if (saved === null) return;   // gravação falhou: o aviso já apareceu e o formulário continua aberto
   leituraRend.render(); // "livro atual" na aside pode ter mudado
 };
 window.bibEditBook  = (id) => readingVC.openEditForm(id);
@@ -944,13 +959,17 @@ window.bibAddPages = (bookId, pages) => {
   const book      = bookUC.getBooks().find((b) => b.id === bookId);
   const realPages = calcPagesToApply(book, pages);
 
-  // Sincroniza a meta diária primeiro: se o livro também completar (bônus de
-  // conclusão), o toast do bônus — mais raro e importante — é o que fica
-  // visível por último (o toast é único, sem fila).
+  // AUD-06: o livro é gravado primeiro. Se a gravação do livro (ou do bônus)
+  // falhar, nada muda e as páginas também não entram no hábito "Leitura".
+  // Com o livro gravado, sincroniza a meta diária; `silent` quando o livro
+  // acabou de ser concluído, para o toast do bônus — mais raro e importante —
+  // continuar visível (o toast é único, sem fila).
   // sourceBookId é só informativo (Diário do Leitor, Regra #15) — não entra
   // em nenhum cálculo de XP/checkpoint/ofensiva.
-  if (realPages > 0) leituraUC.addAmount(realPages, { sourceBookId: bookId });
-  const { bonusAwarded, xpResult } = bookUC.addPages(bookId, pages);
+  const { bonusAwarded, xpResult, saved } = bookUC.addPages(bookId, pages);
+  if (saved !== false && realPages > 0) {
+    leituraUC.addAmount(realPages, { sourceBookId: bookId, silent: bonusAwarded });
+  }
   leituraRend.render();
   readingVC.render();
   _renderInicioHabitsIfActive();
@@ -1163,8 +1182,8 @@ window.mscDiscardSession = (id) => {
 function _claimAcademiaForSession() {
   const data = academiaUC.getData();
   const todayAmt = calcTodayAmount(data.logs, fmtD(new Date()));
-  if (todayAmt < data.goalAmount) {
-    academiaUC.addAmount(1);
+  if (todayAmt < data.goalAmount && academiaUC.addAmount(1).saved === false) {
+    return { success: false, saved: false };
   }
   return academiaUC.claimReward();
 }
@@ -1194,7 +1213,9 @@ function _recoverPendingAcademiaRewards() {
   let lastXpResult = null;
   pending.forEach(({ id }) => {
     try {
-      const { success, xpResult } = _claimAcademiaForSession();
+      const { success, xpResult, saved } = _claimAcademiaForSession();
+      // AUD-06: gravação recusada → continua pendente (tenta de novo no próximo boot).
+      if (saved === false) return;
       workoutSessionUC.markHabitSynced(id);
       if (success) { anyXpGranted = true; lastXpResult = xpResult; }
     } catch {
@@ -1215,9 +1236,15 @@ window.mscFinishSession = (id) => {
 
   if (result.needsHabitSync) {
     try {
-      const { success, xpResult } = _claimAcademiaForSession();
-      workoutSessionVC.markHabitSynced(id);
-      if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
+      const { success, xpResult, saved } = _claimAcademiaForSession();
+      // AUD-06: se a gravação foi recusada, o treino fica pendente de
+      // sincronização (recuperado no próximo boot) em vez de perder a recompensa.
+      if (saved === false) {
+        notifier.notify('Treino finalizado, mas não foi possível salvar a recompensa da Academia — ela será tentada de novo ao reabrir o app.', 'err');
+      } else {
+        workoutSessionVC.markHabitSynced(id);
+        if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
+      }
     } catch (err) {
       notifier.notify('Treino finalizado, mas não foi possível sincronizar com o hábito Academia — reabra e finalize de novo pra tentar outra vez.', 'err');
     }

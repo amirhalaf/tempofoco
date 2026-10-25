@@ -8,3 +8,4 @@ export { createReviewRepository }       from './reviewRepository.js';
 export { createExerciseRepository }     from './exerciseRepository.js';
 export { createWorkoutPlanRepository }  from './workoutPlanRepository.js';
 export { createWorkoutSessionRepository } from './workoutSessionRepository.js';
+export { createStorageFailureAlert }  from './storageFailureAlert.js';

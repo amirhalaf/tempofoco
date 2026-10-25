@@ -763,12 +763,16 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
   function openAddForm() { _addFormOpen = true; _editId = null; render(); }
   function cancelForm()  { _addFormOpen = false; render(); }
 
+  /**
+   * @returns {true|false|null} false = campos inválidos; null = a gravação
+   *   falhou (AUD-06) e o formulário continua aberto com o que foi digitado.
+   */
   function saveBook(title, totalPages, author, coverUrl) {
     const t = (title || '').trim();
     const p = parseInt(totalPages, 10);
     if (!t) return false;
     if (!p || p < 1) return false;
-    bookUC.addBook({ title: t, totalPages: p, author: author || '', coverUrl: coverUrl || '' });
+    if (!bookUC.addBook({ title: t, totalPages: p, author: author || '', coverUrl: coverUrl || '' })) return null;
     _addFormOpen = false;
     render();
     return true;

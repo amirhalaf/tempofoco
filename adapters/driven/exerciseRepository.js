@@ -4,7 +4,7 @@
  * constante e nunca passa por aqui.
  * Armazena: { custom: Exercise[] }
  */
-export function createExerciseRepository() {
+export function createExerciseRepository({ onSaveError } = {}) {
   const KEY = 'musculacao_exercicios_v1';
 
   function load() {
@@ -16,10 +16,15 @@ export function createExerciseRepository() {
     }
   }
 
+  /** @returns {boolean} false se a gravação falhou (avisa onSaveError — AUD-06). */
   function save(data) {
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
-    } catch {}
+      return true;
+    } catch {
+      onSaveError?.(KEY);
+      return false;
+    }
   }
 
   return { load, save };

@@ -7,9 +7,9 @@ const CALENDAR_KEY = 'calendar_v1';
  *
  * Interface:
  *   load()        → CalendarEvent[]
- *   save(events)  → void
+ *   save(events)  → boolean (false se a gravação falhou; avisa onSaveError)
  */
-export function createCalendarRepository() {
+export function createCalendarRepository({ onSaveError } = {}) {
   function load() {
     try {
       const raw = localStorage.getItem(CALENDAR_KEY);
@@ -23,7 +23,13 @@ export function createCalendarRepository() {
   }
 
   function save(events) {
-    try { localStorage.setItem(CALENDAR_KEY, JSON.stringify(events)); } catch {}
+    try {
+      localStorage.setItem(CALENDAR_KEY, JSON.stringify(events));
+      return true;
+    } catch {
+      onSaveError?.(CALENDAR_KEY);
+      return false;
+    }
   }
 
   return { load, save };
