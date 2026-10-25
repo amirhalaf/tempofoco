@@ -3052,6 +3052,306 @@ test('fmtD não muda de dia na virada do ano nem em 31/12 à noite', () => {
   });
 }
 
+// ── AUD-02: identidade de sessão, XP único e reposição única ────────────────
+console.log('\n[AUD-02 identidade de sessão / XP único / reposição única]');
+{
+  const { generateSchedule }     = await import('../domain/services/scheduleGenerator.js');
+  const { makeSessionUseCases }  = await import('../application/useCases/sessionUseCases.js');
+  const { makeScheduleUseCases } = await import('../application/useCases/scheduleUseCases.js');
+  const { XP_CONFIG }            = await import('../shared/constants.js');
+  const ledgerMod = await import('../domain/services/sessionXpLedger.js').catch(() => ({}));
+  const need = (fn, name) => { if (typeof fn !== 'function') throw new Error(`${name} não existe`); return fn; };
+
+  const T1 = { id: '1', name: 'Matemática', hours: 6, priority: 'media', difficulty: 'alta', stages: ['pesquisa', 'leitura', 'escrita', 'revisao'], color: '#a', taskStart: '', deadline: '' };
+  const T2 = { id: '2', name: 'História',   hours: 3, priority: 'baixa', difficulty: 'media', stages: ['leitura', 'revisao'], color: '#b', taskStart: '', deadline: '' };
+  // Janela folgada no futuro: todas as unidades cabem e o "agora" não interfere.
+  const CFG = { start: '2030-01-07', exam: '2030-01-21', sessionMins: 25, breakMins: 5, usePomodoro: true };
+  const gen       = (tasks, cfg = CFG) => generateSchedule({ tasks, routine: [], energy: [], cfg });
+  const sessionsOf = sched => sched.flatMap(d => d.sessions);
+  const keyStage  = sched => Object.fromEntries(sessionsOf(sched).map(s => [s.xpKey, s.stage]));
+  const units     = (t, mins = 25) => Math.ceil(t.hours * 60 / mins);
+  const stageXp   = s => XP_CONFIG.STAGE[s.stage];
+  const totalXp   = p => p.level * (p.level - 1) / 2 * 100 + p.xp;
+  const clone     = o => JSON.parse(JSON.stringify(o));
+  const newKeys   = (oldS, newS) => {
+    for (const s of [...sessionsOf(oldS), ...sessionsOf(newS)]) assert.equal(typeof s.xpKey, 'string', 'sessão sem xpKey');
+    const old = new Set(sessionsOf(oldS).map(s => s.xpKey));
+    return sessionsOf(newS).filter(s => !old.has(s.xpKey));
+  };
+
+  test('gerador: cada sessão tem xpKey "taskId#índice", únicos e cobrindo 0..N-1', () => {
+    const sched = gen([T1, T2]);
+    for (const t of [T1, T2]) {
+      const idx = sessionsOf(sched).filter(s => s.taskId === t.id).map(s => s.xpKey)
+        .map(k => { assert.match(String(k), new RegExp(`^${t.id}#\\d+$`)); return Number(k.split('#')[1]); })
+        .sort((a, b) => a - b);
+      assert.deepEqual(idx, [...Array(units(t)).keys()]);
+    }
+  });
+
+  test('regenerar igual: mesmas chaves, cada uma com a mesma etapa', () => {
+    assert.equal(newKeys(gen([T1, T2]), gen([T1, T2])).length, 0);
+    assert.deepEqual(keyStage(gen([T1, T2])), keyStage(gen([T1, T2])));
+  });
+
+  test('reordenar tarefas não cria chave nova', () => {
+    assert.equal(newKeys(gen([T1, T2]), gen([T2, T1])).length, 0);
+  });
+
+  test('mudar prioridade/dificuldade não cria chave nova', () => {
+    assert.equal(newKeys(gen([T1, T2]), gen([T1, { ...T2, priority: 'alta', difficulty: 'alta' }])).length, 0);
+  });
+
+  test('trocar etapas não cria chave nova', () => {
+    assert.equal(newKeys(gen([T1, T2]), gen([{ ...T1, stages: ['pesquisa', 'escrita'] }, T2])).length, 0);
+  });
+
+  test('mudar a data de início não cria chave nova', () => {
+    assert.equal(newKeys(gen([T1, T2]), gen([T1, T2], { ...CFG, start: '2030-01-09' })).length, 0);
+  });
+
+  test('renomear tarefa não muda as chaves', () => {
+    assert.equal(newKeys(gen([T1, T2]), gen([{ ...T1, name: 'Cálculo' }, T2])).length, 0);
+  });
+
+  test('aumentar horas cria exatamente as unidades novas', () => {
+    const extra = newKeys(gen([T1, T2]), gen([{ ...T1, hours: 8 }, T2]));
+    assert.equal(extra.length, units({ hours: 8 }) - units(T1));
+    assert.ok(extra.every(s => s.taskId === '1'));
+  });
+
+  // ── Use cases com repositório falso ─────────────────────────────────────────
+  const PLAYER0 = { name: 'A', playerClass: 'mago', level: 1, xp: 0, hasChosenClass: true };
+  function harness(initial) {
+    let state = initial;
+    const h = { saveOk: true, saves: [], notes: [] };
+    const repository = { load: () => null, save: (s) => { if (!h.saveOk) return false; h.saves.push(clone(s)); return true; } };
+    const notifier = { notify: (m, t) => h.notes.push({ m, t }) };
+    const timerDriver = { getActiveSessionId: () => null, stop: () => null };
+    const ctx = { getState: () => state, setState: (n) => { state = n; }, repository, notifier };
+    h.sessionUC  = makeSessionUseCases({ ...ctx, timerDriver });
+    h.scheduleUC = makeScheduleUseCases(ctx);
+    Object.defineProperty(h, 'state', { get: () => state });
+    h.sessions = () => sessionsOf(state.schedule);
+    h.xp = () => totalXp(state.player);
+    h.toggle = id => need(h.sessionUC.toggleSession, 'toggleSession')(id);
+    h.timer  = id => need(h.sessionUC.completeFromTimer, 'completeFromTimer')(id);
+    h.completeAll = () => h.sessions().filter(s => state.completions[s.id] !== 'done').forEach(s => h.toggle(s.id));
+    return h;
+  }
+  const generated = (tasks = [T1, T2]) => {
+    const h = harness({ tasks, routine: [], energy: [], cfg: { ...CFG }, schedule: [], completions: {}, schedGenerated: false, currentStep: 1, player: { ...PLAYER0 }, xpAwarded: {} });
+    h.scheduleUC.generate();
+    return h;
+  };
+
+  test('botão: concluir paga o XP da etapa uma vez; ciclar várias vezes não repaga', () => {
+    const h = generated();
+    const s = h.sessions()[0];
+    h.toggle(s.id);
+    assert.equal(h.xp(), stageXp(s));
+    h.toggle(s.id); h.toggle(s.id);                 // missed → pending
+    const r = h.toggle(s.id);                       // done de novo
+    assert.equal(h.state.completions[s.id], 'done');
+    assert.equal(h.xp(), stageXp(s));
+    assert.equal(r.alreadyRewarded, true);
+  });
+
+  test('botão → timer: paga a base no botão e só o bônus no timer', () => {
+    const h = generated();
+    const s = h.sessions()[0];
+    h.toggle(s.id);
+    const r = h.timer(s.id);
+    assert.equal(r.gained, XP_CONFIG.POMODORO_BONUS);
+    assert.equal(h.xp(), stageXp(s) + XP_CONFIG.POMODORO_BONUS);
+    h.timer(s.id);
+    assert.equal(h.xp(), stageXp(s) + XP_CONFIG.POMODORO_BONUS);
+  });
+
+  test('timer → botão: paga base + bônus de uma vez; o botão depois não repaga', () => {
+    const h = generated();
+    const s = h.sessions()[0];
+    h.timer(s.id);
+    assert.equal(h.state.completions[s.id], 'done');
+    assert.equal(h.xp(), stageXp(s) + XP_CONFIG.POMODORO_BONUS);
+    h.toggle(s.id); h.toggle(s.id); h.toggle(s.id);
+    assert.equal(h.xp(), stageXp(s) + XP_CONFIG.POMODORO_BONUS);
+  });
+
+  test('uma conclusão = uma gravação com conclusão, registro e XP juntos', () => {
+    const h = generated();
+    const s = h.sessions()[0];
+    const before = h.saves.length;
+    h.toggle(s.id);
+    assert.equal(h.saves.length, before + 1);
+    const disk = h.saves.at(-1);
+    assert.equal(disk.completions[s.id], 'done');
+    assert.equal(disk.xpAwarded[s.xpKey].base, true);
+    assert.equal(totalXp(disk.player), stageXp(s));
+  });
+
+  test('falha de gravação (botão): estado volta exatamente ao anterior, nada pago, erro avisado', () => {
+    const h = generated();
+    const s = h.sessions()[0];
+    const before = clone(h.state);
+    h.saveOk = false;
+    const r = h.toggle(s.id);
+    assert.equal(r.saved, false);
+    assert.deepEqual(clone(h.state), before);
+    assert.equal(h.notes.at(-1).t, 'err');
+    h.saveOk = true;
+    h.toggle(s.id);
+    assert.equal(h.xp(), stageXp(s));
+    assert.equal(h.saves.at(-1).completions[s.id], 'done');
+  });
+
+  test('falha de gravação (timer): estado volta ao anterior e a sessão continua pagável', () => {
+    const h = generated();
+    const s = h.sessions()[0];
+    const before = clone(h.state);
+    h.saveOk = false;
+    assert.equal(h.timer(s.id).saved, false);
+    assert.deepEqual(clone(h.state), before);
+    h.saveOk = true;
+    h.timer(s.id);
+    assert.equal(h.xp(), stageXp(s) + XP_CONFIG.POMODORO_BONUS);
+  });
+
+  test('reposição herda a chave da original e concluí-la não repaga', () => {
+    const h = generated();
+    const s = h.sessions()[0];
+    h.toggle(s.id); h.toggle(s.id);                 // done → missed (cria reposição)
+    const reps = h.sessions().filter(x => x.reschedFromId === s.id);
+    assert.equal(reps.length, 1);
+    assert.equal(reps[0].xpKey, s.xpKey);
+    const r = h.toggle(reps[0].id);
+    assert.equal(r.alreadyRewarded, true);
+    assert.equal(h.xp(), stageXp(s));
+  });
+
+  test('no máximo uma reposição por sessão (ciclos, "Tentar novamente" e "Reagendar todas")', () => {
+    const h = generated();
+    const s = h.sessions()[0];
+    h.toggle(s.id); h.toggle(s.id);                 // missed + reposição
+    h.toggle(s.id); h.toggle(s.id); h.toggle(s.id); // pending → done → missed de novo
+    h.sessionUC.rescheduleSession(s.id);
+    h.sessionUC.rescheduleAll();
+    assert.equal(h.sessions().filter(x => x.reschedFromId === s.id).length, 1);
+  });
+
+  test('regenerar preserva o registro: concluir tudo de novo não repaga', () => {
+    const h = generated();
+    h.completeAll();
+    const xp = h.xp();
+    assert.ok(xp > 0);
+    h.scheduleUC.generate();
+    assert.deepEqual(h.state.completions, {});
+    h.completeAll();
+    assert.equal(h.xp(), xp);
+  });
+
+  test('regenerar após mudar prioridade, etapas e ordem não repaga', () => {
+    const h = generated();
+    h.completeAll();
+    const xp = h.xp();
+    assert.ok(xp > 0);
+    h.state.tasks = [{ ...T2, priority: 'alta' }, { ...T1, stages: ['pesquisa', 'escrita'], priority: 'alta' }];
+    h.scheduleUC.generate();
+    h.completeAll();
+    assert.equal(h.xp(), xp);
+  });
+
+  test('regenerar após aumentar horas: só as unidades novas pagam', () => {
+    const h = generated();
+    h.completeAll();
+    const xp = h.xp();
+    h.state.tasks = [{ ...T1, hours: 8 }, T2];
+    h.scheduleUC.generate();
+    const fresh = h.sessions().filter(s => s.taskId === '1' && Number(s.xpKey.split('#')[1]) >= units(T1));
+    assert.equal(fresh.length, 5);
+    h.completeAll();
+    assert.equal(h.xp(), xp + fresh.reduce((sum, s) => sum + stageXp(s), 0));
+  });
+
+  // ── Migração de cronogramas antigos (sem xpKey nem xpAwarded) ────────────────
+  function legacyState(tasks = [T1, T2]) {
+    const sched = gen(tasks);
+    const original = Object.fromEntries(sessionsOf(sched).map(s => [s.id, s.xpKey]));
+    for (const d of sched) d.sessions = d.sessions.map(({ xpKey, unitIndex, ...rest }) => rest);
+    const all = sessionsOf(sched);
+    const completions = {};
+    // T1: 3 concluídas + 1 perdida com reposição concluída; T2: 1 concluída
+    const t1 = all.filter(s => s.taskId === '1');
+    const t2 = all.filter(s => s.taskId === '2');
+    [t1[0], t1[2], t1[5], t2[1]].forEach(s => { completions[s.id] = 'done'; });
+    completions[t1[3].id] = 'missed';
+    const rep = { ...t1[3], id: 'r1', rescheduled: true, reschedFromId: t1[3].id, startTime: '22:00', endTime: '22:25' };
+    sched.at(-1).sessions.push(rep);
+    completions.r1 = 'done';
+    const paidKeys = [t1[0], t1[2], t1[5], t2[1], t1[3]].map(s => original[s.id]);
+    const state = { tasks, routine: [], energy: [], cfg: { ...CFG }, schedule: sched, completions, schedGenerated: true, currentStep: 1, player: { ...PLAYER0, xp: 50 } };
+    return { state, original, paidKeys, repOf: t1[3].id };
+  }
+
+  test('migração: reconstrói a chave exata de cada sessão antiga e da reposição', () => {
+    const { state, original, repOf } = legacyState();
+    const h = harness(state);
+    assert.equal(need(h.sessionUC.ensureXpLedger, 'ensureXpLedger')(), true);
+    for (const s of h.sessions()) {
+      assert.equal(s.xpKey, s.id === 'r1' ? original[repOf] : original[s.id]);
+    }
+  });
+
+  test('migração: registro = concluídas + perdidas (base e bônus), uma chave por unidade', () => {
+    const { state, paidKeys } = legacyState();
+    const h = harness(state);
+    h.sessionUC.ensureXpLedger();
+    assert.deepEqual(Object.keys(h.state.xpAwarded).sort(), [...paidKeys].sort());
+    assert.ok(Object.values(h.state.xpAwarded).every(e => e.base === true && e.pomo === true));
+    assert.equal(h.saves.length, 1);
+    assert.equal(h.state.player.xp, 50, 'migração não mexe no XP');
+  });
+
+  test('migração é idempotente e não roda de novo quando o registro já existe', () => {
+    const { state } = legacyState();
+    const h = harness(state);
+    h.sessionUC.ensureXpLedger();
+    const once = clone(h.state);
+    assert.equal(h.sessionUC.ensureXpLedger(), false);
+    assert.deepEqual(clone(h.state), once);
+  });
+
+  test('migração: pendentes continuam pagáveis; concluídas não repagam; regenerar paga só o que faltava', () => {
+    const { state, paidKeys } = legacyState();
+    const h = harness(state);
+    h.sessionUC.ensureXpLedger();
+    const pending = h.sessions().find(s => !h.state.completions[s.id]);
+    h.toggle(pending.id);
+    assert.equal(h.xp(), 50 + stageXp(pending));
+    h.scheduleUC.generate();
+    const owed = h.sessions().filter(s => !paidKeys.includes(s.xpKey) && s.xpKey !== pending.xpKey);
+    const xp = h.xp();
+    h.completeAll();
+    assert.equal(h.xp(), xp + owed.reduce((sum, s) => sum + stageXp(s), 0));
+  });
+
+  test('migração com definição alterada: chaves únicas, contagem preservada, tarefa marcada como aproximada', () => {
+    const { state, paidKeys } = legacyState();
+    state.tasks = [{ ...T1, stages: ['pesquisa', 'escrita'] }, T2];
+    const r = need(ledgerMod.buildLegacyXpLedger, 'buildLegacyXpLedger')(state.schedule, state.tasks, state.completions, 25);
+    const originals = sessionsOf(r.schedule).filter(s => !s.rescheduled);
+    assert.equal(new Set(originals.map(s => s.xpKey)).size, originals.length);
+    assert.equal(Object.keys(r.xpAwarded).length, paidKeys.length);
+    assert.deepEqual(r.approximateTaskIds, ['1']);
+  });
+
+  test('migração em perfil sem cronograma cria registro vazio', () => {
+    const h = harness({ tasks: [], routine: [], energy: [], cfg: { ...CFG }, schedule: [], completions: {}, schedGenerated: false, currentStep: 1, player: { ...PLAYER0 } });
+    assert.equal(need(h.sessionUC.ensureXpLedger, 'ensureXpLedger')(), true);
+    assert.deepEqual(h.state.xpAwarded, {});
+  });
+}
+
 // ── Sumário ──────────────────────────────────────────────────────────────────
 const total = passed + failed;
 console.log(`\n${total} testes: ${passed} ✓  ${failed} ✗`);

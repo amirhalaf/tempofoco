@@ -6,7 +6,7 @@ import { fmtD, raiseUidFloor }            from './shared/index.js';
 import { calcTodayAmount }               from './domain/services/habitStreakCalculator.js';
 import { calcPagesToApply }              from './domain/services/bookProgressCalculator.js';
 import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
-import { DEFAULT_ENERGY_SLOTS, createPlayer, calcSessionXp, PLAYER_CLASSES } from './domain/index.js';
+import { DEFAULT_ENERGY_SLOTS, createPlayer, PLAYER_CLASSES } from './domain/index.js';
 
 import {
   createLocalStorageRepository,
@@ -145,13 +145,9 @@ const timerUC = makeTimerUseCases({
   onTick: (sessionId, remaining) => {
     sessionRend.updateTimerDisplay(sessionId, remaining);
   },
-  onPomoDone: (sessionId) => {
-    const ses = getState().schedule.flatMap(d => d.sessions).find(s => s.id === sessionId);
-    if (ses) {
-      const result = playerUC.addXp(calcSessionXp(ses) + XP_CONFIG.POMODORO_BONUS);
-      playerRend.render();
-      playerRend.showXpFeedback(result);
-    }
+  completeSession: (sessionId) => sessionUC.completeFromTimer(sessionId),
+  onPomoDone: (_sessionId, result) => {
+    _showSessionReward(result);
     schedRend.render();
   },
 });
@@ -651,19 +647,18 @@ window.rescheduleAll = ()  => { sessionUC.rescheduleAll(); schedRend.render(); }
 
 // Sessões
 window.toggleSession = (id) => {
-  const prevDone = getState().completions[id] === 'done';
-  sessionUC.toggleSession(id);
-  const nowDone = getState().completions[id] === 'done';
-  if (!prevDone && nowDone) {
-    const ses = getState().schedule.flatMap(d => d.sessions).find(s => s.id === id);
-    if (ses) {
-      const result = playerUC.addXp(calcSessionXp(ses));
-      playerRend.render();
-      playerRend.showXpFeedback(result);
-    }
-  }
+  _showSessionReward(sessionUC.toggleSession(id));
   schedRend.render();
 };
+
+// Feedback da conclusão de sessão (AUD-02). O aviso de "XP já recebido" só
+// aparece quando a sessão acabou de ser concluída e nada foi pago agora.
+function _showSessionReward(result) {
+  playerRend.render();
+  if (!result?.saved) return;
+  if (result.gained > 0) playerRend.showXpFeedback(result);
+  if (result.alreadyRewarded) notifier.notify('Sessão concluída — o XP desta etapa já tinha sido recebido.', 'ok');
+}
 window.rescheduleSession = (id)       => { sessionUC.rescheduleSession(id); schedRend.render(); };
 window.startPomodoro     = (id, mins) => timerUC.startPomodoro(id, mins);
 window.stopPomodoro      = ()         => {
@@ -1321,6 +1316,8 @@ function _raiseUidFloorFromAuxStorage() {
   _initTheme();
   const saved = repository.load();
   if (saved) setState({ ..._state, ...saved, player: { ...createPlayer(), ...saved.player } });
+  // AUD-02: cria o registro de XP por unidade (uma vez) para estados antigos.
+  sessionUC.ensureXpLedger();
   _raiseUidFloorFromAuxStorage();
   try { _recoverPendingAcademiaRewards(); } catch { /* nunca deve travar o boot por causa disso (ALT-03) */ }
 

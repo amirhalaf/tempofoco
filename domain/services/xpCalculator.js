@@ -19,6 +19,26 @@ export function xpForNextLevel(level) {
 }
 
 /**
+ * Soma XP ao jogador e aplica os level ups (pura — quem chama decide quando
+ * gravar). Usada por playerUseCases.addXp e pela conclusão de sessão, que
+ * precisa gravar XP, conclusão e registro de pagamento numa única operação.
+ * @param {{ level:number, xp:number }} player
+ * @param {number} amount
+ * @returns {{ player:Object, didLevelUp:boolean, newLevel:number }}
+ */
+export function applyXp(player, amount) {
+  let { level, xp } = player;
+  xp += amount;
+  let didLevelUp = false;
+  while (xp >= level * XP_CONFIG.XP_PER_LEVEL) {
+    xp -= level * XP_CONFIG.XP_PER_LEVEL;
+    level++;
+    didLevelUp = true;
+  }
+  return { player: { ...player, level, xp }, didLevelUp, newLevel: level };
+}
+
+/**
  * XP de bônus ao concluir a missão diária de um hábito.
  * Progressivo com streak; limitado a xpMax.
  * @param {number} streak - streak APÓS o incremento

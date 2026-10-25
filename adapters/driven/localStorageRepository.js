@@ -35,11 +35,17 @@ export function createLocalStorageRepository() {
     }
   }
 
+  /**
+   * @returns {boolean} false se a gravação falhou (quota excedida, modo
+   *   privado...). Quem precisa garantir consistência (conclusão de sessão +
+   *   XP, AUD-02) usa o retorno para desfazer o estado em memória.
+   */
   function save(state) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
     } catch {
-      // quota excedida ou modo privado — ignora silenciosamente
+      return false;
     }
   }
 

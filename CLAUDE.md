@@ -65,12 +65,12 @@ Each module has a `CLAUDE.md` with its own rules and responsibilities:
 ## State container (main.js only)
 
 ```js
-let _state = { tasks, routine, energy, cfg, schedule, completions, grades, schedGenerated, currentStep };
+let _state = { tasks, routine, energy, cfg, schedule, completions, grades, schedGenerated, currentStep, player, xpAwarded };
 const getState = () => _state;
 const setState = (next) => { _state = next; };
 ```
 
-All state shape remains identical to the original `S` object in `script.js`.
+State shape extends the original `S` object in `script.js` with `player` (gamification) and `xpAwarded` (`{ [xpKey]: { base, pomo } }`, Rule #21). Sessions carry `xpKey`.
 
 ## Global onclick= handlers
 
@@ -111,3 +111,4 @@ All `onclick="..."` attributes in `index.html` call `window.*` functions. **All*
 | 18 | Workout diary (sessions): snapshot of plan/exercise frozen at session start, never re-read live; only one `em_andamento` session at a time; autosave on every mutation (no batching); `academiaHabitClaimed` is permanent and only set after a habit-sync attempt returns normally (success or `success:false`), never after an unexpected exception — idempotent across reopen/refinish | `workoutSessionStateMachine.js` / `workoutSessionUseCases.js` / `main.js` (`mscFinishSession`) |
 | 19 | Evolution stats: read-only, derived from `finalizado` sessions only, grouped strictly by `exerciseId` (never by name — same-named exercises with different IDs are never combined); series marked `completed:false` are excluded everywhere; load/volume never mixed across units, computed separately per unit and flagged explicitly non-comparable with a reason when units are incompatible or data is missing | `workoutProgressAnalyzer.js` / `workoutProgressUseCases.js` |
 | 20 | Dates are local: `fmtD()` never uses `toISOString()`; old UTC-shifted habit dates are repaired only with per-log `createdAt` evidence, a whole future day at a time, idempotently — never a mass conversion | `shared/utils.js` / `habitDateRepair.js` |
+| 21 | Session XP is paid once per work unit: `xpKey = taskId#unitIndex` (stable across regeneration, reorder, priority/stage/date edits; inherited by the reposição); ledger `xpAwarded[key] = { base, pomo }` pays stage XP and Pomodoro bonus at most once each, in any order; completion + ledger + XP in one save, memory only updated if it succeeded; at most one reposição per session; legacy states migrated once (exact keys when the task definition is unchanged) | `sessionXpLedger.js` / `sessionUseCases.js` |

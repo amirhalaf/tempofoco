@@ -1,5 +1,5 @@
 import { PLAYER_CLASSES } from '../../domain/entities/player.js';
-import { XP_CONFIG }      from '../../shared/constants.js';
+import { applyXp }        from '../../domain/services/xpCalculator.js';
 
 /**
  * @param {{ getState, setState, repository, notifier }} ctx
@@ -12,21 +12,13 @@ export function makePlayerUseCases({ getState, setState, repository, notifier })
    */
   function addXp(amount) {
     const s = getState();
-    let { level, xp } = s.player;
-    xp += amount;
+    const { player, didLevelUp, newLevel } = applyXp(s.player, amount);
 
-    let didLevelUp = false;
-    while (xp >= level * XP_CONFIG.XP_PER_LEVEL) {
-      xp -= level * XP_CONFIG.XP_PER_LEVEL;
-      level++;
-      didLevelUp = true;
-    }
+    if (didLevelUp) notifier.notify(`🎉 Level Up! Você alcançou o nível ${newLevel}!`, 'ok');
 
-    if (didLevelUp) notifier.notify(`🎉 Level Up! Você alcançou o nível ${level}!`, 'ok');
-
-    setState({ ...s, player: { ...s.player, level, xp } });
+    setState({ ...s, player });
     repository.save(getState());
-    return { gained: amount, didLevelUp, newLevel: level };
+    return { gained: amount, didLevelUp, newLevel };
   }
 
   function setName(name) {

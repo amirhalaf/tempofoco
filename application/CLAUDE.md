@@ -46,15 +46,18 @@ uc.doSomething(params); // modifica _state via setState, persiste via repository
 - `discardSchedule()` — limpa schedule, completions e schedGenerated
 
 ### sessionUseCases.js
-`makeSessionUseCases({ ...ctx, timerDriver })` → `{ toggleSession, rescheduleSession, rescheduleAll }`
-- `toggleSession(id)` — para timer se ativo, chama `nextSessionState`, auto-triggera `rescheduleSession` se ficou 'missed' (Regras #7, #8)
-- `rescheduleAll()` — itera sessões 'missed' e reagenda todas
+`makeSessionUseCases({ ...ctx, timerDriver })` → `{ toggleSession, completeFromTimer, rescheduleSession, rescheduleAll, ensureXpLedger }`
+- `toggleSession(id)` — para timer se ativo, chama `nextSessionState`, auto-triggera `rescheduleSession` se ficou 'missed' (Regras #7, #8). Na transição para 'done' paga o XP da unidade (Regra #21) e devolve `{ saved, gained, pomoBonus, alreadyRewarded, didLevelUp, newLevel }`
+- `completeFromTimer(id)` — fim do Pomodoro: conclui e paga o que faltar da unidade (base e/ou bônus)
+- Conclusão + `xpAwarded` + XP do jogador vão numa **única** `repository.save()`; o estado em memória só muda se ela retornar `true` — falha avisa o erro e não deixa conclusão sem recompensa nem recompensa sem conclusão
+- `rescheduleSession(id)` — no máximo uma reposição por sessão (`reschedFromId`); `rescheduleAll()` ignora as que já têm reposição
+- `ensureXpLedger()` — migração única no boot para estados sem `xpAwarded` (`buildLegacyXpLedger`); idempotente
 
 ### timerUseCases.js
-`makeTimerUseCases({ ...ctx, timerDriver, onTick? })` → `{ startPomodoro, stopPomodoro }`
+`makeTimerUseCases({ notifier, timerDriver, completeSession, onTick?, onPomoDone? })` → `{ startPomodoro, stopPomodoro }`
 - `onTick(sessionId, remaining)` injetado de `main.js` → atualiza DOM sem que o domínio saiba (Regra #10)
 - Timer único: `startPomodoro` para o timer anterior antes de iniciar novo
-- `onDone` interno: marca sessão como 'done' e persiste
+- `onDone` interno: chama `completeSession(id)` (= `sessionUC.completeFromTimer`), notifica "Pomodoro concluído" só se gravou, e repassa o resultado a `onPomoDone(id, result)`
 
 ### gradeUseCases.js
 `makeGradeUseCases(ctx)` → `{ addGrade, removeGrade }`
