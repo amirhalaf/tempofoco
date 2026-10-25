@@ -18,6 +18,9 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 
 ### wizardController.js
 `createWizardController({ getState, useCases: { configUC, taskUC }, notifier, onStepRenderers, taskRenderer, routineRenderer })`
+### keyboardActivation.js (AUD-09)
+`installKeyboardActivation(document)` — um único ouvinte de `keydown`: Enter/Espaço acionam `click()` em qualquer elemento com `role="button"` que não seja `<button>` nativo (cabeçalho do dia, células do calendário, card/linha de livro, card da meta anual), com `preventDefault()` para o Espaço não rolar a página. O `modalController` mantém `aria-expanded` dos cabeçalhos de dia; `toggleStage` mantém `aria-pressed` das etapas; a célula do calendário tem `aria-label` com a data e `aria-pressed` no dia escolhido.
+
 - `goStep(n, { validate = true })` — sincroniza DOM, valida tarefas ao avançar ("Próximo →"), chama `configUC.setCurrentStep`, mostra painel correto, chama `onStepRenderers[n]()` se definido
 - `showWizard(n)` — abre pela navegação (menu) **sem** validar tarefas (AUD-08: Configurações/tema sempre acessíveis; gerar o cronograma valida em `scheduleUC.generate`). `showSchedule()` — alterna para `#sched-view`
 - `updateStepIndicator(n)` — atualiza classes `active`/`done` nos `#stp*`

@@ -490,8 +490,11 @@ body{padding-left:220px}
 /* ── Responsive sidebar ── */
 @media(max-width:768px){
   body{padding-left:0}
-  #sidebar{transform:translateX(-100%)}
-  #sidebar.open{transform:translateX(0)}
+  /* Fechado, o menu fica fora da tela: visibility:hidden tira seus botões da
+     ordem do Tab (AUD-09) — a troca só acontece depois que a animação de
+     fechar termina, e na hora ao abrir. */
+  #sidebar{transform:translateX(-100%);visibility:hidden;transition:transform .28s ease,background-color .3s,visibility 0s linear .28s}
+  #sidebar.open{transform:translateX(0);visibility:visible;transition:transform .28s ease,background-color .3s,visibility 0s}
   #menu-toggle{display:flex}
   #sidebar-overlay.open{display:block}
   .wrap{padding-top:58px}
@@ -1419,4 +1422,23 @@ details[open] .bib-done-summary::before { content:'▼ '; }
   .day-head { background:#f0f0f0!important }
   .stats-grid { margin-bottom:16px }
   .fb-section { margin-top:24px }
+}
+
+/* ── AUD-09: controles acessíveis pelo teclado ───────────────────────────────
+   Botões nativos que substituíram div/span com onclick: zera só o estilo padrão
+   do navegador. :where() tem especificidade 0, então as regras de cada classe
+   (fundo, borda, padding, fonte, display) continuam valendo como antes. */
+:where(button.nav-item, button.inicio-nav-card, button.stage-tag, button.bib-goal-picker-item, button.msc-picker-item-info){
+  -webkit-appearance:none; appearance:none; margin:0; padding:0; border:0; background:none;
+  font:inherit; color:inherit; text-align:inherit; letter-spacing:inherit;
+}
+:where(button.nav-item, button.inicio-nav-card, button.bib-goal-picker-item){ width:100%; }
+/* Os filhos do card do Início viraram <span> (conteúdo válido dentro de <button>). */
+.inicio-nav-card-title, .inicio-nav-card-sub{ display:block; }
+
+/* Foco visível só na navegação por teclado (:focus-visible), nos botões novos e
+   nos blocos compostos com role="button". Anel interno (offset negativo) para
+   não ser cortado por listas com overflow nem encostar na célula vizinha. */
+:where(button.nav-item, button.inicio-nav-card, button.stage-tag, button.bib-goal-picker-item, button.msc-picker-item-info, [role="button"][tabindex]):focus-visible{
+  outline:2px solid var(--primary); outline-offset:-2px;
 }

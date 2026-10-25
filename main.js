@@ -50,6 +50,7 @@ import {
   createSessionRenderer,
   createPlayerRenderer,
   createClassEmblemRenderer,
+  installKeyboardActivation,
   createDiaryRenderer,
   createCalendarRenderer,
   createCalendarViewController,
@@ -180,6 +181,8 @@ const taskRend    = createTaskRenderer({ getState, useCases: { taskUC } });
 const configCtrl  = createConfigController({ getState, useCases: { configUC } });
 const playerRend  = createPlayerRenderer({ getState, useCases: { playerUC } });
 const emblemRend  = createClassEmblemRenderer({ getState });
+// AUD-09: Enter/Espaço nos blocos compostos com role="button" (botões nativos já funcionam).
+installKeyboardActivation(document);
 const waterRend    = createWaterRenderer({ habitUC: waterUC, config: HABIT_CONFIGS.water });
 const leituraRend  = createLeituraRenderer({ habitUC: leituraUC, config: HABIT_CONFIGS.leitura, bookUC });
 const academiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia });
@@ -618,7 +621,10 @@ window.addTask     = (name, priority, difficulty, hours, stages) => {
   taskRend.render();
 };
 window.removeTask  = (id) => { taskRend.syncTasksFromDOM(); taskUC.removeTask(id); taskRend.render(); };
-window.toggleStage = (el) => { el.classList.toggle('on'); el.classList.toggle('off'); };
+window.toggleStage = (el) => {
+  el.classList.toggle('on'); el.classList.toggle('off');
+  el.setAttribute('aria-pressed', String(el.classList.contains('on')));   // AUD-09
+};
 
 // Configurações
 window.updateSesDur   = () => configCtrl.updateSesDur();

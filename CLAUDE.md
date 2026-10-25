@@ -79,6 +79,7 @@ All `onclick="..."` attributes in `index.html` call `window.*` functions. **All*
 ## Key conventions
 
 - Always use `esc()` when inserting user strings into `innerHTML` (prevent XSS).
+- Keyboard access (AUD-09): never put `onclick` on a plain `div`/`span`. Simple controls are `<button type="button">` (reset by the `:where(button.…)` rule at the end of `style.css`); composite blocks that can't be a `<button>` (block content inside) get `role="button" tabindex="0"` — `installKeyboardActivation` (`adapters/driving/ui/keyboardActivation.js`) makes Enter/Space click them. Keep ARIA state in sync with the UI (`aria-expanded`, `aria-pressed`, `aria-current`); focus ring via `:focus-visible`. The closed mobile sidebar is `visibility:hidden` so its buttons stay out of the Tab order.
 - Time values are `"HH:MM"` strings; convert with `t2m()` / `m2t()` for arithmetic.
 - Grade thresholds: ≥70% green (`gd-good`), 50–69% yellow (`gd-avg`), <50% red (`gd-low`).
 - CSS variables in `style.css`: `:root` holds theme-independent tokens (`--success`, `--warn`, `--yellow`, `--r`, `--r-sm`); `[data-theme="dark"]` / `[data-theme="light"]` hold the palette (`--primary`, `--primary-rgb`, `--primary-dark`, `--accent`, `--accent-rgb`, `--on-primary`, `--bg`, `--bg-2`, `--card`, `--border`, `--text`, `--muted`…).

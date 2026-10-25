@@ -200,7 +200,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
   function _shelfCardHTML(book) {
     const pct  = calcBookPct(book);
     const meta = STATUS_META[book.status] || STATUS_META.reading;
-    return `<div class="bib-shelf-card" onclick="bibOpenDetail('${esc(book.id)}')">
+    return `<div class="bib-shelf-card" role="button" tabindex="0" onclick="bibOpenDetail('${esc(book.id)}')">
       <div class="bib-cover-wrap">
         ${_coverHTML(book)}
         <div class="bib-cover-status" title="${esc(meta.label)}">${meta.icon}</div>
@@ -217,7 +217,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
     const progressText = book.status === 'quero_ler'
       ? 'Na fila'
       : `${pct}% · ${book.pagesRead}/${book.totalPages} pág`;
-    return `<div class="bib-list-row" onclick="bibOpenDetail('${esc(book.id)}')">
+    return `<div class="bib-list-row" role="button" tabindex="0" onclick="bibOpenDetail('${esc(book.id)}')">
       <div class="bib-list-cover">${_coverHTML(book)}</div>
       <div class="bib-list-info">
         <div class="bib-list-title">${meta.icon} ${esc(book.title)}</div>
@@ -344,7 +344,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
     const meta = STATUS_META[book.status] || STATUS_META.reading;
     return `<div class="bib-shelf-card bib-goal-card">
       <button class="bib-goal-remove-btn" onclick="bibRemoveFromGoalShelf('${esc(book.id)}','${esc(year)}')" title="Remover da seleção">✕</button>
-      <div onclick="bibOpenDetail('${esc(book.id)}')">
+      <div role="button" tabindex="0" onclick="bibOpenDetail('${esc(book.id)}')">
         <div class="bib-cover-wrap">
           ${_coverHTML(book)}
           <div class="bib-cover-status" title="${esc(meta.label)}">${meta.icon}</div>
@@ -373,10 +373,10 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
         ${filtered.length === 0
           ? `<p class="bib-review-empty">${candidates.length === 0 ? 'Todos os livros já estão nessa seleção.' : 'Nenhum livro encontrado.'}</p>`
           : filtered.map((b) => `
-            <div class="bib-goal-picker-item" onclick="bibAddToGoalShelf('${esc(b.id)}','${esc(year)}')">
+            <button type="button" class="bib-goal-picker-item" onclick="bibAddToGoalShelf('${esc(b.id)}','${esc(year)}')">
               <span>${esc(b.title)}</span>
               <span class="bib-goal-picker-add">+ adicionar</span>
-            </div>`).join('')}
+            </button>`).join('')}
       </div>
       <div class="bib-form-actions">
         <button class="btn btn-ghost btn-sm" onclick="bibCloseGoalPicker()">Fechar</button>

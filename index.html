@@ -15,14 +15,14 @@
 <aside id="sidebar">
   <div class="sidebar-logo"><span class="sidebar-emblem" data-class-emblem="28"></span>TempoFoco</div>
   <nav class="sidebar-nav">
-    <div class="nav-item active" data-view="dashboard"  onclick="navTo('dashboard')">🏠 Início</div>
-    <div class="nav-item" data-view="calendario"        onclick="navTo('calendario')">🗓️ Calendário</div>
-    <div class="nav-item" data-view="missoes"           onclick="navTo('missoes')">⚔️ Missões</div>
-    <div class="nav-item" data-view="saude"             onclick="navTo('saude')">❤️ Saúde</div>
-    <div class="nav-item" data-view="biblioteca"        onclick="navTo('biblioteca')">📚 Biblioteca</div>
-    <div class="nav-item" data-view="musculacao"        onclick="navTo('musculacao')">🏋️ Musculação</div>
-    <div class="nav-item" data-view="perfil"            onclick="navTo('perfil')">👤 Perfil</div>
-    <div class="nav-item" data-view="config"            onclick="navTo('config')">⚙️ Configurações</div>
+    <button type="button" class="nav-item active" data-view="dashboard"  onclick="navTo('dashboard')">🏠 Início</button>
+    <button type="button" class="nav-item" data-view="calendario"        onclick="navTo('calendario')">🗓️ Calendário</button>
+    <button type="button" class="nav-item" data-view="missoes"           onclick="navTo('missoes')">⚔️ Missões</button>
+    <button type="button" class="nav-item" data-view="saude"             onclick="navTo('saude')">❤️ Saúde</button>
+    <button type="button" class="nav-item" data-view="biblioteca"        onclick="navTo('biblioteca')">📚 Biblioteca</button>
+    <button type="button" class="nav-item" data-view="musculacao"        onclick="navTo('musculacao')">🏋️ Musculação</button>
+    <button type="button" class="nav-item" data-view="perfil"            onclick="navTo('perfil')">👤 Perfil</button>
+    <button type="button" class="nav-item" data-view="config"            onclick="navTo('config')">⚙️ Configurações</button>
   </nav>
 </aside>
 
@@ -37,26 +37,26 @@
     <div class="inicio-main">
       <div class="inicio-stats-row" id="inicio-stats-row"></div>
       <div class="inicio-nav-grid">
-        <div class="inicio-nav-card" onclick="navTo('biblioteca')">
-          <div class="inicio-nav-card-badge">📖</div>
-          <div class="inicio-nav-card-title">Biblioteca</div>
-          <div class="inicio-nav-card-sub">Registre suas leituras →</div>
-        </div>
-        <div class="inicio-nav-card" onclick="navTo('musculacao')">
-          <div class="inicio-nav-card-badge">🏋</div>
-          <div class="inicio-nav-card-title">Musculação</div>
-          <div class="inicio-nav-card-sub">Acompanhe seus treinos →</div>
-        </div>
-        <div class="inicio-nav-card" onclick="navTo('missoes')">
-          <div class="inicio-nav-card-badge">⚔️</div>
-          <div class="inicio-nav-card-title">Missões</div>
-          <div class="inicio-nav-card-sub">Complete seus objetivos →</div>
-        </div>
-        <div class="inicio-nav-card" onclick="navTo('saude')">
-          <div class="inicio-nav-card-badge">❤️</div>
-          <div class="inicio-nav-card-title">Saúde</div>
-          <div class="inicio-nav-card-sub">Cuide do seu bem-estar →</div>
-        </div>
+        <button type="button" class="inicio-nav-card" onclick="navTo('biblioteca')">
+          <span class="inicio-nav-card-badge" aria-hidden="true">📖</span>
+          <span class="inicio-nav-card-title">Biblioteca</span>
+          <span class="inicio-nav-card-sub">Registre suas leituras →</span>
+        </button>
+        <button type="button" class="inicio-nav-card" onclick="navTo('musculacao')">
+          <span class="inicio-nav-card-badge" aria-hidden="true">🏋</span>
+          <span class="inicio-nav-card-title">Musculação</span>
+          <span class="inicio-nav-card-sub">Acompanhe seus treinos →</span>
+        </button>
+        <button type="button" class="inicio-nav-card" onclick="navTo('missoes')">
+          <span class="inicio-nav-card-badge" aria-hidden="true">⚔️</span>
+          <span class="inicio-nav-card-title">Missões</span>
+          <span class="inicio-nav-card-sub">Complete seus objetivos →</span>
+        </button>
+        <button type="button" class="inicio-nav-card" onclick="navTo('saude')">
+          <span class="inicio-nav-card-badge" aria-hidden="true">❤️</span>
+          <span class="inicio-nav-card-title">Saúde</span>
+          <span class="inicio-nav-card-sub">Cuide do seu bem-estar →</span>
+        </button>
       </div>
     </div>
     <aside class="inicio-aside">

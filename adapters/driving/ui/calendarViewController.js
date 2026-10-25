@@ -35,6 +35,14 @@ export function createCalendarViewController({ repository, onMutation, habitSour
     return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   }
 
+  /** Rótulo lido por leitores de tela na célula do dia (AUD-09). */
+  function _cellLabel(cell, isToday) {
+    const n = cell.events.length;
+    return _longDate(cell.ds)
+      + (isToday ? ', hoje' : '')
+      + (n > 0 ? `, ${n} ${n === 1 ? 'evento' : 'eventos'}` : '');
+  }
+
   function _longDate(dateStr) {
     const d = new Date(dateStr + 'T00:00:00');
     return `${DAY_LONG[d.getDay()]}, ${d.getDate()} de ${MONTHS[d.getMonth()].toLowerCase()} de ${d.getFullYear()}`;
@@ -101,7 +109,8 @@ export function createCalendarViewController({ repository, onMutation, habitSour
         if (icons) habitHTML = `<div class="calv-habit-icons">${icons}</div>`;
       }
 
-      return `<div class="${cls}" onclick="calVSelectDay('${cell.ds}')">
+      const label = _cellLabel(cell, isToday);
+      return `<div class="${cls}" role="button" tabindex="0" aria-pressed="${isSelected}" aria-label="${esc(label)}" onclick="calVSelectDay('${cell.ds}')">
         <span class="calv-day-num">${cell.day}</span>
         ${dotsHTML}
         ${habitHTML}

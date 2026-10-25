@@ -26,9 +26,9 @@ export function createTaskRenderer({ getState, useCases }) {
       const stageTags = Object.keys(STAGE_CFG).map(stageKey => {
         const scfg = STAGE_CFG[stageKey];
         const isOn = task.stages.includes(stageKey);
-        return `<span class="stage-tag ${isOn ? 'on' : 'off'}" data-stage="${stageKey}" onclick="toggleStage(this)">
+        return `<button type="button" class="stage-tag ${isOn ? 'on' : 'off'}" data-stage="${stageKey}" aria-pressed="${isOn}" onclick="toggleStage(this)">
                   ${scfg.icon} ${scfg.label}
-                </span>`;
+                </button>`;
       }).join('');
 
       div.innerHTML = `

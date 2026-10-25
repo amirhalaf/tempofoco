@@ -46,11 +46,11 @@ export function createWorkoutProgressController({ progressUC, onChange }) {
     }
     return `<div class="msc-picker-list">
       ${exercises.map((e) => `<div class="msc-picker-item">
-        <div class="msc-picker-item-info" onclick="mscSelectProgressExercise('${esc(e.exerciseId)}')">
+        <button type="button" class="msc-picker-item-info" onclick="mscSelectProgressExercise('${esc(e.exerciseId)}')">
           <span class="msc-picker-item-name">${esc(e.name)}</span>
           ${e.archived ? ' <span class="msc-archived-badge">📦 arquivado</span>' : ''}
           ${e.deleted ? ' <span class="msc-archived-badge">removido do catálogo</span>' : ''}
-        </div>
+        </button>
       </div>`).join('')}
     </div>`;
   }
