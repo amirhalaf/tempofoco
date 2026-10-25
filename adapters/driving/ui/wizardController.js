@@ -57,6 +57,11 @@ export function createWizardController({
 
   function showWizard(n) {
     document.getElementById('wizard').classList.remove('hidden');
+    // "Ver cronograma" só existe quando há um cronograma gerado para abrir
+    // (mesma condição que navTo('cronograma') usa para mostrá-lo).
+    const s = getState();
+    const existing = document.getElementById('wiz-existing-sched');
+    if (existing) existing.hidden = !(s.schedGenerated && s.schedule?.length > 0);
     goStep(n || 1);
   }
 

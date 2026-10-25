@@ -82,6 +82,12 @@
 <!-- ── WIZARD ── -->
 <div id="wizard">
 
+<!-- Caminho de volta a um cronograma já gerado (visível só quando ele existe) -->
+<div id="wiz-existing-sched" class="wiz-existing-sched" hidden>
+  <span>📅 Você já tem um cronograma gerado.</span>
+  <button class="btn btn-primary btn-sm" onclick="openSchedule()">Ver cronograma</button>
+</div>
+
 <!-- STEP 1: Tasks -->
 <div id="panel-1">
   <div class="card">

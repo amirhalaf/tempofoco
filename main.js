@@ -584,6 +584,9 @@ window.toggleAside = () => {
 // Wizard navigation
 window.goStep = (n) => wizardCtrl.goStep(n);
 
+// Abre o cronograma já gerado, só exibindo — não regenera nem altera nada.
+window.openSchedule = () => navTo('cronograma');
+
 window.editSched = () => {
   scheduleUC.discardSchedule();
   _setTopChromeVisible(true);
