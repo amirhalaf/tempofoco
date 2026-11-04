@@ -25,9 +25,15 @@ function _normalizeEntry(e) {
   return { id, text, createdAt };
 }
 
-/** @param {{ canWrite?: () => boolean }} [opts] — portão de gravação entre abas (AUD-05) */
+/**
+ * Uma única instância serve todas as superfícies: `_entries` fica em memória e
+ * cada gravação escreve a lista inteira, então duas instâncias apagariam as
+ * anotações uma da outra.
+ * @param {{ canWrite?: () => boolean }} [opts] — portão de gravação entre abas (AUD-05)
+ */
 export function createDiaryRenderer({ canWrite } = {}) {
   let _entries = _load();
+  let _containerId = 'diary-card';
 
   function _load() {
     try {
@@ -73,12 +79,12 @@ export function createDiaryRenderer({ canWrite } = {}) {
   }
 
   function render() {
-    const el = document.getElementById('diary-card');
+    const el = document.getElementById(_containerId);
     if (!el) return;
     const count = _entries.length;
     el.innerHTML = `
       <div class="tool-card-head">
-        <span class="tool-card-head-label">📜 Diário de Estudos</span>
+        <span class="tool-card-head-label">📝 Anotações</span>
         <span class="tool-card-count">${count} nota${count !== 1 ? 's' : ''}</span>
       </div>
       <div class="diary-compose">
@@ -92,6 +98,16 @@ export function createDiaryRenderer({ canWrite } = {}) {
           ? '<p class="diary-empty">Nenhuma anotação ainda.</p>'
           : _entries.slice().reverse().map(_entryHTML).join('')}
       </div>`;
+  }
+
+  /** Passa a desenhar em outro container e esvazia o anterior (os ids do formulário são únicos). */
+  function mountIn(containerId) {
+    if (containerId !== _containerId) {
+      const previous = document.getElementById(_containerId);
+      if (previous) previous.innerHTML = '';
+      _containerId = containerId;
+    }
+    render();
   }
 
   function addEntry(text) {
@@ -137,5 +153,5 @@ export function createDiaryRenderer({ canWrite } = {}) {
     render();
   }
 
-  return { render, addEntry, deleteEntry, startEdit, saveEdit };
+  return { render, mountIn, addEntry, deleteEntry, startEdit, saveEdit };
 }

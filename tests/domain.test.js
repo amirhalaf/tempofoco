@@ -2777,6 +2777,32 @@ test('diary_v1 = entrada com createdAt inválido é preservada com data de hoje,
   assert.ok(!html.includes('NaN'));
 });
 
+test('mountIn: desenha no novo container, esvazia o anterior e mantém uma só lista', () => {
+  const originalLocalStorage = globalThis.localStorage;
+  const originalDocument = globalThis.document;
+  const disk = { diary_v1: JSON.stringify([{ id: 'a', text: 'antiga', createdAt: '2024-01-01T10:00:00.000Z' }]) };
+  globalThis.localStorage = { getItem: (k) => disk[k] ?? null, setItem: (k, v) => { disk[k] = v; } };
+  const cards = { 'diary-card': { innerHTML: '' }, 'notes-card': { innerHTML: '' } };
+  globalThis.document = { getElementById: (id) => cards[id] ?? null };
+  try {
+    const renderer = createDiaryRenderer();
+    renderer.render();
+    assert.ok(cards['diary-card'].innerHTML.includes('antiga'));
+
+    renderer.mountIn('notes-card');
+    assert.equal(cards['diary-card'].innerHTML, '');
+    assert.ok(cards['notes-card'].innerHTML.includes('antiga'));
+
+    renderer.addEntry('nova');
+    assert.ok(cards['notes-card'].innerHTML.includes('nova'));
+    assert.equal(cards['diary-card'].innerHTML, '');
+    assert.deepEqual(JSON.parse(disk.diary_v1).map((e) => e.text), ['antiga', 'nova']);
+  } finally {
+    globalThis.localStorage = originalLocalStorage;
+    globalThis.document = originalDocument;
+  }
+});
+
 // ── calendarRepository — regressão a dado corrompido em calendar_v1 (ALT-01) ─
 console.log('\n[calendarRepository — resiliência a dado corrompido em calendar_v1]');
 

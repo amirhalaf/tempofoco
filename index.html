@@ -22,6 +22,7 @@
     <button type="button" class="nav-item" data-view="biblioteca"        onclick="navTo('biblioteca')">📚 Biblioteca</button>
     <button type="button" class="nav-item" data-view="musculacao"        onclick="navTo('musculacao')">🏋️ Musculação</button>
     <button type="button" class="nav-item" data-view="perfil"            onclick="navTo('perfil')">👤 Perfil</button>
+    <button type="button" class="nav-item" data-view="anotacoes"         onclick="navTo('anotacoes')">📝 Anotações</button>
     <button type="button" class="nav-item" data-view="config"            onclick="navTo('config')">⚙️ Configurações</button>
   </nav>
 </aside>
@@ -244,6 +245,16 @@
 <!-- ── PERFIL VIEW ── -->
 <div id="perfil-view" style="display:none">
   <div id="perfil-content"></div>
+</div>
+
+<!-- ── ANOTAÇÕES VIEW ── -->
+<div id="notes-view" style="display:none">
+  <div class="sched-header">
+    <h2>📝 Anotações</h2>
+  </div>
+  <div class="notes-inner">
+    <div class="tool-card" id="notes-card"></div>
+  </div>
 </div>
 
 </div><!-- /wrap -->

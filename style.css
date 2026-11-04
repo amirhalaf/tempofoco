@@ -613,7 +613,7 @@ body{padding-left:220px}
 }
 .tool-card-head-btn:hover { color:var(--text);background:rgba(128,128,128,.12); }
 
-/* ── Diário de Estudos ── */
+/* ── Anotações ── */
 .diary-compose{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
 .diary-textarea{
   width:100%;background:var(--input-bg);border:1.5px solid var(--border);
@@ -637,6 +637,11 @@ body{padding-left:220px}
 }
 .diary-icon-btn:hover{opacity:1;background:var(--hover-bg)}
 .diary-edit-actions{display:flex;gap:6px;margin-top:7px}
+/* Tela própria: o título já está no cabeçalho da página e a lista usa a altura dela. */
+.notes-inner{max-width:640px;margin:0 auto}
+.notes-inner .tool-card-head{justify-content:flex-end}
+.notes-inner .tool-card-head-label{display:none}
+.notes-inner .diary-list{max-height:none;overflow-y:visible}
 
 /* ── Calendário Inteligente ── */
 .cal-add-btn{

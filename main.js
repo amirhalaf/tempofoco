@@ -235,8 +235,8 @@ const diaryRend = createDiaryRenderer({ canWrite: tabOwnership.canWrite });
 // wizard->cronograma (nem a inicialização) caso algo inesperado aconteça
 // aqui — mesmo com diary_v1 já endurecido contra formato corrompido,
 // mais vale perder só o widget do diário do que travar a navegação.
-function _renderDiarySafely() {
-  try { diaryRend.render(); } catch { /* ver comentário acima */ }
+function _renderDiarySafely(containerId = 'diary-card') {
+  try { diaryRend.mountIn(containerId); } catch { /* ver comentário acima */ }
 }
 const calRend   = createCalendarRenderer({ repository: calRepo });
 const calViewController = createCalendarViewController({
@@ -440,7 +440,7 @@ function _renderSaudeIfActive() {
 // Oculta todas as views principais antes de mostrar a nova
 function _hideAllViews() {
   document.getElementById('wizard').classList.add('hidden');
-  ['inicio-view', 'sched-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'musculacao-view', 'perfil-view'].forEach(id => {
+  ['inicio-view', 'sched-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'musculacao-view', 'perfil-view', 'notes-view'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
   });
@@ -528,10 +528,10 @@ window.navTo = (view) => {
       _setTopChromeVisible(true);
       if (s.schedGenerated && s.schedule.length > 0) {
         wizardCtrl.showSchedule(); schedRend.render();
-        // Diário de Estudos antes só renderizava no boot (schedule já
+        // Anotações antes só renderizava no boot (schedule já
         // existente) ou ao gerar um cronograma novo (onGenerated) — nunca ao
         // simplesmente navegar de volta pro Cronograma. Agora que o boot
-        // sempre pousa no Início, isso deixaria o Diário em branco pra quem
+        // sempre pousa no Início, isso deixaria as Anotações em branco pra quem
         // já tinha um cronograma salvo até gerar um novo. Chamar aqui
         // também cobre a navegação normal.
         _renderDiarySafely();
@@ -576,6 +576,13 @@ window.navTo = (view) => {
       _setTopChromeVisible(false);
       _renderPerfilView();
       document.getElementById('perfil-view').style.display = 'block';
+      _setAsideVisible(false);
+      break;
+
+    case 'anotacoes':
+      _setTopChromeVisible(false);
+      document.getElementById('notes-view').style.display = 'block';
+      _renderDiarySafely('notes-card');
       _setAsideVisible(false);
       break;
 
@@ -711,7 +718,7 @@ window.selectClass      = (cls) => {
   window.closeClassPicker();
 };
 
-// Diário de Estudos
+// Anotações
 window.diaryAdd        = () => { const ta = document.getElementById('diary-input'); diaryRend.addEntry(ta?.value || ''); if (ta) ta.value = ''; };
 window.diaryDelete     = (id) => diaryRend.deleteEntry(id);
 window.diaryEdit       = (id) => diaryRend.startEdit(id);

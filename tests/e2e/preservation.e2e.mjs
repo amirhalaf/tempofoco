@@ -44,13 +44,12 @@ const nav = (page, view) => page.click(`#sidebar .nav-item[data-view="${view}"]`
 
 /** Único ponto que sabe como chegar às Anotações. */
 async function openNotes(page) {
-  await nav(page, 'config');
-  await page.click('#wiz-existing-sched button');
-  await page.waitForSelector('#diary-input');
+  await nav(page, 'anotacoes');
+  await page.waitForSelector('#notes-card #diary-input');
 }
 
 const notesOnDisk = page => readLs(page, 'diary_v1');
-const noteTexts = page => page.locator('#diary-card .diary-entry-text').allTextContents();
+const noteTexts = page => page.locator('#notes-card .diary-entry-text').allTextContents();
 
 await test('Anotações: criar, editar, excluir e continuar salvo depois de recarregar', async () => {
   const { ctx, page, errors } = await open({ viewport: WIDE, storage: { sched_v2: legacyState() } });
@@ -62,10 +61,10 @@ await test('Anotações: criar, editar, excluir e continuar salvo depois de reca
   await page.press('#diary-input', 'Control+Enter');
   assert.deepEqual(await noteTexts(page), ['segunda', 'primeira'], 'a mais recente aparece primeiro');
 
-  await page.locator('#diary-card .diary-entry', { hasText: 'primeira' }).locator('button[title="Editar"]').click();
+  await page.locator('#notes-card .diary-entry', { hasText: 'primeira' }).locator('button[title="Editar"]').click();
   await page.fill('.diary-edit-textarea', 'primeira editada');
   await page.click('.diary-edit-actions .btn-primary');
-  await page.locator('#diary-card .diary-entry', { hasText: 'segunda' }).locator('button[title="Excluir"]').click();
+  await page.locator('#notes-card .diary-entry', { hasText: 'segunda' }).locator('button[title="Excluir"]').click();
   assert.deepEqual(await noteTexts(page), ['primeira editada']);
 
   await page.reload();
@@ -82,6 +81,56 @@ await test('Anotações: as que já estavam salvas aparecem e não são reescrit
   await openNotes(page);
   assert.deepEqual(await noteTexts(page), ['minha anotação antiga']);
   assert.deepEqual(await notesOnDisk(page), PRESERVED_KEYS.diary_v1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('Anotações: abre pelo menu em perfil sem cronograma, com o nome novo', async () => {
+  const { ctx, page, errors } = await open({ storage: { sched_v2: { player: PLAYER } } });
+  assert.equal((await page.textContent('#sidebar .nav-item[data-view="anotacoes"]')).trim(), '📝 Anotações');
+  await openNotes(page);
+  assert.equal(await page.isVisible('#notes-view'), true);
+  assert.equal(await page.getAttribute('#sidebar .nav-item[data-view="anotacoes"]', 'aria-current'), 'page');
+  assert.equal((await page.textContent('#notes-view h2')).trim(), '📝 Anotações');
+  assert.equal(await page.locator('body', { hasText: 'Diário de Estudos' }).count(), 0, 'nome antigo na tela');
+
+  await page.fill('#diary-input', 'sem cronograma');
+  await page.click('.diary-add-btn');
+  await nav(page, 'dashboard');
+  assert.equal(await page.isVisible('#notes-view'), false, 'tela continua aberta em outra página');
+  assert.deepEqual((await notesOnDisk(page)).map(n => n.text), ['sem cronograma']);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('Anotações: tela e painel do cronograma mostram a mesma lista e não apagam uma à outra', async () => {
+  const { ctx, page, errors } = await open({ viewport: WIDE, storage: { sched_v2: legacyState(), diary_v1: PRESERVED_KEYS.diary_v1 } });
+  await openNotes(page);
+  await page.fill('#diary-input', 'da tela');
+  await page.click('.diary-add-btn');
+
+  await nav(page, 'config');
+  await page.click('#wiz-existing-sched button');
+  await page.waitForSelector('#diary-card #diary-input');
+  assert.equal(await page.locator('[id="diary-input"]').count(), 1, 'formulário duplicado');
+  await page.fill('#diary-input', 'do painel');
+  await page.click('.diary-add-btn');
+
+  await openNotes(page);
+  assert.equal(await page.locator('[id="diary-input"]').count(), 1, 'formulário duplicado');
+  const expected = ['do painel', 'da tela', 'minha anotação antiga'];
+  assert.deepEqual(await noteTexts(page), expected);
+  assert.deepEqual((await notesOnDisk(page)).map(n => n.text).reverse(), expected);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('Anotações: no celular a tela cabe na largura e o item do menu é alcançável', async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 390, height: 800 }, storage: { sched_v2: { player: PLAYER }, diary_v1: PRESERVED_KEYS.diary_v1 } });
+  await page.click('#menu-toggle');
+  await openNotes(page);
+  assert.deepEqual(await noteTexts(page), ['minha anotação antiga']);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'rolagem horizontal');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
