@@ -277,7 +277,7 @@ const wizardCtrl = createWizardController({
     // AUD-03: a etapa 1 sempre redesenha a lista de tarefas salvas. Antes lê
     // o que estiver digitado nas linhas atuais, para não perder edições.
     1: () => { taskRend.syncTasksFromDOM(); taskRend.render(); },
-    2: () => { configCtrl.syncForm(); _syncHabitToggles(); },
+    2: () => { configCtrl.syncForm(); },
   },
   taskRenderer: taskRend,
 });
@@ -314,13 +314,13 @@ function _setAsideVisible(show) {
   });
 }
 
-function _setTopChromeVisible(show) {
+function _setTopChromeVisible(show, { steps: showSteps = show } = {}) {
   // header/.steps são exclusivos da página Cronograma/Config agora (o hub do
   // Início tem seu próprio título, dentro de #inicio-view).
   const header = document.querySelector('.wrap > header');
   const steps  = document.querySelector('.steps');
   if (header) header.style.display = show ? '' : 'none';
-  if (steps)  steps.style.display  = show ? '' : 'none';
+  if (steps)  steps.style.display  = showSteps ? '' : 'none';
 }
 
 // ── Início (hub) ──────────────────────────────────────────────────────────
@@ -439,8 +439,8 @@ function _renderSaudeIfActive() {
 
 // Oculta todas as views principais antes de mostrar a nova
 function _hideAllViews() {
-  document.getElementById('wizard').classList.add('hidden');
-  ['inicio-view', 'sched-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'musculacao-view', 'perfil-view', 'notes-view'].forEach(id => {
+  document.getElementById('wizard')?.classList.add('hidden');
+  ['inicio-view', 'sched-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'musculacao-view', 'perfil-view', 'notes-view', 'config-view'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
   });
@@ -587,6 +587,14 @@ window.navTo = (view) => {
       break;
 
     case 'config':
+      _setTopChromeVisible(true, { steps: false });
+      document.getElementById('config-view').style.display = 'block';
+      _syncHabitToggles();   // o hábito pode ter sido ligado/desligado em outra tela
+      _setAsideVisible(false);
+      break;
+
+    // TEMPORÁRIO: entrada do wizard antigo a partir de Configurações; sai na Etapa 3.
+    case 'assistente':
       _setTopChromeVisible(true);
       wizardCtrl.showWizard(2);
       _setAsideVisible(false);

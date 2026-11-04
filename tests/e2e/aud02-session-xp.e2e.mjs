@@ -19,6 +19,7 @@ const xpOnDisk = async page => totalXp((await disk(page)).player);
 
 async function generateFromConfig(page, { replace = false } = {}) {
   await page.click('#sidebar .nav-item[data-view="config"]');
+  await page.click('#config-open-wizard');
   await page.click('button:has-text("Gerar Cronograma")');
   if (replace) await page.click('#confirm-modal button:has-text("Sim, gerar novo")');
   await page.locator('#sched-view').waitFor();
@@ -146,6 +147,7 @@ await test('falha ao gravar: a conclusão não aparece salva, o XP não muda na 
   // armazenamento volta: concluir agora paga uma vez e grava tudo junto
   await page.evaluate(() => { window.__failSched = false; });
   await page.click('#sidebar .nav-item[data-view="config"]');
+  await page.click('#config-open-wizard');
   await page.click('#wiz-existing-sched button');
   await tick(page, s.id);
   const after = await disk(page);

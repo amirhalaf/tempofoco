@@ -34,6 +34,7 @@ async function shownTasks(page) {
 
 async function openConfig(page) {
   await page.click('#sidebar .nav-item[data-view="config"]');
+  await page.click('#config-open-wizard');
 }
 const back = page => page.click('#panel-2 button:has-text("← Voltar")');
 const next = page => page.click('#panel-1 button:has-text("Próximo →")');

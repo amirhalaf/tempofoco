@@ -110,6 +110,7 @@ await test('Anotações: tela e painel do cronograma mostram a mesma lista e nã
   await page.click('.diary-add-btn');
 
   await nav(page, 'config');
+  await page.click('#config-open-wizard');
   await page.click('#wiz-existing-sched button');
   await page.waitForSelector('#diary-card #diary-input');
   assert.equal(await page.locator('[id="diary-input"]').count(), 1, 'formulário duplicado');

@@ -1,7 +1,7 @@
 // Views sem entrada própria no menu → entrada pela qual o usuário chega nelas.
-// O Cronograma saiu do menu e é aberto por Configurações (Gerar Cronograma),
-// então é "Configurações" que fica destacado enquanto ele está aberto.
-const NAV_PARENT = { cronograma: 'config' };
+// O Cronograma e o assistente saíram do menu e são abertos por Configurações,
+// então é "Configurações" que fica destacado enquanto eles estão abertos.
+const NAV_PARENT = { cronograma: 'config', assistente: 'config' };
 
 export function createSidebarController() {
   const sidebar = document.getElementById('sidebar');

@@ -132,46 +132,6 @@
         </div>
       </div>
     </div>
-    <hr class="sep"/>
-    <fieldset class="theme-choice">
-      <legend class="theme-choice-legend">🎨 Aparência</legend>
-      <label class="theme-choice-opt">
-        <input type="radio" name="cfg-theme" value="dark" onchange="setTheme(this.value)"/>
-        <span>🌙 Escuro</span>
-      </label>
-      <label class="theme-choice-opt">
-        <input type="radio" name="cfg-theme" value="light" onchange="setTheme(this.value)"/>
-        <span>☀️ Claro</span>
-      </label>
-    </fieldset>
-    <hr class="sep"/>
-    <div class="pomo-toggle-row" style="margin-bottom:4px">
-      <span style="font-weight:600;font-size:.9rem">🎮 Hábitos Ativos</span>
-    </div>
-    <div class="pomo-toggle-row">
-      <label class="pomo-toggle-label">
-        <input type="checkbox" id="cfg-water-enabled" onchange="toggleWaterEnabled(this.checked)"/>
-        <span>💧 Água</span>
-      </label>
-    </div>
-    <div class="pomo-toggle-row">
-      <label class="pomo-toggle-label">
-        <input type="checkbox" id="cfg-leitura-enabled" onchange="toggleLeituraEnabled(this.checked)"/>
-        <span>📖 Leitura</span>
-      </label>
-    </div>
-    <div class="pomo-toggle-row">
-      <label class="pomo-toggle-label">
-        <input type="checkbox" id="cfg-academia-enabled" onchange="toggleAcademiaEnabled(this.checked)"/>
-        <span>🏋 Academia</span>
-      </label>
-    </div>
-    <div class="pomo-toggle-row">
-      <label class="pomo-toggle-label">
-        <input type="checkbox" id="cfg-creatina-enabled" onchange="toggleCreatinaEnabled(this.checked)"/>
-        <span>💊 Creatina</span>
-      </label>
-    </div>
   </div>
   <div class="wiz-nav">
     <button class="btn btn-ghost" onclick="goStep(1)">← Voltar</button>
@@ -254,6 +214,57 @@
   </div>
   <div class="notes-inner">
     <div class="tool-card" id="notes-card"></div>
+  </div>
+</div>
+
+<!-- ── CONFIGURAÇÕES VIEW ── -->
+<div id="config-view" style="display:none">
+  <div class="card">
+    <div class="ctitle"><span class="ic">⚙️</span> Configurações</div>
+    <fieldset class="theme-choice">
+      <legend class="theme-choice-legend">🎨 Aparência</legend>
+      <label class="theme-choice-opt">
+        <input type="radio" name="cfg-theme" value="dark" onchange="setTheme(this.value)"/>
+        <span>🌙 Escuro</span>
+      </label>
+      <label class="theme-choice-opt">
+        <input type="radio" name="cfg-theme" value="light" onchange="setTheme(this.value)"/>
+        <span>☀️ Claro</span>
+      </label>
+    </fieldset>
+    <hr class="sep"/>
+    <div class="pomo-toggle-row" style="margin-bottom:4px">
+      <span style="font-weight:600;font-size:.9rem">🎮 Hábitos Ativos</span>
+    </div>
+    <div class="pomo-toggle-row">
+      <label class="pomo-toggle-label">
+        <input type="checkbox" id="cfg-water-enabled" onchange="toggleWaterEnabled(this.checked)"/>
+        <span>💧 Água</span>
+      </label>
+    </div>
+    <div class="pomo-toggle-row">
+      <label class="pomo-toggle-label">
+        <input type="checkbox" id="cfg-leitura-enabled" onchange="toggleLeituraEnabled(this.checked)"/>
+        <span>📖 Leitura</span>
+      </label>
+    </div>
+    <div class="pomo-toggle-row">
+      <label class="pomo-toggle-label">
+        <input type="checkbox" id="cfg-academia-enabled" onchange="toggleAcademiaEnabled(this.checked)"/>
+        <span>🏋 Academia</span>
+      </label>
+    </div>
+    <div class="pomo-toggle-row">
+      <label class="pomo-toggle-label">
+        <input type="checkbox" id="cfg-creatina-enabled" onchange="toggleCreatinaEnabled(this.checked)"/>
+        <span>💊 Creatina</span>
+      </label>
+    </div>
+  </div>
+  <!-- TEMPORÁRIO: único caminho até o wizard antigo; sai junto com ele na Etapa 3. -->
+  <div class="card">
+    <div class="ctitle"><span class="ic">📅</span> Cronograma</div>
+    <button type="button" id="config-open-wizard" class="btn btn-ghost btn-sm" onclick="navTo('assistente')">Abrir assistente de cronograma</button>
   </div>
 </div>
 

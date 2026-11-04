@@ -11,7 +11,7 @@ await test('app abre num perfil vazio sem erros de JavaScript', async () => {
 await test('menu lateral troca de tela pelo clique', async () => {
   const { ctx, page, errors } = await open();
   await page.click('#sidebar .nav-item:has-text("Configurações")');
-  assert.ok(await page.locator('#wizard').isVisible());
+  assert.ok(await page.locator('#config-view').isVisible());
   assert.deepEqual(errors, []);
   await ctx.close();
 });

@@ -22,6 +22,7 @@ const toast = async page => ({ text: await page.textContent('#toast'), cls: awai
 /** Vai para a etapa 1 pelo próprio fluxo (Configurações → Voltar). */
 async function toTasks(page) {
   await nav(page, 'config');
+  await page.click('#config-open-wizard');
   await page.click('#panel-2 button:has-text("← Voltar")');
 }
 
@@ -32,7 +33,7 @@ await test('sem nenhuma tarefa, Configurações abre com o seletor de tema e sem
   assert.equal((await readLs(page, 'sched_v2')).tasks.length, 0);
   await nav(page, 'dashboard');
   await nav(page, 'config');
-  assert.ok(await page.locator('#panel-2').isVisible(), 'painel de Configurações');
+  assert.ok(await page.locator('#config-view').isVisible(), 'tela de Configurações');
   assert.ok(await page.locator('input[name="cfg-theme"]').first().isVisible(), 'seletor de tema');
   assert.doesNotMatch((await toast(page)).text ?? '', /Adicione pelo menos uma tarefa/);
   // e o tema funciona
@@ -49,6 +50,8 @@ await test('com uma tarefa inválida (nome apagado), Configurações abre e a ed
   await page.locator('#task-list .task-name-in').first().fill('');
   await nav(page, 'dashboard');
   await nav(page, 'config');
+  assert.ok(await page.locator('#config-view').isVisible());
+  await page.click('#config-open-wizard');
   assert.ok(await page.locator('#panel-2').isVisible());
   assert.equal((await readLs(page, 'sched_v2')).tasks[0].name, '', 'edição em andamento gravada (AUD-03)');
   await ctx.close();
@@ -69,6 +72,7 @@ await test('"Gerar Cronograma" sem tarefa válida continua recusando, sem gerar 
   await toTasks(page);
   await page.click('#task-list .del-btn');
   await nav(page, 'config');
+  await page.click('#config-open-wizard');
   await page.click('#panel-2 button:has-text("Gerar Cronograma")');
   assert.match((await toast(page)).cls, /toast-err/);
   assert.equal(await page.locator('#sched-view').isVisible(), false);

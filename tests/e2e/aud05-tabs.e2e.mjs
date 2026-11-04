@@ -114,6 +114,7 @@ await test('timer: Pomodoro em andamento na aba que perde o controle não conclu
   const ctx = await profile();
   const A = await openTab(ctx);
   await A.click('#sidebar .nav-item[data-view="config"]');
+  await A.click('#config-open-wizard');
   await A.click('button:has-text("Gerar Cronograma")');
   const sid = await A.evaluate(() => JSON.parse(localStorage.getItem('sched_v2')).schedule[0].sessions[0].id);
   await A.click(`#tbtn-${sid}`);

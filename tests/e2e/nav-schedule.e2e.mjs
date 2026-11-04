@@ -24,6 +24,7 @@ async function reload(page) {
 async function openConfig(page, mobile) {
   if (mobile) await page.click('#menu-toggle');
   await page.click('#sidebar .nav-item[data-view="config"]');
+  await page.click('#config-open-wizard');
 }
 
 /** Gera pela UI, conclui a 1ª sessão pelo botão e devolve o que foi gravado. */

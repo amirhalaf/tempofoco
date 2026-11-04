@@ -71,6 +71,7 @@ await test('Início: cards de atalho acessíveis pelo teclado', async () => {
 await test('Cronograma: cabeçalho do dia expande/recolhe pelo teclado e informa o estado', async () => {
   const { ctx, page } = await openApp({ width: 1280, height: 480 });   // janela baixa: a página tem rolagem
   await nav(page, 'config').click();
+  await page.click('#config-open-wizard');
   await page.click('button:has-text("Gerar Cronograma")');
   const card = page.locator('#sched-view .day-card.collapsed').first();
   const head = card.locator('.day-head');
@@ -158,6 +159,7 @@ await test('Biblioteca: meta anual — adicionar livro e abrir o card pelo tecla
 await test('Tarefas: etapas marcadas/desmarcadas pelo teclado, com estado anunciado', async () => {
   const { ctx, page } = await openApp();
   await nav(page, 'config').click();
+  await page.click('#config-open-wizard');
   await page.click('#panel-2 button:has-text("← Voltar")');
   const tag = page.locator('#task-list .task-row').first().locator('.stage-tag[data-stage="escrita"]');
   await tabTo(page, tag);
@@ -187,6 +189,7 @@ await test('Musculação: abrir a evolução de um exercício pelo teclado', asy
 await test('Configurações: controle deslizante com foco visível', async () => {
   const { ctx, page } = await openApp();
   await nav(page, 'config').click();
+  await page.click('#config-open-wizard');
   const range = page.locator('#ses-dur');
   await tabTo(page, range);
   await assertVisibleFocus(range);

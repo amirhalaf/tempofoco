@@ -43,7 +43,7 @@ await test('armazenamento bloqueado: navegação e troca de tema funcionam na se
     assert.ok(await page.locator(sel).isVisible(), `tela ${view}`);
   }
   await page.click('#sidebar .nav-item[data-view="config"]');
-  assert.ok(await page.locator('#wizard').isVisible(), 'Configurações');
+  assert.ok(await page.locator('#config-view').isVisible(), 'Configurações');
   const other = (await page.getAttribute('html', 'data-theme')) === 'dark' ? 'light' : 'dark';
   await page.locator(`input[name="cfg-theme"][value="${other}"]`).check();
   assert.equal(await page.getAttribute('html', 'data-theme'), other, 'tema trocado');

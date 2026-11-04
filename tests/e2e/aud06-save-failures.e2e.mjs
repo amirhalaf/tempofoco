@@ -138,6 +138,7 @@ await test('bônus de livro com o XP falhando: conclusão desfeita, sem "+100", 
 await test('aviso central: falha ao salvar tarefas (fluxo sem XP) avisa explicitamente', async () => {
   const { ctx, page } = await openApp();
   await page.click('#sidebar .nav-item[data-view="config"]');
+  await page.click('#config-open-wizard');
   await page.click('#panel-2 button:has-text("← Voltar")');
   await page.locator('#task-list .task-name-in').first().fill('Cálculo');
   await fail(page, ['sched_v2']);
