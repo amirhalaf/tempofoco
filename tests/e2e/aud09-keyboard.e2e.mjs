@@ -138,15 +138,21 @@ await test('Biblioteca: abrir o livro pelo teclado (grade e lista) e lançar pá
   await ctx.close();
 });
 
+/** O seletor foca a busca no frame seguinte ao desenho; um Tab antes disso perderia o foco para ela. */
+const goalPickerSearchFocused = page =>
+  page.waitForFunction(() => document.activeElement?.id === 'bib-goal-picker-search');
+
 await test('Biblioteca: meta anual — adicionar livro e abrir o card pelo teclado', async () => {
   const { ctx, page } = await openApp();
   await nav(page, 'biblioteca').click();
   await page.click('.bib-tab-btn:has-text("Meta Anual")');
   await page.click('button:has-text("+ Adicionar livro à meta")');
+  await goalPickerSearchFocused(page);
   const item = page.locator('.bib-goal-picker-item').first();
   await tabTo(page, item);
   await assertVisibleFocus(item);
   await page.keyboard.press('Enter');
+  await goalPickerSearchFocused(page);
   const goalOpen = page.locator('.bib-goal-card [role="button"]').first();
   await tabTo(page, goalOpen);
   await page.keyboard.press('Enter');

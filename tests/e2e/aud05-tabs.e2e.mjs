@@ -47,6 +47,24 @@ const waterOnDisk = page => page.evaluate(() => (JSON.parse(localStorage.getItem
 /** Tudo o que o app grava, exceto a marca de dono. */
 const snapshot = page => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(k => k !== 'tf_owner').sort().map(k => [k, localStorage.getItem(k)])));
 const addWater1L = page => page.locator('#inicio-water-card .wh-preset-btn').nth(2).click();
+const heldLocks = page => page.evaluate(async () => (await navigator.locks.query()).held.length);
+/**
+ * Fechar a aba não solta a trava na hora: o navegador libera depois, e sob carga
+ * isso levou até ~6 s. Uma página do mesmo site, sem o app, observa a liberação
+ * real. O teto só é atingido se a trava nunca soltar, e aí o teste falha.
+ */
+async function waitLockReleased(ctx) {
+  const probe = await ctx.newPage();
+  await probe.goto(new URL('package.json', await startServer()).href);
+  await probe.evaluate(async () => {
+    const deadline = Date.now() + 15000;
+    while ((await navigator.locks.query()).held.length > 0) {
+      if (Date.now() > deadline) throw new Error('a trava nunca foi liberada');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  });
+  await probe.close();
+}
 async function takeOver(page) {
   await page.click('#tab-lock button:has-text("Usar nesta aba")');
   await page.waitForFunction(() => document.documentElement.dataset.appState === 'ready');
@@ -135,11 +153,14 @@ await test('fechar a aba dona libera o controle: a outra assume sem roubar, e um
   assert.equal(await state(B), 'locked');
   await A.close();
   await takeOver(B);
+  assert.equal(await heldLocks(B), 1, 'mais de uma aba com a trava');
   await addWater1L(B);
   assert.equal(await waterOnDisk(B), 1000);
   await B.close();
+  await waitLockReleased(ctx);
   const C = await openTab(ctx);
   assert.equal(await state(C), 'ready', 'trava liberada ao fechar');
+  assert.equal(await heldLocks(C), 1, 'mais de uma aba com a trava');
   await ctx.close();
 });
 
