@@ -263,7 +263,7 @@ for (const [where, view, card] of [['Início', 'dashboard', '#inicio-water-card'
 
 await test('Água no Início: lançamento manual pelo campo de valor', async () => {
   const { ctx, page, errors } = await open({ storage: { sched_v2: { player: PLAYER } } });
-  await page.fill('#inicio-water-card #water-custom-amt', '300');
+  await page.fill('#inicio-water-card .wh-custom-input', '300');
   await page.click('#inicio-water-card .wh-custom-btn');
   assert.match(await page.textContent('#inicio-water-card .wh-goal-pending'), /faltam 1\.700 ml/);
   assert.deepEqual(errors, []);

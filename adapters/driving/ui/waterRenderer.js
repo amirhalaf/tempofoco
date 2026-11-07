@@ -13,6 +13,8 @@ import { calcXpReward } from '../../../domain/services/xpCalculator.js';
  */
 export function createWaterRenderer({ habitUC, config, containerId = 'water-card' }) {
 
+  // Início e Saúde ficam no DOM ao mesmo tempo: cada cartão precisa do próprio id.
+  const customInputId = `${containerId}-custom-amt`;
   let _settingsOpen = false;
 
   function _presetLabel(p) {
@@ -145,11 +147,11 @@ export function createWaterRenderer({ habitUC, config, containerId = 'water-card
           </button>`).join('')}
       </div>
       <div class="wh-custom-row">
-        <input type="number" id="water-custom-amt" class="wh-custom-input"
+        <input type="number" id="${customInputId}" class="wh-custom-input"
           min="1" max="99999" placeholder="ex: 300"
-          onkeydown="if(event.key==='Enter'){event.preventDefault();waterAddManual()}"/>
+          onkeydown="if(event.key==='Enter'){event.preventDefault();waterAddManual('${customInputId}')}"/>
         <span class="wh-custom-unit">${config.unit}</span>
-        <button class="btn btn-primary btn-sm wh-custom-btn" onclick="waterAddManual()">Adicionar</button>
+        <button class="btn btn-primary btn-sm wh-custom-btn" onclick="waterAddManual('${customInputId}')">Adicionar</button>
       </div>
       ${_logsHTML(data.logs, today)}`;
   }

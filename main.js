@@ -602,8 +602,8 @@ window.habitAddManual = (habitId) => {
 
 // ── Ofensiva da Água ──────────────────────────────────────────────────────────
 window.waterAdd = (amount) => { waterUC.addAmount(amount); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
-window.waterAddManual = () => {
-  const input = document.getElementById('water-custom-amt');
+window.waterAddManual = (inputId) => {
+  const input = document.getElementById(inputId);
   const amount = parseInt(input?.value, 10);
   if (!amount || amount <= 0) return;
   waterUC.addAmount(amount);
