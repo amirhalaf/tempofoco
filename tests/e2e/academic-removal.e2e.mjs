@@ -68,3 +68,17 @@ await test('quem tinha cronograma: o app abre, nada leva a ele, e o boot não me
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+for (const [source, taskId, bookId] of [['sched_v2', '3000', '1200'], ['biblioteca_v1', '900', '3000']]) {
+  await test(`Regra #11: registro novo nunca reusa o maior ID, guardado em ${source}`, async () => {
+    const { ctx, page, errors } = await open({ storage: {
+      sched_v2: { ...legacy, tasks: [{ ...legacy.tasks[0], id: taskId }] },
+      biblioteca_v1: { books: [{ id: bookId, title: 'Duna', totalPages: 600, pagesRead: 100, status: 'reading' }] },
+    } });
+    await page.locator('#inicio-water-card .wh-preset-btn').first().click();
+    const [log] = (await readLs(page, 'habit_water_v1')).logs;
+    assert.ok(Number(log.id) > 3000, `id ${log.id} pode colidir com um registro existente`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}

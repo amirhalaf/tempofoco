@@ -17,16 +17,6 @@ export function createLocalStorageRepository({ onSaveError, canWrite } = {}) {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      // Re-hidrata Date objects em schedule[].date (JSON serializa como string)
-      if (Array.isArray(parsed.schedule)) {
-        parsed.schedule.forEach(day => {
-          if (day.date && typeof day.date === 'string') {
-            day.date = day.date.includes('T')
-              ? new Date(day.date)
-              : new Date(day.date + 'T00:00:00');
-          }
-        });
-      }
       // Anti-colisão de IDs: eleva o contador acima do máximo existente
       setUidFloor(parsed);
       return parsed;
@@ -38,8 +28,8 @@ export function createLocalStorageRepository({ onSaveError, canWrite } = {}) {
   /**
    * @returns {boolean} false se a gravação falhou (quota excedida, modo
    *   privado...) e avisa onSaveError (aviso central, AUD-06). Quem precisa
-   *   garantir consistência (conclusão de sessão, XP, nome/classe) usa o
-   *   retorno para não aplicar a mudança em memória.
+   *   garantir consistência (XP, nome/classe) usa o retorno para não aplicar
+   *   a mudança em memória.
    */
   function save(state) {
     // AUD-05: só a aba que tem o controle grava (sem aviso: a tela de pausa explica).

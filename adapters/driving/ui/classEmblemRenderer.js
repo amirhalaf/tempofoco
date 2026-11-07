@@ -63,7 +63,7 @@ function _emblemSVG(playerClass, size) {
 
 /**
  * Preenche todo elemento [data-class-emblem="<px>"] com o emblema da classe
- * do jogador (sidebar e cabeçalho do Cronograma).
+ * do jogador (sidebar e cabeçalho de Configurações).
  * @param {{ getState }} ctx
  */
 export function createClassEmblemRenderer({ getState }) {

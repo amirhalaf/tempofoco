@@ -125,7 +125,7 @@ await test('dados antigos: gravar e recarregar mantém jogador e todos os campos
   for (const [field, value] of Object.entries(LEGACY_FIELDS)) {
     assert.deepEqual(saved[field], value, `campo antigo alterado: ${field}`);
   }
-  assert.deepEqual(saved.schedule.map(d => d.sessions), [LEGACY_SESSIONS], 'sessões antigas alteradas');
+  assert.deepEqual(saved.schedule, legacyState().schedule, 'cronograma antigo alterado');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

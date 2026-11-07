@@ -178,7 +178,7 @@ const diaryRend = createDiaryRenderer({ canWrite: tabOwnership.canWrite });
 // inesperado aconteça aqui — mesmo com diary_v1 já endurecido contra formato
 // corrompido, mais vale perder só a lista do que travar a tela.
 function _renderDiarySafely() {
-  try { diaryRend.mountIn('notes-card'); } catch { /* ver comentário acima */ }
+  try { diaryRend.render(); } catch { /* ver comentário acima */ }
 }
 const calRend   = createCalendarRenderer({ repository: calRepo });
 const calViewController = createCalendarViewController({

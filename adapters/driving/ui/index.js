@@ -1,9 +1,3 @@
-export { createWizardController } from './wizardController.js';
-export { createTaskRenderer }     from './taskRenderer.js';
-export { createConfigController } from './configController.js';
-export { createScheduleRenderer } from './scheduleRenderer.js';
-export { createSessionRenderer }  from './sessionRenderer.js';
-export { createModalController }  from './modalController.js';
 export { createSidebarController }      from './sidebarController.js';
 export { createPlayerRenderer }         from './playerRenderer.js';
 export { createClassEmblemRenderer }    from './classEmblemRenderer.js';
