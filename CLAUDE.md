@@ -4,12 +4,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this project is
 
-A single-page Portuguese study schedule generator. Pure HTML + CSS + JavaScript ES modules — no build step, no frameworks, no dependencies. Uses hexagonal (Ports & Adapters) architecture.
+TempoFoco: a single-page, gamified productivity app in Portuguese. Habits, reading and workouts earn XP, levels and streaks for an RPG-style character. Pure HTML + CSS + JavaScript ES modules — no build step, no frameworks, no runtime dependencies. Uses hexagonal (Ports & Adapters) architecture. All data lives in the browser's `localStorage`.
+
+## Legacy academic system (removed)
+
+The app started as a study schedule generator. That whole system — schedule, generator, setup wizard, routine, energy, grades per subject, Pomodoro, the side tools panel — has been removed, along with `script.js`. Don't reintroduce it, and don't document it as a feature.
+
+Old user data was **deliberately kept**: `sched_v2` may still hold `tasks`, `routine`, `energy`, `cfg`, `schedule`, `completions`, `grades`, `schedGenerated`, `currentStep` and `xpAwarded`. Nothing reads them, but `init()` spreads them into `_state`, so every save keeps them. `setUidFloor()` still reads the old lists so new IDs never collide with them (Rule #11). Never clean, migrate or delete these fields, and never delete `sched_v2`: it also holds the player. `tests/e2e/preservation.e2e.mjs` and `tests/e2e/academic-removal.e2e.mjs` guard this.
 
 ## Running the app
 
-ES modules require a real HTTP server (CORS blocks `file://`). Run:
+ES modules require a real HTTP server (CORS blocks `file://`). Node 20+ (full suite validated on 20 and 24). Run:
 ```
+npm ci          # installs Playwright only (tests)
 npm run serve   # npx serve .
 ```
 Then open `http://localhost:3000`.
@@ -30,13 +37,16 @@ E2E needs the Chromium build once: `npx playwright install chromium`. `tests/e2e
 index.html          — markup only; loads style.css + main.js
 style.css           — all styles
 main.js             — composition root (only file that knows all layers)
-script.js           — original monolith (kept as reference; NOT loaded)
 shared/             — pure utilities and constants (no local imports)
 domain/             — business rules, zero DOM/localStorage
 application/        — use cases + port interfaces
-adapters/driven/    — localStorage, DOM toast, interval timer
-adapters/driving/   — UI renderers and controllers
+adapters/driven/    — repositories, DOM toast, tab ownership, storage failure alert
+adapters/driving/ui/ — UI renderers and controllers
+tests/              — domain.test.js (unit) and e2e/ (browser)
+assets/             — dashboard-village.jpg (Início hero)
 ```
+
+`audit_screenshots/` and the root `ss_*.png` files are old captures, not used by the app; many show removed screens.
 
 ## Architecture — Hexagonal (Ports & Adapters)
 
@@ -51,26 +61,54 @@ domain/ ← application/ ← adapters/
 
 Each module has a `CLAUDE.md` with its own rules and responsibilities:
 - [shared/CLAUDE.md](shared/CLAUDE.md) — constants and pure utils, zero imports
-- [domain/CLAUDE.md](domain/CLAUDE.md) — entities, services, 11 business rules
+- [domain/CLAUDE.md](domain/CLAUDE.md) — entities, services, business rules
 - [application/CLAUDE.md](application/CLAUDE.md) — use cases, port typedefs
 - [adapters/CLAUDE.md](adapters/CLAUDE.md) — driven (infra) and driving (UI) adapters
 - [adapters/driving/ui/CLAUDE.md](adapters/driving/ui/CLAUDE.md) — renderer factory pattern
 
-## Views (three mutually exclusive)
+## Views (mutually exclusive)
 
-- `#wizard` — 4-step setup (tasks → routine → energy → config)
-- `#sched-view` — generated schedule with Pomodoro timers
-- `#grades-view` — grade management panel
+`window.navTo(view)` in `main.js` hides every view and shows one. Each has a sidebar entry:
+
+| Route | Element | Content |
+|-------|---------|---------|
+| `dashboard` | `#inicio-view` | Início hub (landing screen) |
+| `calendario` | `#calendar-view` | Visual calendar |
+| `missoes` | `#missions-view` | Daily habit missions + annual reading goal |
+| `saude` | `#saude-view` | Water, Academia, Creatina |
+| `biblioteca` | `#biblioteca-view` | Books, reviews, annual shelf, reader's diary |
+| `musculacao` | `#musculacao-view` | Workout plans, sessions, evolution |
+| `perfil` | `#perfil-view` | Player summary, streaks |
+| `anotacoes` | `#notes-view` | Free notes (`diaryRenderer`, `diary_v1`) |
+| `config` | `#config-view` | Theme and habit toggles |
+
+The `.wrap > header` element only shows in Configurações (`_setHeaderVisible`).
 
 ## State container (main.js only)
 
 ```js
-let _state = { tasks, routine, energy, cfg, schedule, completions, grades, schedGenerated, currentStep, player, xpAwarded };
+let _state = { player: createPlayer() };
 const getState = () => _state;
 const setState = (next) => { _state = next; };
 ```
 
-State shape extends the original `S` object in `script.js` with `player` (gamification) and `xpAwarded` (`{ [xpKey]: { base, pomo } }`, Rule #21). Sessions carry `xpKey`.
+`_state` is only what `sched_v2` holds: the player, plus untouched legacy fields (see above). Every other feature has its own repository and storage key.
+
+## Storage keys
+
+| Key | Content | Written by |
+|-----|---------|------------|
+| `sched_v2` | Player + legacy academic fields | `localStorageRepository.js` |
+| `habit_water_v1`, `habit_leitura_v1`, `habit_academia_v1`, `habit_creatina_v1` | Habit data | `habitRepository.js` (keys in `HABIT_CONFIGS`) |
+| `biblioteca_v1` | Books, annual goal, annual shelf | `bookRepository.js` |
+| `biblioteca_resenhas_v1` | Reviews | `reviewRepository.js` |
+| `musculacao_exercicios_v1` | Custom exercises | `exerciseRepository.js` |
+| `musculacao_fichas_v1` | Workout plans | `workoutPlanRepository.js` |
+| `musculacao_sessoes_v1` | Workout sessions | `workoutSessionRepository.js` |
+| `calendar_v1` | Calendar events | `calendarRepository.js` |
+| `diary_v1` | Notes | `diaryRenderer.js` (direct) |
+| `theme` | Theme choice | `main.js` (direct) |
+| `tf_owner` | Tab ownership fence | `tabOwnership.js` |
 
 ## Global onclick= handlers
 
@@ -79,31 +117,30 @@ All `onclick="..."` attributes in `index.html` call `window.*` functions. **All*
 ## Key conventions
 
 - Always use `esc()` when inserting user strings into `innerHTML` (prevent XSS).
-- Keyboard access (AUD-09): never put `onclick` on a plain `div`/`span`. Simple controls are `<button type="button">` (reset by the `:where(button.…)` rule at the end of `style.css`); composite blocks that can't be a `<button>` (block content inside) get `role="button" tabindex="0"` — `installKeyboardActivation` (`adapters/driving/ui/keyboardActivation.js`) makes Enter/Space click them. Keep ARIA state in sync with the UI (`aria-expanded`, `aria-pressed`, `aria-current`); focus ring via `:focus-visible`. The closed mobile sidebar is `visibility:hidden` so its buttons stay out of the Tab order.
+- Keyboard access (AUD-09): never put `onclick` on a plain `div`/`span`. Simple controls are `<button type="button">` (reset by the `:where(button.…)` rule at the end of `style.css`); composite blocks that can't be a `<button>` (block content inside) get `role="button" tabindex="0"` — `installKeyboardActivation` (`adapters/driving/ui/keyboardActivation.js`) makes Enter/Space click them. Keep ARIA state in sync with the UI (`aria-pressed`, `aria-current`); focus ring via `:focus-visible`. The closed mobile sidebar is `visibility:hidden` so its buttons stay out of the Tab order.
 - Calendar layout (AUD-10): `#calendar-view` is a size container; below 620px of available width (`@container`) the 280px side panel stacks under the grid at full width (phones, and 769–840px when the sidebar is back). Browsers without container queries get the same stacking via `@media (max-width:640px)`.
-- Time values are `"HH:MM"` strings; convert with `t2m()` / `m2t()` for arithmetic.
-- Grade thresholds: ≥70% green (`gd-good`), 50–69% yellow (`gd-avg`), <50% red (`gd-low`).
-- CSS variables in `style.css`: `:root` holds theme-independent tokens (`--success`, `--warn`, `--yellow`, `--r`, `--r-sm`); `[data-theme="dark"]` / `[data-theme="light"]` hold the palette (`--primary`, `--primary-rgb`, `--primary-dark`, `--accent`, `--accent-rgb`, `--on-primary`, `--bg`, `--bg-2`, `--card`, `--border`, `--text`, `--muted`…).
-- Palette is medieval amber/parchment site-wide (dark = tavern, light = parchment) — no decorative blue. Text on a `--primary` background uses `--on-primary`, never `#fff`. Tints use `rgba(var(--primary-rgb),α)` / `rgba(var(--accent-rgb),α)`, never hardcoded RGB. Class colors (`domain/entities/player.js`) and task colors (`shared/constants.js`) are identity colors and stay as they are.
+- CSS variables in `style.css`: `:root` holds shared tokens (`--success`, `--warn`, `--yellow`, `--r`, `--r-sm`, `--ev-*`); `[data-theme="dark"]` / `[data-theme="light"]` hold the palette (`--primary`, `--primary-rgb`, `--primary-dark`, `--accent`, `--accent-rgb`, `--on-primary`, `--bg`, `--bg-2`, `--card`, `--border`, `--text`, `--muted`…). The light theme also darkens `--success`, `--warn` and `--yellow`.
+- Palette is medieval amber/parchment site-wide (dark = tavern, light = parchment) — no decorative blue. Text on a `--primary` background uses `--on-primary`, never `#fff`. Tints use `rgba(var(--primary-rgb),α)` / `rgba(var(--accent-rgb),α)`, never hardcoded RGB. Class colors (`domain/entities/player.js`) are identity colors and stay as they are.
 - Theme: `_initTheme()` in `main.js` reads `localStorage.theme`, falling back to `prefers-color-scheme`. The user picks the theme in Configurações (radio buttons `name="cfg-theme"` → `window.setTheme`); `_applyTheme` keeps those radios in sync. The sidebar has no toggle; `window.toggleTheme` still exists.
-- Sidebar active item: `sidebarController.js` `NAV_PARENT` maps views without their own menu entry to the entry that opens them (`cronograma → config`).
-- There is no "Cronograma" sidebar entry: Configurações shows `#wiz-existing-sched` ("Ver cronograma" → `window.openSchedule` → `navTo('cronograma')`) only when `schedGenerated && schedule.length > 0` (toggled in `wizardController.showWizard`). It only displays the saved schedule — never regenerates or mutates sessions/completions/XP.- localStorage key: `sched_v2`; `setUidFloor(state)` must be called on load to prevent ID collisions.
+- A few class names outlived the removed system and are now shared, so keep them: `.sched-header` (screen titles), `.tool-card` (cards in Início, Saúde, Anotações), `.pomo-toggle-row` / `.pomo-toggle-label` (habit toggles in Configurações). The calendar event type `prova` is generic and stays.
+- IDs: `setUidFloor(state)` must be called on load to prevent ID collisions (Rule #11); `main.js` also calls `raiseUidFloor` for every other storage source.
+- Rule numbers are stable: never renumber or reuse them, because code comments cite them.
 
 ## Business rules (summary — full detail in domain/CLAUDE.md)
 
 | # | Rule | Location |
 |---|------|----------|
-| 1 | Urgency = (prioW×3) + (diffW×2) + (30/daysLeft) | `urgencyCalculator.js` |
-| 2 | Expand tasks into weighted stage sessions | `taskExpander.js` |
-| 3 | Free slots = gaps between routine blocks (06:00–23:00) | `slotCalculator.js` |
-| 4 | targetPerDay = ceil(total / daysWithTime) | `scheduleGenerator.js` |
-| 5 | Energy mapping: alta→pesquisa/escrita, media→leitura, baixa→revisão | `unitPicker.js` |
-| 6 | Don't schedule before task.taskStart date | `unitPicker.js` |
-| 7 | Session state cycle: pending→done→missed→pending | `sessionStateMachine.js` |
-| 8 | Reschedule: find free slot avoiding routine + existing sessions | `rescheduler.js` |
-| 9 | Grade: ≥70% green, 50–69% yellow, <50% red | `gradeAnalyzer.js` |
-| 10 | Single Pomodoro timer, auto-done on zero, no re-render on tick | `intervalTimerDriver.js` + `timerUseCases.js` |
-| 11 | localStorage key `sched_v2`, anti-collision ID floor on load | `localStorageRepository.js` |
+| 1 | **Removed** (task urgency) | — |
+| 2 | **Removed** (task expansion into sessions) | — |
+| 3 | **Removed** (free slots in the routine) | — |
+| 4 | **Removed** (sessions per day) | — |
+| 5 | **Removed** (energy mapping) | — |
+| 6 | **Removed** (task start date) | — |
+| 7 | **Removed** (session state cycle) | — |
+| 8 | **Removed** (rescheduling) | — |
+| 9 | **Removed** (grade classification) | — |
+| 10 | **Removed** (Pomodoro timer) | — |
+| 11 | localStorage key `sched_v2`, anti-collision ID floor on load | `localStorageRepository.js` / `shared/utils.js` |
 | 12 | Book progress/completion is the single source of truth for the one-time +100 XP completion bonus (idempotent via `xpBonusClaimed`); daily reading XP stays owned by the "Leitura" habit | `bookProgressCalculator.js` |
 | 13 | Reviews: required text, optional page (positive integer ≤ book.totalPages); editing preserves `createdAt`; deleting a book cascades to its reviews; reviews never grant XP or touch reading progress/habits/goals | `reviewValidator.js` / `reviewUseCases.js` |
 | 14 | Annual Goal Shelf: curated book selection per calendar year (`goalBooksByYear`), independent of the automatic `getAnnualStats()` count; never reads/writes `annualGoal`; orphan IDs (deleted books) never break stats; removing from the shelf never deletes the book | `annualGoalShelf.js` |
@@ -113,6 +150,6 @@ All `onclick="..."` attributes in `index.html` call `window.*` functions. **All*
 | 18 | Workout diary (sessions): snapshot of plan/exercise frozen at session start, never re-read live; only one `em_andamento` session at a time; autosave on every mutation (no batching); `academiaHabitClaimed` is permanent and only set after a habit-sync attempt returns normally (success or `success:false`), never after an unexpected exception — idempotent across reopen/refinish | `workoutSessionStateMachine.js` / `workoutSessionUseCases.js` / `main.js` (`mscFinishSession`) |
 | 19 | Evolution stats: read-only, derived from `finalizado` sessions only, grouped strictly by `exerciseId` (never by name — same-named exercises with different IDs are never combined); series marked `completed:false` are excluded everywhere; load/volume never mixed across units, computed separately per unit and flagged explicitly non-comparable with a reason when units are incompatible or data is missing | `workoutProgressAnalyzer.js` / `workoutProgressUseCases.js` |
 | 20 | Dates are local: `fmtD()` never uses `toISOString()`; old UTC-shifted habit dates are repaired only with per-log `createdAt` evidence, a whole future day at a time, idempotently — never a mass conversion | `shared/utils.js` / `habitDateRepair.js` |
-| 21 | Session XP is paid once per work unit: `xpKey = taskId#unitIndex` (stable across regeneration, reorder, priority/stage/date edits; inherited by the reposição); ledger `xpAwarded[key] = { base, pomo }` pays stage XP and Pomodoro bonus at most once each, in any order; completion + ledger + XP in one save, memory only updated if it succeeded; at most one reposição per session; legacy states migrated once (exact keys when the task definition is unchanged) | `sessionXpLedger.js` / `sessionUseCases.js` |
+| 21 | **Removed** (session XP ledger; `xpAwarded` stays in old `sched_v2` data) | — |
 | 22 | Writes are explicit: every repository `save()` returns boolean and reports `onSaveError` → one central alert per operation; XP flows (habit add/claim, book bonus, name/class) apply and announce only after persistence, with cross-key compensation (`compensateFailedXp`) and an explicit inconsistency error if the compensation also fails | `storageFailureAlert.js` / `xpCompensation.js` |
-| 23 | One tab writes at a time: Web Locks (`tempofoco-app`) + synchronous owner fence (`localStorage.tf_owner`) checked by `canWrite()` on every write (repositories, diary, theme); `init()` (migration, Academia recovery, defaults) runs only after acquiring control; takeover reloads to read fresh state; losing control stops timers and pauses the tab. Not an atomic transaction (see domain/CLAUDE.md #23) | `tabOwnership.js` / `main.js` (`start`) |
+| 23 | One tab writes at a time: Web Locks (`tempofoco-app`) + synchronous owner fence (`localStorage.tf_owner`) checked by `canWrite()` on every write (repositories, notes, theme); `init()` (load, Academia recovery) runs only after acquiring control; takeover reloads to read fresh state; losing control pauses the tab. Not an atomic transaction (see domain/CLAUDE.md #23) | `tabOwnership.js` / `main.js` (`start`) |

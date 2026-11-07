@@ -7,7 +7,7 @@ import {
 import { calcXpReward } from '../../../domain/services/xpCalculator.js';
 
 /**
- * Renderer do card de Ofensiva da Água no sched-aside.
+ * Renderer do card de Ofensiva da Água (Início e Saúde).
  * Handlers globais (window.waterAdd, window.waterSettings*) são registrados em main.js.
  * @param {{ habitUC, config: import('../../../shared/constants.js').HABIT_CONFIGS[string] }} _
  */

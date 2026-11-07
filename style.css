@@ -158,7 +158,7 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 .inicio-aside .tool-card{ border-top:2px solid rgba(var(--gold-rgb),.4); }
 /* Coluna mais compacta — mesmo HTML/JS da Água/Leitura (reaproveitados),
    só reduz o ritmo vertical pra não dominar a página quando as
-   configurações abrem. Escopado à aside do hub, não afeta Saúde/Cronograma. */
+   configurações abrem. Escopado à aside do hub, não afeta a Saúde. */
 .inicio-aside .tool-card{ padding:12px 14px; }
 .inicio-aside .tool-card-head{ margin-bottom:9px; }
 .inicio-aside .wh-streaks,
@@ -231,7 +231,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .btn-sm{padding:6px 14px;font-size:.8rem}
 .btn-xs{padding:4px 10px;font-size:.75rem}
 
-/* ── Schedule view ── */
+/* ── Cabeçalho das telas ── */
 .sched-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--border)}
 .sched-header h2{font-size:1.4rem;font-weight:800}
 
@@ -365,7 +365,7 @@ body{padding-left:220px}
 /* ── Saúde view ── */
 .saude-inner { max-width:480px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }
 
-/* ── Pomodoro toggle ── */
+/* ── Linhas de alternância (hábitos em Configurações) ── */
 .pomo-toggle-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 0}
 .pomo-toggle-label{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;font-size:.9rem}
 .pomo-toggle-label input[type="checkbox"]{width:16px;height:16px;cursor:pointer;accent-color:var(--primary);flex-shrink:0}

@@ -7,24 +7,27 @@ Adapters `driven/` não importam de `adapters/driving/` e vice-versa. Ambos só 
 
 ## driven/ — Infraestrutura
 
-**Controle de aba (AUD-05):** `tabOwnership.js` (`createTabOwnership()`) — Web Locks `tempofoco-app` + cerca síncrona `localStorage.tf_owner`. `canWrite()` é o portão de **toda** gravação: as fábricas de repositório recebem `{ onSaveError, canWrite }`, e o `diaryRenderer` e o tema (`main.js`) também consultam. Portão fechado → `save()` devolve `false` **sem** o aviso de armazenamento cheio (a tela de pausa explica). Novo caminho de gravação = tem que passar por `canWrite()`.
+**Controle de aba (AUD-05):** `tabOwnership.js` (`createTabOwnership()`) — Web Locks `tempofoco-app` + cerca síncrona `localStorage.tf_owner`. `canWrite()` é o portão de **toda** gravação: as fábricas de repositório recebem `{ onSaveError, canWrite }`, e as Anotações (`diaryRenderer`) e o tema (`main.js`) também consultam. Portão fechado → `save()` devolve `false` **sem** o aviso de armazenamento cheio (a tela de pausa explica). Novo caminho de gravação = tem que passar por `canWrite()`.
 
 **Contrato de gravação (AUD-06):** todo repositório recebe `{ onSaveError }` na fábrica e seu `save()` devolve `true`/`false` — nunca engole a falha em silêncio. `main.js` liga todos ao `storageFailureAlert.js` (`createStorageFailureAlert(notifier)`), que mostra **um** aviso por operação (falhas seguintes no mesmo ciclo síncrono são ignoradas). Quem depende da gravação (XP, resgate, bônus, nome/classe) usa o retorno para não aplicar nem anunciar a mudança.
 Implementam as portas definidas em `application/ports/`.
 
 ### localStorageRepository.js
-Implementa `StateRepository`. Chave: `'sched_v2'`.
-- `load()` — parseia JSON, chama `setUidFloor(parsed)` para anti-colisão de IDs (Regra #11), re-hidrata `Date` nos campos `schedule[].date`
-- `save(state)` — serializa; captura silenciosamente `QuotaExceededError` (modo privado/disco cheio)
+Implementa `StateRepository`. Chave: `'sched_v2'` — guarda o jogador e, intactos, os campos antigos do sistema acadêmico removido.
+- `load()` — parseia JSON e chama `setUidFloor(parsed)` para anti-colisão de IDs (Regra #11); dado corrompido devolve `null`
+- `save(state)` — devolve `true`/`false`; em falha chama `onSaveError` (Regra #22)
 
 ### domNotifier.js
 Implementa `Notifier`. Atualiza `#toast` com classe `toast-ok` ou `toast-err`, auto-oculta após 3500ms via `setTimeout`.
 
-### intervalTimerDriver.js
-Implementa `TimerDriver`. Encapsula `_sessionId`, `_interval`, `_remaining` (substitui o global `TIMER` do script.js monolítico — Regra #10).
-- `start(sessionId, totalSecs, onTick, onDone)` — dispara `onTick` imediatamente e a cada segundo; chama `onDone` ao zerar
-- `stop()` → retorna `prevId` (string|null) para o chamador resetar a UI
-- `getActiveSessionId()` → usado por `scheduleRenderer` para renderizar o estado correto do botão
+### storageFailureAlert.js
+`createStorageFailureAlert(notifier)` → `{ onSaveError(key) }`. Aviso central de falha de gravação, um por operação (Regra #22).
+
+### habitRepository.js
+`createHabitRepository(storageKey, { onSaveError, canWrite })` — `load()/save()` genéricos; a chave vem de `HABIT_CONFIGS[x].storageKey`.
+
+### calendarRepository.js
+`load()/save()`. Chave `'calendar_v1'`. Armazena a lista de eventos do Calendário.
 
 ### bookRepository.js
 `load()/save()` genéricos. Chave `'biblioteca_v1'`. Armazena `{ books: Book[], annualGoal: number, goalBooksByYear: { [year]: bookId[] } }` — `goalBooksByYear` é a Estante da Meta Anual (Regra #14), ausente em dados antigos vira `{}` no load.

@@ -7,26 +7,19 @@ Nenhum arquivo em `shared/` pode importar de qualquer outro módulo do projeto (
 
 ## constants.js
 Constantes imutáveis globais da aplicação:
-- `DAYS_KEY` — chaves dos dias (`['dom','seg','ter',...]`)
-- `DAYS_LBL` — rótulos dos dias (`['Domingo','Segunda',...]`)
+- `DAYS_LBL` — rótulos curtos dos dias (`['Dom','Seg','Ter',...]`)
 - `MONTHS` — nomes dos meses em pt-BR
-- `CAT_ICONS` — mapa categoria→emoji para blocos de rotina
-- `STAGE_CFG` — configuração de etapas de estudo: `{ pesquisa, leitura, escrita, revisao }` cada com `{ icon, label, w }` onde `w` é o peso proporcional de sessões
-- `TASK_COLORS` — array de 10 cores hex para colorir tarefas automaticamente
-- `ENERGY_PREF` — mapa nível-de-energia→etapas preferidas: `{ alta: ['pesquisa','escrita'], media: ['leitura'], baixa: ['revisao'] }`
-- `PRIO_WEIGHT` / `DIFF_WEIGHT` — mapas `{ alta:3, media:2, baixa:1 }` usados no cálculo de urgência (Regra #1)
+- `XP_CONFIG` — `XP_PER_LEVEL` (XP necessário = nível × este valor) e `BOOK_COMPLETION_BONUS` (bônus único por livro, Regra #12)
+- `HABIT_CONFIGS` — configuração de cada hábito (`water`, `leitura`, `academia`, `creatina`): modo (`amount` ou `boolean`), meta, presets, `storageKey` e a economia de XP (bônus da missão e progresso diário)
 - `MUSCLE_GROUPS` — mapa chave→rótulo em pt-BR dos grupos musculares (Musculação, Regra #16)
 - `DEFAULT_EXERCISE_CATALOG` — catálogo padrão de exercícios (~30), constante nunca persistida em `localStorage`; IDs fixos `seed-*` (nunca gerados por `uid()`) pra nunca colidir com IDs dinâmicos e permanecerem estáveis entre versões sem migração (Regra #16)
 
 ## utils.js
-Funções puras sem efeitos colaterais:
+Funções puras sem efeitos colaterais (exceto o contador de IDs):
 - `uid()` — gera ID incremental único como string (ex: `"42"`)
-- `raiseUidFloor(ids)` — eleva o contador interno acima do maior ID de uma lista plana; nunca abaixa. Usado por `setUidFloor` e, no boot de `main.js`, para qualquer fonte de dados fora do `sched_v2` (livros, hábitos, calendário) — sem isso, IDs dessas fontes podem colidir após um reload (Regra #11)
-- `setUidFloor(state)` — após carregar do localStorage, lê todos os IDs do estado principal (`sched_v2`) e chama `raiseUidFloor` (Regra #11)
-- `t2m(hhmm)` — converte `"HH:MM"` para minutos desde meia-noite
-- `m2t(mins)` — converte minutos desde meia-noite para `"HH:MM"`
-- `addM(hhmm, mins)` — soma minutos a um horário, retorna `"HH:MM"`
-- `fmtTime(totalMins)` — formata duração como `"Xh Ymin"` ou `"Ymin"`
-- `fmtD(date)` — formata `Date` para `"YYYY-MM-DD"` na data **local** do aparelho (compatível com `<input type="date">`). Nunca use `toISOString().slice(0,10)` para "hoje": é a data UTC (AUD-01).
+- `raiseUidFloor(ids)` — eleva o contador interno acima do maior ID de uma lista plana; nunca abaixa. Usado por `setUidFloor` e, no boot de `main.js`, para qualquer fonte de dados fora do `sched_v2` (livros, hábitos, calendário, treinos) — sem isso, IDs dessas fontes podem colidir após um reload (Regra #11)
+- `setUidFloor(state)` — após carregar do localStorage, lê os IDs do estado principal (`sched_v2`) e chama `raiseUidFloor` (Regra #11). Continua lendo `tasks`, `routine`, `energy`, `schedule` e `grades` de propósito: são dados históricos do sistema acadêmico removido, preservados em `sched_v2`, e novos IDs não podem colidir com eles
+- `fmtD(date)` — formata `Date` para `"YYYY-MM-DD"` na data **local** do aparelho (compatível com `<input type="date">`). Nunca use `toISOString().slice(0,10)` para "hoje": é a data UTC (AUD-01, Regra #20)
 - `esc(str)` — escapa caracteres HTML (`<>&"`) para uso seguro em innerHTML
-- `asArray(value)` — normaliza qualquer valor pra array (não-array vira `[]`), sem lançar exceção; usado pelos `_load()` de `bookUseCases.js`/`reviewUseCases.js`/`habitUseCases.js` pra resistir a formato corrompido em `localStorage` (BUG-02 da auditoria técnica)
+- `asArray(value)` — normaliza qualquer valor pra array (não-array vira `[]`), sem lançar exceção; usado pelos `_load()` dos casos de uso pra resistir a formato corrompido em `localStorage` (BUG-02 da auditoria técnica)
+- `isValidImageUrl(url)` — valida a URL de capa de livro (só `http`/`https`)

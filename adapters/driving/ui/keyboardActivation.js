@@ -1,6 +1,6 @@
 /**
  * AUD-09 — Enter e Espaço acionam os blocos compostos com role="button"
- * (cabeçalho do dia, células do calendário, cards/linhas de livro).
+ * (células do calendário, cards/linhas de livro).
  * Botões nativos (<button>) já fazem isso sozinhos e são ignorados aqui.
  *
  * Um único ouvinte no documento cobre também o HTML redesenhado pelos
