@@ -15,8 +15,6 @@ const reload = async page => { await page.reload(); await waitForApp(page, 'read
 
 async function assertOnlyConfigVisible(page) {
   assert.equal(await page.isVisible('#config-view'), true, 'Configurações não apareceu');
-  assert.equal(await page.isVisible('#wizard'), false, 'wizard aberto junto');
-  assert.equal(await page.isVisible('.steps'), false, 'etapas do wizard em Configurações');
   for (const selector of Object.values(VIEWS)) {
     assert.equal(await page.isVisible(selector), false, `${selector} aberta junto`);
   }
@@ -94,19 +92,6 @@ await test('sem cronograma salvo: abre sem aviso, sem wizard e sem gravar no est
   await ctx.close();
 });
 
-await test('sem #wizard na página: todas as telas continuam navegando', async () => {
-  const { ctx, page, errors } = await openApp();
-  await page.evaluate(() => document.getElementById('wizard').remove());
-  for (const [view, selector] of Object.entries(VIEWS)) {
-    await nav(page, 'config');
-    assert.equal(await page.isVisible('#config-view'), true);
-    await nav(page, view);
-    assert.equal(await page.isVisible(selector), true, `${view} não abriu`);
-  }
-  assert.deepEqual(errors, []);
-  await ctx.close();
-});
-
 await test('hábito desligado em outra tela aparece desmarcado ao abrir Configurações', async () => {
   const { ctx, page, errors } = await openApp();
   await nav(page, 'config');
@@ -119,27 +104,6 @@ await test('hábito desligado em outra tela aparece desmarcado ao abrir Configur
 
   await nav(page, 'config');
   assert.equal(await page.isChecked('#cfg-water-enabled'), false, 'controle fora de sincronia');
-  assert.deepEqual(errors, []);
-  await ctx.close();
-});
-
-await test('convivência com o wizard: controles em um só lugar e ida e volta sem misturar telas', async () => {
-  const { ctx, page, errors } = await openApp();
-  assert.equal(await page.locator('[name="cfg-theme"]').count(), 2, 'radios de tema duplicados');
-  for (const id of Object.keys(HABITS)) {
-    assert.equal(await page.locator(`[id="cfg-${id}-enabled"]`).count(), 1, `controle ${id} duplicado`);
-  }
-  assert.equal(await page.locator('#wizard [name="cfg-theme"], #wizard [id$="-enabled"]').count(), 0, 'controle dentro do wizard');
-
-  await nav(page, 'config');
-  await page.click('#config-open-wizard');
-  assert.equal(await page.isVisible('#panel-2'), true, 'wizard não abriu');
-  assert.equal(await page.isVisible('#config-view'), false, 'Configurações aberta junto do wizard');
-  assert.equal(await page.isVisible('.steps'), true, 'etapas sumiram do wizard');
-  assert.equal(await page.getAttribute('#sidebar .nav-item[data-view="config"]', 'aria-current'), 'page');
-
-  await nav(page, 'config');
-  await assertOnlyConfigVisible(page);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

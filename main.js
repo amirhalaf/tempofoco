@@ -6,12 +6,11 @@ import { fmtD, raiseUidFloor, esc }       from './shared/index.js';
 import { calcTodayAmount }               from './domain/services/habitStreakCalculator.js';
 import { calcPagesToApply }              from './domain/services/bookProgressCalculator.js';
 import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
-import { DEFAULT_ENERGY_SLOTS, createPlayer, PLAYER_CLASSES } from './domain/index.js';
+import { createPlayer, PLAYER_CLASSES } from './domain/index.js';
 
 import {
   createLocalStorageRepository,
   createDomNotifier,
-  createIntervalTimerDriver,
   createCalendarRepository,
   createHabitRepository,
   createBookRepository,
@@ -24,11 +23,6 @@ import {
 } from './adapters/driven/index.js';
 
 import {
-  makeTaskUseCases,
-  makeConfigUseCases,
-  makeScheduleUseCases,
-  makeSessionUseCases,
-  makeTimerUseCases,
   makePlayerUseCases,
   makeHabitUseCases,
   makeBookUseCases,
@@ -41,13 +35,7 @@ import {
 } from './application/index.js';
 
 import {
-  createModalController,
   createSidebarController,
-  createWizardController,
-  createTaskRenderer,
-  createConfigController,
-  createScheduleRenderer,
-  createSessionRenderer,
   createPlayerRenderer,
   createClassEmblemRenderer,
   installKeyboardActivation,
@@ -69,16 +57,10 @@ import {
 
 let _currentView = 'dashboard';
 
+// Só o jogador. Campos antigos do cronograma que estejam em sched_v2 entram pelo
+// spread em init() e continuam sendo gravados como estão, sem ninguém os ler.
 let _state = {
-  tasks:          [],
-  routine:        [],           // default silencioso para o scheduleGenerator
-  energy:         [...DEFAULT_ENERGY_SLOTS], // idem
-  cfg:            { start: '', exam: '', sessionMins: 25, breakMins: 5, usePomodoro: true },
-  schedule:       [],
-  completions:    {},
-  schedGenerated: false,
-  currentStep:    1,
-  player:         createPlayer(),
+  player: createPlayer(),
 };
 
 const getState = () => _state;
@@ -98,7 +80,6 @@ const storage     = {
   canWrite:    tabOwnership.canWrite,
 };
 const repository  = createLocalStorageRepository(storage);
-const timer       = createIntervalTimerDriver();
 const calRepo     = createCalendarRepository(storage);
 const waterRepo    = createHabitRepository(HABIT_CONFIGS.water.storageKey, storage);
 const leituraRepo  = createHabitRepository(HABIT_CONFIGS.leitura.storageKey, storage);
@@ -115,9 +96,6 @@ const sessionRepo  = createWorkoutSessionRepository(storage);
 
 const ctx = { getState, setState, repository, notifier };
 
-const taskUC     = makeTaskUseCases(ctx);
-const configUC   = makeConfigUseCases(ctx);
-const sessionUC  = makeSessionUseCases({ ...ctx, timerDriver: timer });
 const playerUC   = makePlayerUseCases(ctx);
 const waterUC    = makeHabitUseCases({ repository: waterRepo,    config: HABIT_CONFIGS.water,    playerUC, notifier });
 const leituraUC  = makeHabitUseCases({ repository: leituraRepo,  config: HABIT_CONFIGS.leitura,  playerUC, notifier });
@@ -145,48 +123,13 @@ const workoutSessionUC = makeWorkoutSessionUseCases({ repository: sessionRepo, p
 const workoutProgressUC = makeWorkoutProgressUseCases({ sessionUC: workoutSessionUC, exerciseUC });
 
 
-// ── Renderers (instanciados antes dos use cases que precisam de callback) ─────
+// ── Renderers ───────────────────────────────────────────
 
-const modalCtrl   = createModalController();
 const sidebarCtrl = createSidebarController();
-const sessionRend = createSessionRenderer({ getState, timerDriver: timer });
-
-const timerUC = makeTimerUseCases({
-  ...ctx,
-  timerDriver: timer,
-  onTick: (sessionId, remaining) => {
-    sessionRend.updateTimerDisplay(sessionId, remaining);
-  },
-  completeSession: (sessionId) => sessionUC.completeFromTimer(sessionId),
-  onPomoDone: (_sessionId, result) => {
-    _showSessionReward(result);
-    schedRend.render();
-  },
-});
-
-const scheduleUC = makeScheduleUseCases({
-  ...ctx,
-  onGenerated: () => {
-    wizardCtrl.showSchedule();
-    _setTopChromeVisible(true);
-    schedRend.render();
-    playerRend.render();
-    _renderDiarySafely();
-    _setAsideVisible(true); // renderiza water e leitura se habilitados
-    sidebarCtrl.setActive('cronograma');
-  },
-});
-
-const taskRend    = createTaskRenderer({ getState, useCases: { taskUC } });
-const configCtrl  = createConfigController({ getState, useCases: { configUC } });
 const playerRend  = createPlayerRenderer({ getState, useCases: { playerUC } });
 const emblemRend  = createClassEmblemRenderer({ getState });
 // AUD-09: Enter/Espaço nos blocos compostos com role="button" (botões nativos já funcionam).
 installKeyboardActivation(document);
-const waterRend    = createWaterRenderer({ habitUC: waterUC, config: HABIT_CONFIGS.water });
-const leituraRend  = createLeituraRenderer({ habitUC: leituraUC, config: HABIT_CONFIGS.leitura, bookUC });
-const academiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia });
-const creatinhaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_CONFIGS.creatina });
 
 // Instâncias da tela Início (hub) — mesmos habitUC/config de sempre (Água e
 // Leitura), só um container diferente. Mesmo padrão já usado pra Saúde
@@ -231,12 +174,11 @@ const missionsRend = createMissionsRenderer({
 });
 
 const diaryRend = createDiaryRenderer({ canWrite: tabOwnership.canWrite });
-// Defensivo: diaryRend.render() não deve conseguir travar a transição
-// wizard->cronograma (nem a inicialização) caso algo inesperado aconteça
-// aqui — mesmo com diary_v1 já endurecido contra formato corrompido,
-// mais vale perder só o widget do diário do que travar a navegação.
-function _renderDiarySafely(containerId = 'diary-card') {
-  try { diaryRend.mountIn(containerId); } catch { /* ver comentário acima */ }
+// Defensivo: as Anotações não devem conseguir travar a navegação caso algo
+// inesperado aconteça aqui — mesmo com diary_v1 já endurecido contra formato
+// corrompido, mais vale perder só a lista do que travar a tela.
+function _renderDiarySafely() {
+  try { diaryRend.mountIn('notes-card'); } catch { /* ver comentário acima */ }
 }
 const calRend   = createCalendarRenderer({ repository: calRepo });
 const calViewController = createCalendarViewController({
@@ -263,70 +205,18 @@ const calViewController = createCalendarViewController({
   },
 });
 
-const schedRend = createScheduleRenderer({
-  getState,
-  timerDriver: timer,
-  sessionRenderer: sessionRend,
-});
+// ── Helpers de visibilidade ───────────────────────────────
 
-const wizardCtrl = createWizardController({
-  getState,
-  useCases:  { configUC, taskUC },
-  notifier,
-  onStepRenderers: {
-    // AUD-03: a etapa 1 sempre redesenha a lista de tarefas salvas. Antes lê
-    // o que estiver digitado nas linhas atuais, para não perder edições.
-    1: () => { taskRend.syncTasksFromDOM(); taskRend.render(); },
-    2: () => { configCtrl.syncForm(); },
-  },
-  taskRenderer: taskRend,
-});
-
-
-// ── Registro centralizado de hábitos (aside cards) ────────────────────────────
-// Adicionar um hábito novo = uma linha neste array.
-
-const _habitEntries = [
-  { cardId: 'water-card',    uc: waterUC,     rend: waterRend     },
-  { cardId: 'leitura-card',  uc: leituraUC,   rend: leituraRend   },
-  { cardId: 'academia-card', uc: academiaUC,  rend: academiaRend  },
-  { cardId: 'creatina-card', uc: creatinhaUC, rend: creatinhaRend },
-];
-
-// ── Helpers de visibilidade ───────────────────────────────────────────────────
-
-function _setAsideVisible(show) {
-  const el       = document.getElementById('sched-aside');
-  const tab      = document.getElementById('aside-tab');
-  const backdrop = document.getElementById('aside-backdrop');
-  if (el) el.style.display = show ? 'flex' : 'none';
-  if (tab) tab.style.display = show ? 'flex' : 'none';
-  if (!show) {
-    if (el) el.classList.remove('aside-open');
-    if (backdrop) backdrop.style.display = 'none';
-  }
-  // Cada card aparece somente se o aside estiver visível E o hábito ativo
-  _habitEntries.forEach(({ cardId, uc, rend }) => {
-    const card    = document.getElementById(cardId);
-    const enabled = uc.getData().enabled;
-    if (card) card.style.display = (show && enabled) ? '' : 'none';
-    if (show && enabled) rend.render();
-  });
-}
-
-function _setTopChromeVisible(show, { steps: showSteps = show } = {}) {
-  // header/.steps são exclusivos da página Cronograma/Config agora (o hub do
-  // Início tem seu próprio título, dentro de #inicio-view).
+// O cabeçalho do TempoFoco só aparece em Configurações (o Início tem o próprio).
+function _setHeaderVisible(show) {
   const header = document.querySelector('.wrap > header');
-  const steps  = document.querySelector('.steps');
   if (header) header.style.display = show ? '' : 'none';
-  if (steps)  steps.style.display  = showSteps ? '' : 'none';
 }
 
 // ── Início (hub) ──────────────────────────────────────────────────────────
-// Água e Leitura reaproveitam waterUC/leituraUC (mesma fonte de dados do
-// Cronograma/Saúde) — só a superfície de renderização é nova. Mesmo padrão
-// já usado por saudeWaterRend/saudeAcademiaRend/saudeCreatinaRend.
+// Água e Leitura reaproveitam waterUC/leituraUC (mesma fonte de dados da
+// Saúde) — só a superfície de renderização muda. Mesmo padrão de
+// saudeWaterRend/saudeAcademiaRend/saudeCreatinaRend.
 function _renderInicioHabits() {
   [
     { cardId: 'inicio-water-card',   uc: waterUC,   rend: inicioWaterRend   },
@@ -339,8 +229,7 @@ function _renderInicioHabits() {
   });
 }
 /**
- * Estatísticas do hub — 4 números reais, sem depender do cronograma (removido
- * do Início numa etapa anterior) e sem inventar métricas novas:
+ * Estatísticas do hub — 4 números reais, sem inventar métricas novas:
  *   Nível/XP      — getState().player, mesma fonte do player-card/Perfil.
  *   Hábitos hoje  — X/Y hábitos ATIVOS com a meta diária já batida hoje
  *                   (calcTodayAmount >= goalAmount), mesmo cálculo que
@@ -439,8 +328,7 @@ function _renderSaudeIfActive() {
 
 // Oculta todas as views principais antes de mostrar a nova
 function _hideAllViews() {
-  document.getElementById('wizard')?.classList.add('hidden');
-  ['inicio-view', 'sched-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'musculacao-view', 'perfil-view', 'notes-view', 'config-view'].forEach(id => {
+  ['inicio-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'musculacao-view', 'perfil-view', 'notes-view', 'config-view'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
   });
@@ -515,141 +403,61 @@ window.navTo = (view) => {
   // Largura própria do hub (até 1400px) só quando o Início está ativo —
   // classe aplicada em .wrap, sem tocar a regra base usada pelas demais páginas.
   document.querySelector('.wrap')?.classList.toggle('wrap--inicio', view === 'dashboard');
-  const s = getState();
 
   switch (view) {
     case 'dashboard':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       document.getElementById('inicio-view').style.display = 'block';
       _renderInicioHub();
       break;
 
-    case 'cronograma':
-      _setTopChromeVisible(true);
-      if (s.schedGenerated && s.schedule.length > 0) {
-        wizardCtrl.showSchedule(); schedRend.render();
-        // Anotações antes só renderizava no boot (schedule já
-        // existente) ou ao gerar um cronograma novo (onGenerated) — nunca ao
-        // simplesmente navegar de volta pro Cronograma. Agora que o boot
-        // sempre pousa no Início, isso deixaria as Anotações em branco pra quem
-        // já tinha um cronograma salvo até gerar um novo. Chamar aqui
-        // também cobre a navegação normal.
-        _renderDiarySafely();
-        _setAsideVisible(true);
-      } else {
-        wizardCtrl.showWizard(s.currentStep || 1); taskRend.render(); _setAsideVisible(false);
-      }
-      break;
-
     case 'calendario':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       calViewController.showView();
-      _setAsideVisible(false);
       break;
 
     case 'missoes':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       missionsRend.showView();
-      _setAsideVisible(false);
       break;
 
     case 'saude':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       document.getElementById('saude-view').style.display = 'block';
       _renderSaudeView();
-      _setAsideVisible(false);
       break;
 
     case 'biblioteca':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       readingVC.showView();
-      _setAsideVisible(false);
       break;
 
     case 'musculacao':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       workoutPlanVC.showView();
-      _setAsideVisible(false);
       break;
 
     case 'perfil':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       _renderPerfilView();
       document.getElementById('perfil-view').style.display = 'block';
-      _setAsideVisible(false);
       break;
 
     case 'anotacoes':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       document.getElementById('notes-view').style.display = 'block';
-      _renderDiarySafely('notes-card');
-      _setAsideVisible(false);
+      _renderDiarySafely();
       break;
 
     case 'config':
-      _setTopChromeVisible(true, { steps: false });
+      _setHeaderVisible(true);
       document.getElementById('config-view').style.display = 'block';
       _syncHabitToggles();   // o hábito pode ter sido ligado/desligado em outra tela
-      _setAsideVisible(false);
-      break;
-
-    // TEMPORÁRIO: entrada do wizard antigo a partir de Configurações; sai na Etapa 3.
-    case 'assistente':
-      _setTopChromeVisible(true);
-      wizardCtrl.showWizard(2);
-      _setAsideVisible(false);
       break;
   }
 };
 
-// Aside drawer
-window.toggleAside = () => {
-  const aside    = document.getElementById('sched-aside');
-  const backdrop = document.getElementById('aside-backdrop');
-  if (!aside) return;
-  const isOpen = aside.classList.toggle('aside-open');
-  if (backdrop) backdrop.style.display = isOpen ? 'block' : 'none';
-};
-
-// Wizard navigation
-window.goStep = (n) => wizardCtrl.goStep(n);
-
-// Abre o cronograma já gerado, só exibindo — não regenera nem altera nada.
-window.openSchedule = () => navTo('cronograma');
-
-window.editSched = () => {
-  scheduleUC.discardSchedule();
-  _setTopChromeVisible(true);
-  _hideAllViews();
-  wizardCtrl.showWizard(1);
-  taskRend.render();
-  _setAsideVisible(false);
-  sidebarCtrl.setActive('cronograma');
-};
-
-// Tarefas
-// Adicionar/remover redesenha a lista: lê antes as edições em andamento das
-// outras linhas para não perdê-las (AUD-03).
-window.addTask     = (name, priority, difficulty, hours, stages) => {
-  taskRend.syncTasksFromDOM();
-  taskUC.addTask({ name, priority, difficulty, hours, stages });
-  taskRend.render();
-};
-window.removeTask  = (id) => { taskRend.syncTasksFromDOM(); taskUC.removeTask(id); taskRend.render(); };
-window.toggleStage = (el) => {
-  el.classList.toggle('on'); el.classList.toggle('off');
-  el.setAttribute('aria-pressed', String(el.classList.contains('on')));   // AUD-09
-};
-
 // Configurações
-window.updateSesDur   = () => configCtrl.updateSesDur();
-window.togglePomodoro = () => {
-  const el  = document.getElementById('cfg-use-pomo');
-  const set = document.getElementById('pomo-settings');
-  if (set) set.style.display = el.checked ? '' : 'none';
-  configUC.updateConfig({ usePomodoro: el.checked });
-};
-
 function _syncHabitToggles() {
   const ids = { water: waterUC, leitura: leituraUC, academia: academiaUC, creatina: creatinhaUC };
   Object.entries(ids).forEach(([id, uc]) => {
@@ -670,48 +478,6 @@ window.toggleWaterEnabled   = (e) => _toggleHabitEnabled(waterUC,    e);
 window.toggleLeituraEnabled = (e) => _toggleHabitEnabled(leituraUC,  e);
 window.toggleAcademiaEnabled = (e) => _toggleHabitEnabled(academiaUC, e);
 window.toggleCreatinaEnabled = (e) => _toggleHabitEnabled(creatinhaUC, e);
-
-// Cronograma
-window.generate = () => {
-  taskRend.syncTasksFromDOM();
-  configUC.updateConfig(configCtrl.readForm());
-  const s = getState();
-  if (s.schedGenerated) { modalCtrl.openModal(); } else { scheduleUC.generate(); }
-};
-window.doGenerate    = ()  => { modalCtrl.closeModal(); scheduleUC.generate(); };
-window.closeModal    = ()  => modalCtrl.closeModal();
-window.collapseAll   = ()  => modalCtrl.collapseAll();
-window.expandAll     = ()  => modalCtrl.expandAll();
-window.toggleDay     = (h) => modalCtrl.toggleDay(h);
-window.rescheduleAll = ()  => { sessionUC.rescheduleAll(); schedRend.render(); };
-
-// Sessões
-window.toggleSession = (id) => {
-  _showSessionReward(sessionUC.toggleSession(id));
-  schedRend.render();
-};
-
-// Feedback da conclusão de sessão (AUD-02). O aviso de "XP já recebido" só
-// aparece quando a sessão acabou de ser concluída e nada foi pago agora.
-function _showSessionReward(result) {
-  playerRend.render();
-  if (!result?.saved) return;
-  if (result.gained > 0) playerRend.showXpFeedback(result);
-  if (result.alreadyRewarded) notifier.notify('Sessão concluída — o XP desta etapa já tinha sido recebido.', 'ok');
-}
-window.rescheduleSession = (id)       => { sessionUC.rescheduleSession(id); schedRend.render(); };
-window.startPomodoro     = (id, mins) => timerUC.startPomodoro(id, mins);
-window.stopPomodoro      = ()         => {
-  const prevId = timerUC.stopPomodoro();
-  if (prevId) {
-    const s     = getState();
-    let durMins = s.cfg.sessionMins || 25;
-    s.schedule.forEach(day =>
-      day.sessions.forEach(ses => { if (ses.id === prevId) durMins = ses.sessionMins || durMins; })
-    );
-    sessionRend.resetTimerDisplay(prevId, durMins);
-  }
-};
 
 // Jogador / Classe
 window.openClassPicker  = () => { document.getElementById('class-picker-modal').style.display = 'flex'; };
@@ -756,11 +522,9 @@ window.calVSaveForm   = ()     => {
 window.calVDelete = (id) => calViewController.deleteEvent(id);
 
 // ── Configurações do card de Água ─────────────────────────────────────────────
-// Roteado por _currentView: saúde usa saudeWaterRend, Início usa inicioWaterRend, Cronograma usa waterRend
+// Roteado por _currentView: o cartão só existe na Saúde e no Início.
 function _activeWaterRend() {
-  if (_currentView === 'saude')     return saudeWaterRend;
-  if (_currentView === 'dashboard') return inicioWaterRend;
-  return waterRend;
+  return _currentView === 'saude' ? saudeWaterRend : inicioWaterRend;
 }
 window.waterOpenSettings  = () => _activeWaterRend().openSettings();
 window.waterCloseSettings = () => _activeWaterRend().closeSettings();
@@ -783,7 +547,6 @@ window.missionClaim = (habitId) => {
   if (!uc) return;
   const { success, xpResult } = uc.claimReward();
   missionsRend.render();
-  _habitEntries.forEach(({ rend }) => rend.render());
   _renderSaudeIfActive();
   _renderInicioHabitsIfActive();
   if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
@@ -807,12 +570,10 @@ window.habitClaim = (habitId) => {
     const data = uc.getData();
     const todayAmt = calcTodayAmount(data.logs, fmtD(new Date()));
     if (todayAmt < data.goalAmount && uc.addAmount(1).saved === false) {
-      _habitEntries.forEach(({ rend }) => rend.render());
       return;                                // nada gravado: não tenta resgatar (AUD-06)
     }
   }
   const { success, xpResult } = uc.claimReward();
-  _habitEntries.forEach(({ rend }) => rend.render());
   _renderSaudeIfActive();
   _renderInicioHabitsIfActive();
   const mv = document.getElementById('missions-view');
@@ -825,7 +586,6 @@ window.habitAdd = (habitId, amount) => {
   const uc = _habitUCMap[habitId];
   if (!uc) return;
   uc.addAmount(amount);
-  _habitEntries.find(e => e.cardId === `${habitId}-card`)?.rend.render();
   _renderSaudeIfActive();
   _renderInicioHabitsIfActive();
   const mv = document.getElementById('missions-view');
@@ -841,21 +601,19 @@ window.habitAddManual = (habitId) => {
 };
 
 // ── Ofensiva da Água ──────────────────────────────────────────────────────────
-window.waterAdd = (amount) => { waterUC.addAmount(amount); waterRend.render(); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
+window.waterAdd = (amount) => { waterUC.addAmount(amount); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
 window.waterAddManual = () => {
   const input = document.getElementById('water-custom-amt');
   const amount = parseInt(input?.value, 10);
   if (!amount || amount <= 0) return;
   waterUC.addAmount(amount);
   if (input) input.value = '';
-  waterRend.render();
   _renderSaudeIfActive();
   _renderInicioHabitsIfActive();
 };
-window.waterRemoveLog = (id) => { waterUC.removeLog(id); waterRend.render(); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
+window.waterRemoveLog = (id) => { waterUC.removeLog(id); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
 window.waterClaim = () => {
   const { success, xpResult } = waterUC.claimReward();
-  waterRend.render();
   _renderSaudeIfActive();
   _renderInicioHabitsIfActive();
   if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
@@ -864,7 +622,6 @@ window.waterClaim = () => {
 // ── Ofensiva de Leitura ───────────────────────────────────────────────────────
 window.leituraAdd = (amount) => {
   leituraUC.addAmount(amount);
-  leituraRend.render();
   _renderInicioHabitsIfActive();
   // Também atualiza missões se estiver visível
   const mv = document.getElementById('missions-view');
@@ -876,12 +633,10 @@ window.leituraAddManual = () => {
   if (!amount || amount <= 0) return;
   leituraUC.addAmount(amount);
   if (input) input.value = '';
-  leituraRend.render();
   _renderInicioHabitsIfActive();
 };
 window.leituraClaim = () => {
   const { success, xpResult } = leituraUC.claimReward();
-  leituraRend.render();
   _renderInicioHabitsIfActive();
   if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
 };
@@ -900,7 +655,6 @@ window.bibSaveBook    = () => {
     return;
   }
   if (saved === null) return;   // gravação falhou: o aviso já apareceu e o formulário continua aberto
-  leituraRend.render(); // "livro atual" na aside pode ter mudado
 };
 window.bibEditBook  = (id) => readingVC.openEditForm(id);
 window.bibCancelEdit = () => readingVC.cancelEdit();
@@ -910,18 +664,15 @@ window.bibSaveEdit  = (id) => {
   const author   = document.getElementById(`bib-edit-author-${id}`)?.value || '';
   const coverUrl = document.getElementById(`bib-edit-cover-${id}`)?.value  || '';
   readingVC.saveEdit(id, title, pages, author, coverUrl);
-  leituraRend.render(); // título/progresso do "livro atual" pode ter mudado
 };
 window.bibRemoveBook = (id) => {
   if (confirm('Remover este livro? As resenhas desse livro também serão excluídas.')) {
     readingVC.removeBook(id);
     reviewUC.removeReviewsForBook(id); // exclusão em cascata (Regra #13)
-    leituraRend.render(); // livro removido pode ter sido o "livro atual" exibido
   }
 };
 window.bibReopenBook = (id) => {
   readingVC.reopenBook(id);
-  leituraRend.render();
 };
 
 // Busca, filtro, ordenação e alternância grade/lista da estante
@@ -998,7 +749,6 @@ window.bibAddPages = (bookId, pages) => {
   if (saved !== false && realPages > 0) {
     leituraUC.addAmount(realPages, { sourceBookId: bookId, silent: bonusAwarded });
   }
-  leituraRend.render();
   readingVC.render();
   _renderInicioHabitsIfActive();
   // bonusAwarded: bônus de conclusão (+100 XP, uma vez por livro) já foi
@@ -1009,7 +759,6 @@ window.bibAddPages = (bookId, pages) => {
 // Troca manual de status (quero_ler | reading | done | abandonado)
 window.bibSetStatus = (bookId, status) => {
   const { bonusAwarded, xpResult } = bookUC.setStatus(bookId, status);
-  leituraRend.render();
   readingVC.render();
   if (bonusAwarded) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
 };
@@ -1033,7 +782,6 @@ window.bibSaveDailySettings  = () => {
   const goal    = parseInt(document.getElementById('bib-daily-goal')?.value, 10);
   const enabled = document.getElementById('bib-daily-enabled')?.checked ?? true;
   readingVC.saveDailySettings(goal, enabled);
-  leituraRend.render();
   _renderInicioHabitsIfActive();
   const mv = document.getElementById('missions-view');
   if (mv && mv.style.display !== 'none') missionsRend.render();
@@ -1392,32 +1140,10 @@ function _raiseUidFloorFromAuxStorage() {
 function init() {
   const saved = repository.load();
   if (saved) setState({ ..._state, ...saved, player: { ...createPlayer(), ...saved.player } });
-  // AUD-02: cria o registro de XP por unidade (uma vez) para estados antigos.
-  sessionUC.ensureXpLedger();
   _raiseUidFloorFromAuxStorage();
   try { _recoverPendingAcademiaRewards(); } catch { /* nunca deve travar o boot por causa disso (ALT-03) */ }
 
-  const today = new Date();
-  if (!getState().cfg.start || !getState().cfg.exam) {
-    const defaultExam = new Date(today);
-    defaultExam.setDate(defaultExam.getDate() + 14);
-    configUC.updateConfig({
-      start: getState().cfg.start || fmtD(today),
-      exam:  getState().cfg.exam  || fmtD(defaultExam),
-    });
-  }
-
-  if (getState().tasks.length === 0) {
-    taskUC.addTask({
-      name: 'Matemática', priority: 'alta', difficulty: 'alta',
-      hours: 4, stages: ['pesquisa', 'leitura', 'escrita', 'revisao'],
-    });
-  }
-
-  // Início é sempre a tela de pouso, independente de já existir cronograma
-  // gerado — o usuário escolhe pra onde ir a partir do hub. O wizard/
-  // cronograma continuam com seu estado preservado (currentStep, schedule
-  // etc.) e aparecem normalmente quando o usuário navega pra 'cronograma'.
+  // Início é sempre a tela de pouso.
   emblemRend.render();
   window.navTo('dashboard');
   if (!getState().player.hasChosenClass) window.openClassPicker();
@@ -1452,10 +1178,9 @@ window.takeOverTab = () => {
   location.reload();
 };
 
-// Perdeu o controle: nenhum Pomodoro pode terminar (e gravar) aqui; o portão
-// canWrite() já recusa qualquer gravação, inclusive de callbacks atrasados.
+// Perdeu o controle: o portão canWrite() já recusa qualquer gravação, inclusive
+// de callbacks atrasados.
 tabOwnership.onLost(() => {
-  timer.stop();
   _setAppState('paused');
   _showTabLock('paused');
 });

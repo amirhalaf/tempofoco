@@ -4,9 +4,8 @@ import assert from 'node:assert/strict';
 import { browser, startServer, test, totalXp } from './harness.mjs';
 
 const PLAYER = { name: 'Ana', playerClass: 'mago', level: 1, xp: 0, hasChosenClass: true };
-const TASK = { id: '1', name: 'Matemática', hours: 1, priority: 'alta', difficulty: 'alta', stages: ['leitura', 'revisao'], color: '#e85d75', taskStart: '', deadline: '' };
 const SEED = {
-  sched_v2: { player: PLAYER, tasks: [TASK], cfg: { start: '2026-10-24', exam: '2026-10-28', sessionMins: 25, breakMins: 5, usePomodoro: true } },
+  sched_v2: { player: PLAYER },
 };
 const CLOCK = '2026-10-24T10:00:00-03:00';
 
@@ -74,7 +73,7 @@ async function tryEveryWrite(page) {
   await page.evaluate(() => {
     const calls = [
       () => waterAdd(1000), () => waterClaim(), () => habitClaim('academia'), () => leituraAdd(20),
-      () => selectClass('guerreiro'), () => setTheme('light'), () => addTask('Invasora', 'alta', 'alta', 3),
+      () => selectClass('guerreiro'), () => setTheme('light'),
     ];
     for (const c of calls) { try { c(); } catch { /* o que interessa é o disco */ } }
   });
@@ -125,24 +124,6 @@ await test('ambas leram o mesmo estado: a gravação da aba antiga é recusada p
   await A.evaluate(() => window.__lateWrite());
   assert.deepEqual(await snapshot(B), afterB);
   assert.equal(totalXp((await disk(B)).player), 20);
-  await ctx.close();
-});
-
-await test('timer: Pomodoro em andamento na aba que perde o controle não conclui nem grava', async () => {
-  const ctx = await profile();
-  const A = await openTab(ctx);
-  await A.click('#sidebar .nav-item[data-view="config"]');
-  await A.click('#config-open-wizard');
-  await A.click('button:has-text("Gerar Cronograma")');
-  const sid = await A.evaluate(() => JSON.parse(localStorage.getItem('sched_v2')).schedule[0].sessions[0].id);
-  await A.click(`#tbtn-${sid}`);
-  const B = await openTab(ctx);
-  await takeOver(B);
-  const before = await snapshot(B);
-  await A.clock.runFor(26 * 60_000);                          // o Pomodoro de A "terminaria" aqui
-  assert.deepEqual(await snapshot(B), before, 'o timer de A gravou');
-  assert.equal((await disk(B)).completions[sid], undefined);
-  assert.equal(await state(A), 'paused');
   await ctx.close();
 });
 
@@ -205,14 +186,11 @@ await test('erro na inicialização libera o controle para as outras abas', asyn
   await ctx.close();
 });
 
-await test('aba bloqueada não roda migração de XP nem recuperação da Academia; ao assumir, roda com o estado atual', async () => {
+await test('aba bloqueada não roda a recuperação da Academia; ao assumir, roda com o estado atual', async () => {
   const ctx = await profile();
   const A = await openTab(ctx);
-  // Estado "antigo" gravado direto no disco (fora do app): sem registro de XP e com treino pendente.
+  // Treino pendente gravado direto no disco (fora do app).
   await A.evaluate(() => {
-    const s = JSON.parse(localStorage.getItem('sched_v2'));
-    delete s.xpAwarded;
-    localStorage.setItem('sched_v2', JSON.stringify(s));
     localStorage.setItem('musculacao_sessoes_v1', JSON.stringify({ sessions: [{ id: 's1', planName: 'Livre', date: '2026-10-24', status: 'finalizado', entries: [], academiaHabitClaimed: false }] }));
   });
   const before = await snapshot(A);
@@ -221,8 +199,6 @@ await test('aba bloqueada não roda migração de XP nem recuperação da Academ
   assert.deepEqual(await snapshot(B), before, 'aba bloqueada gravou na inicialização');
   await A.close();
   await takeOver(B);
-  const after = await disk(B);
-  assert.ok(after.xpAwarded && typeof after.xpAwarded === 'object', 'migração rodou ao assumir');
   const sessions = await B.evaluate(() => JSON.parse(localStorage.getItem('musculacao_sessoes_v1')).sessions);
   assert.equal(sessions[0].academiaHabitClaimed, true, 'recuperação da Academia rodou ao assumir');
   await ctx.close();

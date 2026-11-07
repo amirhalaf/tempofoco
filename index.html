@@ -74,95 +74,6 @@
   <p>Sua plataforma de evolução pessoal</p>
 </header>
 
-<div class="steps">
-  <div class="step active" id="stp1"><div class="snum">1</div> Tarefas</div>
-  <div class="step" id="stp2"><div class="snum">2</div> Config.</div>
-  <div class="step" id="stp3"><div class="snum">3</div> Cronograma</div>
-</div>
-
-<!-- ── WIZARD ── -->
-<div id="wizard">
-
-<!-- Caminho de volta a um cronograma já gerado (visível só quando ele existe) -->
-<div id="wiz-existing-sched" class="wiz-existing-sched" hidden>
-  <span>📅 Você já tem um cronograma gerado.</span>
-  <button class="btn btn-primary btn-sm" onclick="openSchedule()">Ver cronograma</button>
-</div>
-
-<!-- STEP 1: Tasks -->
-<div id="panel-1">
-  <div class="card">
-    <div class="ctitle"><span class="ic">📖</span> Tarefas &amp; Matérias</div>
-    <div class="task-rows" id="task-list"></div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap">
-      <button class="btn btn-primary btn-sm" onclick="addTask()">+ Nova tarefa</button>
-      <button class="btn btn-ghost btn-sm" onclick="addTask('Matemática','alta','alta',6)">+ Exemplo</button>
-    </div>
-  </div>
-  <div class="wiz-nav">
-    <button class="btn btn-success" style="font-size:.95rem;padding:12px 28px" onclick="goStep(2)">Próximo →</button>
-  </div>
-</div>
-
-<!-- STEP 2: Config -->
-<div id="panel-2" class="hidden">
-  <div class="card">
-    <div class="ctitle"><span class="ic">⚙️</span> Configurações</div>
-    <div class="g2">
-      <div class="field"><label class="lbl">Início dos estudos</label><input type="date" id="cfg-start"/></div>
-      <div class="field"><label class="lbl">Data da prova / prazo</label><input type="date" id="cfg-exam"/></div>
-    </div>
-    <hr class="sep"/>
-    <div class="pomo-toggle-row">
-      <label class="pomo-toggle-label">
-        <input type="checkbox" id="cfg-use-pomo" onchange="togglePomodoro()" checked/>
-        <span>🍅 Usar Pomodoro</span>
-      </label>
-      <span class="pomo-toggle-hint">Timer integrado nas sessões de estudo</span>
-    </div>
-    <div id="pomo-settings">
-      <div class="g2">
-        <div class="field">
-          <div class="rlabel"><label class="lbl" style="margin:0">Duração da sessão</label><span class="rval" id="ses-dur-lbl">25min</span></div>
-          <input type="range" min="15" max="50" value="25" id="ses-dur" oninput="updateSesDur()"/>
-        </div>
-        <div class="field">
-          <div class="rlabel"><label class="lbl" style="margin:0">Pausa entre sessões</label><span class="rval" id="ses-break-lbl">5min</span></div>
-          <input type="range" min="3" max="15" value="5" id="ses-break" oninput="updateSesDur()"/>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div class="wiz-nav">
-    <button class="btn btn-ghost" onclick="goStep(1)">← Voltar</button>
-    <button class="btn btn-success" style="font-size:.95rem;padding:12px 30px" onclick="generate()">✨ Gerar Cronograma</button>
-  </div>
-</div>
-
-</div><!-- /wizard -->
-
-<!-- ── SCHEDULE VIEW ── -->
-<div id="sched-view" style="display:none">
-  <div class="sched-header">
-    <h2>📅 Seu Cronograma Inteligente</h2>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-ghost btn-sm" onclick="collapseAll()">⊟ Recolher</button>
-      <button class="btn btn-ghost btn-sm" onclick="expandAll()">⊞ Expandir</button>
-      <button class="btn btn-warn btn-sm" onclick="editSched()">✏️ Editar</button>
-      <button class="btn btn-ghost btn-sm" onclick="window.print()">🖨️ Imprimir</button>
-    </div>
-  </div>
-  <div class="missed-banner" id="missed-banner">
-    <span>⚠️</span>
-    <span id="missed-text">Você tem sessões não concluídas.</span>
-    <button class="btn btn-xs btn-warn" onclick="rescheduleAll()">Reagendar todas</button>
-  </div>
-  <div class="stats-grid" id="stats-row"></div>
-  <div class="legend" id="legend-row"></div>
-  <div class="day-list" id="day-list"></div>
-  <div class="fb-section" id="fb-section"></div>
-</div>
-
 <!-- ── MISSÕES VIEW ── -->
 <div id="missions-view" style="display:none">
   <div class="sched-header">
@@ -261,27 +172,9 @@
       </label>
     </div>
   </div>
-  <!-- TEMPORÁRIO: único caminho até o wizard antigo; sai junto com ele na Etapa 3. -->
-  <div class="card">
-    <div class="ctitle"><span class="ic">📅</span> Cronograma</div>
-    <button type="button" id="config-open-wizard" class="btn btn-ghost btn-sm" onclick="navTo('assistente')">Abrir assistente de cronograma</button>
-  </div>
 </div>
 
 </div><!-- /wrap -->
-
-<!-- ── Painel lateral de ferramentas (fora do .wrap, position:fixed) ── -->
-<button id="aside-tab" class="aside-tab" onclick="toggleAside()" style="display:none">🛠️ Ferramentas</button>
-<div id="aside-backdrop" class="aside-backdrop" onclick="toggleAside()"></div>
-
-<aside class="sched-aside" id="sched-aside" style="display:none">
-  <button class="aside-close-btn" onclick="toggleAside()">✕ Fechar</button>
-  <div class="tool-card" id="water-card"></div>
-  <div class="tool-card" id="leitura-card"  style="display:none"></div>
-  <div class="tool-card" id="academia-card" style="display:none"></div>
-  <div class="tool-card" id="creatina-card" style="display:none"></div>
-  <div class="tool-card" id="diary-card"></div>
-</aside>
 
 <!-- Class Picker modal -->
 <div class="overlay" id="class-picker-modal">
@@ -301,18 +194,6 @@
         <span class="class-option-icon">🏹</span>
         <span><span class="class-option-name">Arqueiro</span><span class="class-option-motto">Flexível, rápido e adaptável</span></span>
       </button>
-    </div>
-  </div>
-</div>
-
-<!-- Confirm modal -->
-<div class="overlay" id="confirm-modal">
-  <div class="modal">
-    <h3>⚠️ Substituir cronograma?</h3>
-    <p>Já existe um cronograma gerado. Deseja descartar e gerar um novo com as configurações atuais?</p>
-    <div class="modal-actions">
-      <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
-      <button class="btn btn-warn" onclick="doGenerate()">Sim, gerar novo</button>
     </div>
   </div>
 </div>

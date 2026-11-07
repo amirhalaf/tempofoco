@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict';
 import { open, readLs, test, waitForApp } from './harness.mjs';
 
-const WIDE = { width: 1700, height: 900 };
 
 /** Estado salvo por um usuário do sistema antigo: jogador + campos acadêmicos. */
 const LEGACY_FIELDS = {
@@ -52,7 +51,7 @@ const notesOnDisk = page => readLs(page, 'diary_v1');
 const noteTexts = page => page.locator('#notes-card .diary-entry-text').allTextContents();
 
 await test('Anotações: criar, editar, excluir e continuar salvo depois de recarregar', async () => {
-  const { ctx, page, errors } = await open({ viewport: WIDE, storage: { sched_v2: legacyState() } });
+  const { ctx, page, errors } = await open({ storage: { sched_v2: legacyState() } });
   await openNotes(page);
 
   await page.fill('#diary-input', 'primeira');
@@ -77,7 +76,7 @@ await test('Anotações: criar, editar, excluir e continuar salvo depois de reca
 });
 
 await test('Anotações: as que já estavam salvas aparecem e não são reescritas ao abrir', async () => {
-  const { ctx, page, errors } = await open({ viewport: WIDE, storage: { sched_v2: legacyState(), diary_v1: PRESERVED_KEYS.diary_v1 } });
+  const { ctx, page, errors } = await open({ storage: { sched_v2: legacyState(), diary_v1: PRESERVED_KEYS.diary_v1 } });
   await openNotes(page);
   assert.deepEqual(await noteTexts(page), ['minha anotação antiga']);
   assert.deepEqual(await notesOnDisk(page), PRESERVED_KEYS.diary_v1);
@@ -99,29 +98,6 @@ await test('Anotações: abre pelo menu em perfil sem cronograma, com o nome nov
   await nav(page, 'dashboard');
   assert.equal(await page.isVisible('#notes-view'), false, 'tela continua aberta em outra página');
   assert.deepEqual((await notesOnDisk(page)).map(n => n.text), ['sem cronograma']);
-  assert.deepEqual(errors, []);
-  await ctx.close();
-});
-
-await test('Anotações: tela e painel do cronograma mostram a mesma lista e não apagam uma à outra', async () => {
-  const { ctx, page, errors } = await open({ viewport: WIDE, storage: { sched_v2: legacyState(), diary_v1: PRESERVED_KEYS.diary_v1 } });
-  await openNotes(page);
-  await page.fill('#diary-input', 'da tela');
-  await page.click('.diary-add-btn');
-
-  await nav(page, 'config');
-  await page.click('#config-open-wizard');
-  await page.click('#wiz-existing-sched button');
-  await page.waitForSelector('#diary-card #diary-input');
-  assert.equal(await page.locator('[id="diary-input"]').count(), 1, 'formulário duplicado');
-  await page.fill('#diary-input', 'do painel');
-  await page.click('.diary-add-btn');
-
-  await openNotes(page);
-  assert.equal(await page.locator('[id="diary-input"]').count(), 1, 'formulário duplicado');
-  const expected = ['do painel', 'da tela', 'minha anotação antiga'];
-  assert.deepEqual(await noteTexts(page), expected);
-  assert.deepEqual((await notesOnDisk(page)).map(n => n.text).reverse(), expected);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -231,6 +207,83 @@ await test('Água: lançar no Início e na Saúde atualiza a tela atual, a outra
 
   await nav(page, 'dashboard');
   assert.match(await pending('#inicio-water-card'), /faltam 500 ml/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('Saúde: concluir Academia atualiza o cartão, o XP e as Missões', async () => {
+  const { ctx, page, errors } = await open({ storage: { sched_v2: { player: PLAYER } } });
+  await nav(page, 'saude');
+  await page.click('#saude-academia-card .wh-claim-btn');
+  await page.waitForSelector('#saude-academia-card .wh-goal-met');
+  assert.equal(await page.locator('#saude-academia-card .wh-claim-btn').count(), 0, 'botão continua no cartão');
+  assert.ok((await readLs(page, 'sched_v2')).player.xp > PLAYER.xp, 'XP não foi concedido');
+
+  await nav(page, 'missoes');
+  assert.equal(await page.locator('.msn-card--done', { hasText: 'Academia' }).count(), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('Missões: resgatar a Água atualiza a missão e o cartão do Início', async () => {
+  const { ctx, page, errors } = await open({ storage: { sched_v2: { player: PLAYER } } });
+  await page.locator('#inicio-water-card .wh-preset-btn').nth(2).click();
+  await page.locator('#inicio-water-card .wh-preset-btn').nth(2).click();   // 2000 ml: meta batida
+
+  await nav(page, 'missoes');
+  const mission = page.locator('.msn-card', { hasText: 'Água' });
+  await mission.locator('.msn-claim-btn').click();
+  await page.waitForSelector('.msn-card--done');
+  assert.equal(await mission.locator('.msn-claim-btn').count(), 0, 'resgate continua disponível');
+
+  await nav(page, 'dashboard');
+  assert.match(await page.textContent('#inicio-water-card .wh-goal-met'), /Missão concluída hoje/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+for (const [where, view, card] of [['Início', 'dashboard', '#inicio-water-card'], ['Saúde', 'saude', '#saude-water-card']]) {
+  await test(`Água na tela ${where}: meta, lançamento e remoção funcionam no cartão`, async () => {
+    const { ctx, page, errors } = await open({ storage: { sched_v2: { player: PLAYER } } });
+    await nav(page, view);
+    await page.click(`${card} .tool-card-head-btn`);
+    await page.fill(`${card} #water-settings-goal`, '3000');
+    await page.click(`${card} button[onclick="waterSaveSettings()"]`);
+    assert.match(await page.textContent(`${card} .wh-goal-pending`), /faltam 3\.000 ml/);
+
+    await page.locator(`${card} .wh-preset-btn`).first().click();   // +250
+    assert.match(await page.textContent(`${card} .wh-goal-pending`), /faltam 2\.750 ml/);
+
+    await page.click(`${card} .wh-log-del`);
+    assert.match(await page.textContent(`${card} .wh-goal-pending`), /faltam 3\.000 ml/);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
+await test('Água no Início: lançamento manual pelo campo de valor', async () => {
+  const { ctx, page, errors } = await open({ storage: { sched_v2: { player: PLAYER } } });
+  await page.fill('#inicio-water-card #water-custom-amt', '300');
+  await page.click('#inicio-water-card .wh-custom-btn');
+  assert.match(await page.textContent('#inicio-water-card .wh-goal-pending'), /faltam 1\.700 ml/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('Biblioteca: lançar páginas aparece no cartão de Leitura do Início e nas Missões', async () => {
+  const { ctx, page, errors } = await open({ storage: { sched_v2: { player: PLAYER }, biblioteca_v1: PRESERVED_KEYS.biblioteca_v1 } });
+  assert.match(await page.textContent('#inicio-leitura-card .leit-book-prog'), /100\/600/);
+
+  await nav(page, 'biblioteca');
+  await page.click('.bib-shelf-card:has-text("Duna")');
+  await page.fill('#bib-pages-11', '15');
+  await page.click('#bib-pages-11 ~ button:has-text("Adicionar")');
+
+  await nav(page, 'dashboard');
+  assert.match(await page.textContent('#inicio-leitura-card .leit-book-prog'), /115\/600/);
+  assert.match(await page.textContent('#inicio-leitura-card .wh-goal-pending'), /faltam 5 pág/);
+  await nav(page, 'missoes');
+  assert.match(await page.locator('.msn-card', { hasText: 'Leitura' }).locator('.msn-card-prog').textContent(), /15 \/ 20/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

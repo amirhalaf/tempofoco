@@ -1,8 +1,3 @@
-// Views sem entrada própria no menu → entrada pela qual o usuário chega nelas.
-// O Cronograma e o assistente saíram do menu e são abertos por Configurações,
-// então é "Configurações" que fica destacado enquanto eles estão abertos.
-const NAV_PARENT = { cronograma: 'config', assistente: 'config' };
-
 export function createSidebarController() {
   const sidebar = document.getElementById('sidebar');
   const overlay = document.getElementById('sidebar-overlay');
@@ -20,7 +15,7 @@ export function createSidebarController() {
         el.classList.remove('active');
         el.removeAttribute('aria-current');
       });
-      const target = document.querySelector(`.nav-item[data-view="${NAV_PARENT[view] || view}"]`);
+      const target = document.querySelector(`.nav-item[data-view="${view}"]`);
       if (target) {
         target.classList.add('active');
         target.setAttribute('aria-current', 'page');
