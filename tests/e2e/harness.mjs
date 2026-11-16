@@ -90,12 +90,17 @@ export async function open(opts = {}) {
   if (opts.initScript) await ctx.addInitScript(opts.initScript);
   const page = await ctx.newPage();
   const errors = [];
+  // Toda requisição do contexto (página, scripts, imagens). As que não vão
+  // para o servidor local dos testes são saída real para a rede.
+  const requests = [];
+  ctx.on('request', r => requests.push(r.url()));
   page.on('pageerror', e => errors.push(e.message));
   page.on('dialog', d => d.accept());
   if (opts.clock) await page.clock.install({ time: new Date(opts.clock) });
   await page.goto(base);
   await waitForApp(page, opts.expectState);
-  return { ctx, page, errors };
+  const externalRequests = () => requests.filter(u => !u.startsWith(base) && !u.startsWith('data:'));
+  return { ctx, page, errors, base, requests, externalRequests };
 }
 
 /**
