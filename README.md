@@ -118,7 +118,6 @@ Os dados de quem já usava continuam guardados: tarefas, cronograma, notas e dem
 - A página de uma resenha digitada como "2.5" vira 2 sem aviso.
 
 **Pendências técnicas**
-- `esc()` não escapa aspas simples, e há IDs sem escape dentro de `onclick`. Só seria explorável com o armazenamento já adulterado.
 - Hipótese não confirmada: a recuperação do XP da Academia pode creditar o treino no dia da recarga, não no dia em que ele foi feito.
 - Sob carga, a tela "aberto em outra aba" já apareceu sem que houvesse outra aba aberta.
 - O formulário de ajustes da Água usa um ID fixo, mas o cartão existe em duas telas ao mesmo tempo.

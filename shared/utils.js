@@ -55,13 +55,37 @@ export function fmtD(date) {
 
 // ── Segurança HTML ─────────────────────────────────────────────────────────────
 
-/** Escapa caracteres especiais HTML para evitar XSS em innerHTML */
+/**
+ * Escapa caracteres especiais HTML para evitar XSS em innerHTML: texto e
+ * valores de atributo entre aspas duplas ou simples (AUD-18).
+ * NÃO basta para uma string JS dentro de um atributo de evento — use jsArg().
+ */
 export function esc(str) {
   return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * AUD-18 — valor dentro de uma string JS entre aspas simples num atributo de
+ * evento:  onclick="fn('${jsArg(id)}')".
+ * O navegador decodifica as entidades HTML do atributo ANTES de executar o
+ * JavaScript, então esc() sozinho não protege (&#39; volta a ser ' e fecha a
+ * string). Por isso escapa primeiro como string JS e depois como HTML.
+ * Use só entre aspas simples, nunca fora delas.
+ */
+export function jsArg(value) {
+  const js = String(value)
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  return esc(js);
 }
 
 /**

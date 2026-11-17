@@ -29,13 +29,13 @@ export function createPlayerRenderer({ getState, useCases: { playerUC } }) {
           <div class="player-name" title="Clique para editar">${esc(player.name)}</div>
           <div class="player-class">${cls.label}&ensp;<span class="player-title">${esc(title)}</span></div>
         </div>
-        <div class="player-level-badge">Nv.&nbsp;${player.level}</div>
+        <div class="player-level-badge">Nv.&nbsp;${esc(player.level)}</div>
       </div>
       <div class="player-xp-row">
         <div class="player-xp-track">
           <div class="player-xp-fill" style="width:${pct}%"></div>
         </div>
-        <span class="player-xp-label">${player.xp}&nbsp;/&nbsp;${xpNeeded}&thinsp;XP</span>
+        <span class="player-xp-label">${esc(player.xp)}&nbsp;/&nbsp;${xpNeeded}&thinsp;XP</span>
       </div>
       <button class="player-change-btn" onclick="openClassPicker()">✦ Trocar classe</button>`;
 

@@ -1,4 +1,4 @@
-import { esc }            from '../../../shared/utils.js';
+import { esc, jsArg }     from '../../../shared/utils.js';
 import { MUSCLE_GROUPS }  from '../../../shared/constants.js';
 import { filterExercises } from '../../../domain/services/exerciseCatalogFilter.js';
 
@@ -87,8 +87,8 @@ export function createWorkoutPlanController({ planUC, exerciseUC, sessionVC, pro
       <div class="msc-plan-card-head">
         <span class="msc-plan-card-title">🏋️ ${esc(plan.name)}</span>
         <div class="msc-plan-card-actions">
-          <button class="calv-action-btn" onclick="mscOpenEditForm('${esc(plan.id)}')">✏️</button>
-          <button class="calv-action-btn calv-action-btn--del" onclick="mscRemovePlan('${esc(plan.id)}')">🗑️</button>
+          <button class="calv-action-btn" onclick="mscOpenEditForm('${jsArg(plan.id)}')">✏️</button>
+          <button class="calv-action-btn calv-action-btn--del" onclick="mscRemovePlan('${jsArg(plan.id)}')">🗑️</button>
         </div>
       </div>
       <div class="msc-plan-card-meta">${plan.exercises.length} exercício(s)${exNames ? ' · ' + esc(exNames) : ''}</div>
@@ -175,16 +175,16 @@ export function createWorkoutPlanController({ planUC, exerciseUC, sessionVC, pro
     const groupLabels = exercise.muscleGroups.map((g) => MUSCLE_GROUPS[g] || g).join(', ');
     const archivedBadge = exercise.archived ? ' <span class="msc-archived-badge">📦 arquivado</span>' : '';
     const customActions = exercise.isCustom
-      ? `<button class="calv-action-btn" onclick="${exercise.archived ? 'mscUnarchiveExercise' : 'mscArchiveExercise'}('${esc(exercise.id)}')" title="${exercise.archived ? 'Desarquivar' : 'Arquivar'}">${exercise.archived ? '📤' : '📦'}</button>
-         <button class="calv-action-btn calv-action-btn--del" onclick="mscRemoveExerciseFromCatalog('${esc(exercise.id)}')" title="Excluir">🗑️</button>`
+      ? `<button class="calv-action-btn" onclick="${exercise.archived ? 'mscUnarchiveExercise' : 'mscArchiveExercise'}('${jsArg(exercise.id)}')" title="${exercise.archived ? 'Desarquivar' : 'Arquivar'}">${exercise.archived ? '📤' : '📦'}</button>
+         <button class="calv-action-btn calv-action-btn--del" onclick="mscRemoveExerciseFromCatalog('${jsArg(exercise.id)}')" title="Excluir">🗑️</button>`
       : '';
     return `<div class="msc-picker-item">
-      <div class="msc-picker-item-info" onclick="mscSelectExerciseForPlan('${esc(exercise.id)}')">
+      <div class="msc-picker-item-info" onclick="mscSelectExerciseForPlan('${jsArg(exercise.id)}')">
         <span class="msc-picker-item-name">${esc(exercise.name)}</span>${archivedBadge}
         <span class="msc-picker-item-meta">${esc(groupLabels)}${exercise.equipment ? ' · ' + esc(exercise.equipment) : ''}</span>
       </div>
       <div class="msc-picker-item-actions">
-        <button class="btn btn-ghost btn-sm" onclick="mscSelectExerciseForPlan('${esc(exercise.id)}')">Selecionar</button>
+        <button class="btn btn-ghost btn-sm" onclick="mscSelectExerciseForPlan('${jsArg(exercise.id)}')">Selecionar</button>
         ${customActions}
       </div>
     </div>`;

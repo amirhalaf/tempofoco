@@ -1,4 +1,4 @@
-import { fmtD, esc }         from '../../../shared/utils.js';
+import { fmtD, esc, jsArg } from '../../../shared/utils.js';
 import { DAYS_LBL }          from '../../../shared/constants.js';
 import {
   calcTodayAmount,
@@ -40,8 +40,8 @@ export function createWaterRenderer({ habitUC, config, containerId = 'water-card
         ${todayLogs.map(l => `
           <div class="wh-log-item">
             <span class="wh-log-icon">${config.icon}</span>
-            <span class="wh-log-amt">+${l.amount.toLocaleString('pt-BR')} ${config.unit}</span>
-            <button class="diary-icon-btn wh-log-del" onclick="waterRemoveLog('${esc(l.id)}')" title="Remover">🗑️</button>
+            <span class="wh-log-amt">+${esc(l.amount.toLocaleString('pt-BR'))} ${config.unit}</span>
+            <button class="diary-icon-btn wh-log-del" onclick="waterRemoveLog('${jsArg(l.id)}')" title="Remover">🗑️</button>
           </div>`).join('')}
       </div>`;
   }
@@ -53,7 +53,7 @@ export function createWaterRenderer({ habitUC, config, containerId = 'water-card
         <div class="wh-settings-row">
           <label class="wh-settings-label">Meta diária (${config.unit})</label>
           <input id="water-settings-goal" type="number" class="wh-settings-input"
-            min="1" max="99999" value="${goal}"
+            min="1" max="99999" value="${esc(goal)}"
             onkeydown="if(event.key==='Enter'){waterSaveSettings();event.preventDefault()}"/>
         </div>
         <div class="wh-settings-row">
@@ -115,18 +115,18 @@ export function createWaterRenderer({ habitUC, config, containerId = 'water-card
         <button class="btn btn-primary btn-sm wh-claim-btn" onclick="waterClaim()">Receber recompensa</button>
       </div>`;
     } else {
-      statusHTML = `<span class="wh-goal-pending">faltam ${remaining.toLocaleString('pt-BR')} ${config.unit} · +${xpReward} XP</span>`;
+      statusHTML = `<span class="wh-goal-pending">faltam ${esc(remaining.toLocaleString('pt-BR'))} ${config.unit} · +${xpReward} XP</span>`;
     }
 
     el.innerHTML = `${header}
       <div class="wh-streaks">
         <div class="wh-streak-item">
-          <span class="wh-streak-val">🔥 ${streak}</span>
+          <span class="wh-streak-val">🔥 ${esc(streak)}</span>
           <span class="wh-streak-lbl">Atual</span>
         </div>
         <div class="wh-streak-divider"></div>
         <div class="wh-streak-item">
-          <span class="wh-streak-val">🏆 ${bestStreak}</span>
+          <span class="wh-streak-val">🏆 ${esc(bestStreak)}</span>
           <span class="wh-streak-lbl">Recorde</span>
         </div>
       </div>
@@ -136,7 +136,7 @@ export function createWaterRenderer({ habitUC, config, containerId = 'water-card
           <div class="wh-progress-fill" style="width:${Math.round(pct * 100)}%;background:${barColor}"></div>
         </div>
         <div class="wh-progress-label">
-          <span>${todayAmt.toLocaleString('pt-BR')} / ${goal.toLocaleString('pt-BR')} ${config.unit}</span>
+          <span>${esc(todayAmt.toLocaleString('pt-BR'))} / ${esc(goal.toLocaleString('pt-BR'))} ${config.unit}</span>
           ${statusHTML}
         </div>
       </div>
@@ -149,9 +149,9 @@ export function createWaterRenderer({ habitUC, config, containerId = 'water-card
       <div class="wh-custom-row">
         <input type="number" id="${customInputId}" class="wh-custom-input"
           min="1" max="99999" placeholder="ex: 300"
-          onkeydown="if(event.key==='Enter'){event.preventDefault();waterAddManual('${customInputId}')}"/>
+          onkeydown="if(event.key==='Enter'){event.preventDefault();waterAddManual('${jsArg(customInputId)}')}"/>
         <span class="wh-custom-unit">${config.unit}</span>
-        <button class="btn btn-primary btn-sm wh-custom-btn" onclick="waterAddManual('${customInputId}')">Adicionar</button>
+        <button class="btn btn-primary btn-sm wh-custom-btn" onclick="waterAddManual('${jsArg(customInputId)}')">Adicionar</button>
       </div>
       ${_logsHTML(data.logs, today)}`;
   }

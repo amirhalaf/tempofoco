@@ -36,7 +36,7 @@ export function createLeituraRenderer({ habitUC, config, bookUC, containerId = '
     const bookHTML = currentBook
       ? `<div class="leit-book-row">
           <div class="leit-book-title">${esc(currentBook.title)}</div>
-          <div class="leit-book-prog">${currentBook.pagesRead}/${currentBook.totalPages} pág</div>
+          <div class="leit-book-prog">${esc(currentBook.pagesRead)}/${esc(currentBook.totalPages)} pág</div>
           <div class="wh-progress-bar" style="margin-top:5px">
             <div class="wh-progress-fill" style="width:${Math.round((currentBook.pagesRead / currentBook.totalPages) * 100)}%;background:var(--primary)"></div>
           </div>
@@ -45,20 +45,20 @@ export function createLeituraRenderer({ habitUC, config, bookUC, containerId = '
 
     let statusHTML;
     if (claimed) {
-      statusHTML = `<span class="wh-goal-met">✅ Meta concluída · 🔥 ${streak} ${streak === 1 ? 'dia' : 'dias'}</span>`;
+      statusHTML = `<span class="wh-goal-met">✅ Meta concluída · 🔥 ${esc(streak)} ${streak === 1 ? 'dia' : 'dias'}</span>`;
     } else if (goalMet) {
       statusHTML = `<div class="wh-mission-ready">
         <span class="wh-mission-label">⚔️ Pronta · +${xpReward} XP</span>
         <button class="btn btn-primary btn-sm wh-claim-btn" onclick="leituraClaim()">Receber recompensa</button>
       </div>`;
     } else {
-      statusHTML = `<span class="wh-goal-pending">faltam ${remaining} ${config.unit} · +${xpReward} XP</span>`;
+      statusHTML = `<span class="wh-goal-pending">faltam ${esc(remaining)} ${config.unit} · +${xpReward} XP</span>`;
     }
 
     el.innerHTML = `
       <div class="tool-card-head">
         <span class="tool-card-head-label">${config.icon} Leitura</span>
-        <span class="leit-streak-badge">🔥 ${streak}</span>
+        <span class="leit-streak-badge">🔥 ${esc(streak)}</span>
       </div>
       ${bookHTML}
       <div class="leit-separator"></div>
@@ -68,7 +68,7 @@ export function createLeituraRenderer({ habitUC, config, bookUC, containerId = '
           <div class="wh-progress-fill" style="width:${Math.round(pct * 100)}%;background:${barColor}"></div>
         </div>
         <div class="wh-progress-label">
-          <span>${todayAmt} / ${goal} ${config.unit}</span>
+          <span>${esc(todayAmt)} / ${esc(goal)} ${config.unit}</span>
           ${statusHTML}
         </div>
       </div>

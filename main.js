@@ -261,12 +261,12 @@ function _renderInicioStats() {
   el.innerHTML = `
     <div class="inicio-stat-card">
       <div class="inicio-stat-icon">⭐</div>
-      <div class="inicio-stat-value">${player.level}</div>
+      <div class="inicio-stat-value">${esc(player.level)}</div>
       <div class="inicio-stat-label">Nível</div>
     </div>
     <div class="inicio-stat-card">
       <div class="inicio-stat-icon">✨</div>
-      <div class="inicio-stat-value">${player.xp}<span class="inicio-stat-value-sub">&thinsp;/&thinsp;${xpNeed}</span></div>
+      <div class="inicio-stat-value">${esc(player.xp)}<span class="inicio-stat-value-sub">&thinsp;/&thinsp;${xpNeed}</span></div>
       <div class="inicio-stat-label">XP</div>
     </div>
     <div class="inicio-stat-card">
@@ -349,9 +349,9 @@ function _renderPerfilView() {
 
   function _streakCell(icon, label, streak, best) {
     return `<div>
-      <div style="font-size:1.5rem;font-weight:800">${icon} ${streak ?? 0}</div>
+      <div style="font-size:1.5rem;font-weight:800">${icon} ${esc(streak ?? 0)}</div>
       <div style="font-size:.73rem;color:var(--muted)">${label} — atual</div>
-      <div style="font-size:.7rem;color:var(--muted)">🏆 ${best ?? 0} dias (recorde)</div>
+      <div style="font-size:.7rem;color:var(--muted)">🏆 ${esc(best ?? 0)} dias (recorde)</div>
     </div>`;
   }
 
@@ -362,7 +362,7 @@ function _renderPerfilView() {
         <div class="ctitle" style="margin-bottom:10px">${PLAYER_CLASSES[p.playerClass]?.icon || '⚔️'} ${esc(p.name || 'Aventureiro')}</div>
         <div style="font-size:.8rem;color:var(--muted);margin-bottom:10px">${PLAYER_CLASSES[p.playerClass]?.label || 'Classe não escolhida'}</div>
         <div style="display:flex;justify-content:space-between;font-size:.78rem;color:var(--muted);margin-bottom:5px">
-          <span>Nível ${p.level}</span><span>${p.xp} / ${xpNeed} XP</span>
+          <span>Nível ${esc(p.level)}</span><span>${esc(p.xp)} / ${xpNeed} XP</span>
         </div>
         <div class="player-xp-track" style="margin-bottom:14px">
           <div class="player-xp-fill" style="width:${Math.round(pct*100)}%"></div>
@@ -380,7 +380,7 @@ function _renderPerfilView() {
       </div>
       <div class="card">
         <div class="ctitle">📚 Biblioteca ${stats.year}</div>
-        <div style="font-size:1.5rem;font-weight:800;margin:8px 0">${stats.completed} / ${stats.goal} livros</div>
+        <div style="font-size:1.5rem;font-weight:800;margin:8px 0">${stats.completed} / ${esc(stats.goal)} livros</div>
         <div class="wh-progress-bar" style="margin-bottom:8px">
           <div class="wh-progress-fill" style="width:${Math.round(Math.min(stats.completed/stats.goal,1)*100)}%;background:var(--success)"></div>
         </div>

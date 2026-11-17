@@ -1,4 +1,4 @@
-import { esc } from '../../../shared/utils.js';
+import { esc, jsArg } from '../../../shared/utils.js';
 
 const DIARY_KEY = 'diary_v1';
 const MAX_ENTRIES = 100;
@@ -61,13 +61,13 @@ export function createDiaryRenderer({ canWrite } = {}) {
 
   function _entryHTML(entry) {
     return `
-      <div class="diary-entry" id="diary-e-${entry.id}">
+      <div class="diary-entry" id="diary-e-${esc(entry.id)}">
         <div class="diary-entry-text">${esc(entry.text)}</div>
         <div class="diary-entry-meta">
           <span class="diary-date">${_fmtDate(entry.createdAt)}</span>
           <div class="diary-entry-actions">
-            <button class="diary-icon-btn" onclick="diaryEdit('${entry.id}')" title="Editar">✏️</button>
-            <button class="diary-icon-btn" onclick="diaryDelete('${entry.id}')" title="Excluir">🗑️</button>
+            <button class="diary-icon-btn" onclick="diaryEdit('${jsArg(entry.id)}')" title="Editar">✏️</button>
+            <button class="diary-icon-btn" onclick="diaryDelete('${jsArg(entry.id)}')" title="Excluir">🗑️</button>
           </div>
         </div>
       </div>`;
@@ -116,11 +116,11 @@ export function createDiaryRenderer({ canWrite } = {}) {
     const el = document.getElementById(`diary-e-${id}`);
     if (!el) return;
     el.innerHTML = `
-      <textarea class="diary-textarea diary-edit-textarea" id="diary-edit-${id}"
-        onkeydown="if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();diarySaveEdit('${id}')}"
+      <textarea class="diary-textarea diary-edit-textarea" id="diary-edit-${esc(id)}"
+        onkeydown="if(event.ctrlKey&&event.key==='Enter'){event.preventDefault();diarySaveEdit('${jsArg(id)}')}"
         >${esc(entry.text)}</textarea>
       <div class="diary-edit-actions">
-        <button class="btn btn-primary btn-xs" onclick="diarySaveEdit('${id}')">Salvar</button>
+        <button class="btn btn-primary btn-xs" onclick="diarySaveEdit('${jsArg(id)}')">Salvar</button>
         <button class="btn btn-ghost btn-xs" onclick="diaryCancelEdit()">Cancelar</button>
       </div>`;
     const ta = document.getElementById(`diary-edit-${id}`);

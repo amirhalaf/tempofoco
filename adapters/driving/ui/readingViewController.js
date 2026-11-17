@@ -1,4 +1,4 @@
-import { esc, fmtD }           from '../../../shared/utils.js';
+import { esc, jsArg, fmtD }    from '../../../shared/utils.js';
 import { calcTodayAmount }     from '../../../domain/services/habitStreakCalculator.js';
 import { calcBookPct }         from '../../../domain/services/bookProgressCalculator.js';
 import { filterBooks, sortBooks } from '../../../domain/services/bookFilter.js';
@@ -84,7 +84,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
       ? `<span style="color:var(--success);font-weight:600">✅ Concluída</span>`
       : amt >= goal
         ? `<span style="color:var(--yellow);font-weight:600">⚔️ Pronta para concluir</span>`
-        : `<span style="color:var(--muted)">${amt} / ${goal} ${habitConfig.unit}</span>`;
+        : `<span style="color:var(--muted)">${esc(amt)} / ${esc(goal)} ${habitConfig.unit}</span>`;
 
     if (_dailyEditOpen) {
       return `<div class="bib-summary-card">
@@ -93,7 +93,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
           <div class="field">
             <label class="lbl">Meta (${habitConfig.unit}/dia)</label>
             <input id="bib-daily-goal" type="number" class="calv-form-input"
-              min="1" max="9999" value="${goal}"
+              min="1" max="9999" value="${esc(goal)}"
               onkeydown="if(event.key==='Enter'){bibSaveDailySettings();event.preventDefault()}"/>
           </div>
           <div class="wh-settings-row" style="margin-top:6px">
@@ -113,12 +113,12 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
         <div class="bib-summary-label">☀️ Meta Diária</div>
         <button class="bib-annual-edit-btn" onclick="bibOpenDailySettings()" title="Editar meta">✏️</button>
       </div>
-      <div class="bib-summary-value">${goal} ${habitConfig.unit}/dia${enabled ? '' : ' <span style="color:var(--warn);font-size:.7rem">(desativado)</span>'}</div>
+      <div class="bib-summary-value">${esc(goal)} ${habitConfig.unit}/dia${enabled ? '' : ' <span style="color:var(--warn);font-size:.7rem">(desativado)</span>'}</div>
       <div class="wh-progress-bar" style="margin:8px 0 4px">
         <div class="wh-progress-fill" style="width:${Math.round(pct*100)}%;background:${barColor}"></div>
       </div>
       ${label}
-      ${streak > 0 ? `<div style="margin-top:6px;font-size:.73rem;color:var(--muted)">🔥 ${streak} dias de ofensiva</div>` : ''}
+      ${streak > 0 ? `<div style="margin-top:6px;font-size:.73rem;color:var(--muted)">🔥 ${esc(streak)} dias de ofensiva</div>` : ''}
     </div>`;
   }
 
@@ -133,7 +133,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
           <div class="field">
             <label class="lbl">Livros em ${stats.year}</label>
             <input id="bib-annual-goal" type="number" class="calv-form-input"
-              min="1" max="999" value="${stats.goal}"
+              min="1" max="999" value="${esc(stats.goal)}"
               onkeydown="if(event.key==='Enter'){bibSaveAnnualGoal();event.preventDefault()}"/>
           </div>
           <div class="bib-form-actions">
@@ -149,11 +149,11 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
         <div class="bib-summary-label">🏆 Meta Anual</div>
         <button class="bib-annual-edit-btn" onclick="bibOpenAnnualEdit()" title="Editar meta">✏️</button>
       </div>
-      <div class="bib-summary-value">${stats.goal} livros em ${stats.year}</div>
+      <div class="bib-summary-value">${esc(stats.goal)} livros em ${stats.year}</div>
       <div class="wh-progress-bar" style="margin:8px 0 4px">
         <div class="wh-progress-fill" style="width:${Math.round(pct*100)}%;background:var(--success)"></div>
       </div>
-      <span style="color:var(--muted);font-size:.8rem">${stats.completed} / ${stats.goal} concluídos</span>
+      <span style="color:var(--muted);font-size:.8rem">${stats.completed} / ${esc(stats.goal)} concluídos</span>
       <div style="margin-top:4px;font-size:.68rem;color:var(--muted)">automático — qualquer livro concluído no ano</div>
     </div>`;
   }
@@ -200,7 +200,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
   function _shelfCardHTML(book) {
     const pct  = calcBookPct(book);
     const meta = STATUS_META[book.status] || STATUS_META.reading;
-    return `<div class="bib-shelf-card" role="button" tabindex="0" onclick="bibOpenDetail('${esc(book.id)}')">
+    return `<div class="bib-shelf-card" role="button" tabindex="0" onclick="bibOpenDetail('${jsArg(book.id)}')">
       <div class="bib-cover-wrap">
         ${_coverHTML(book)}
         <div class="bib-cover-status" title="${esc(meta.label)}">${meta.icon}</div>
@@ -216,8 +216,8 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
     const meta = STATUS_META[book.status] || STATUS_META.reading;
     const progressText = book.status === 'quero_ler'
       ? 'Na fila'
-      : `${pct}% · ${book.pagesRead}/${book.totalPages} pág`;
-    return `<div class="bib-list-row" role="button" tabindex="0" onclick="bibOpenDetail('${esc(book.id)}')">
+      : `${pct}% · ${esc(book.pagesRead)}/${esc(book.totalPages)} pág`;
+    return `<div class="bib-list-row" role="button" tabindex="0" onclick="bibOpenDetail('${jsArg(book.id)}')">
       <div class="bib-list-cover">${_coverHTML(book)}</div>
       <div class="bib-list-info">
         <div class="bib-list-title">${meta.icon} ${esc(book.title)}</div>
@@ -319,11 +319,11 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
       <div class="field">
         <label class="lbl">Total de páginas</label>
         <input id="bib-edit-pages-${esc(book.id)}" type="number" class="calv-form-input"
-          value="${book.totalPages}" min="1" max="10000"/>
+          value="${esc(book.totalPages)}" min="1" max="10000"/>
       </div>
       <div class="bib-form-actions">
         <button class="btn btn-ghost btn-sm" onclick="bibCancelEdit()">Cancelar</button>
-        <button class="btn btn-primary btn-sm" onclick="bibSaveEdit('${esc(book.id)}')">Salvar</button>
+        <button class="btn btn-primary btn-sm" onclick="bibSaveEdit('${jsArg(book.id)}')">Salvar</button>
       </div>
     </div>`;
   }
@@ -335,7 +335,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
     years.add(String(new Date().getFullYear()));
     years.add(selectedYear);
     return [...years].sort((a, b) => b - a)
-      .map((y) => `<option value="${y}" ${y === selectedYear ? 'selected' : ''}>${y}</option>`)
+      .map((y) => `<option value="${esc(y)}" ${y === selectedYear ? 'selected' : ''}>${esc(y)}</option>`)
       .join('');
   }
 
@@ -343,8 +343,8 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
     const pct  = calcBookPct(book);
     const meta = STATUS_META[book.status] || STATUS_META.reading;
     return `<div class="bib-shelf-card bib-goal-card">
-      <button class="bib-goal-remove-btn" onclick="bibRemoveFromGoalShelf('${esc(book.id)}','${esc(year)}')" title="Remover da seleção">✕</button>
-      <div role="button" tabindex="0" onclick="bibOpenDetail('${esc(book.id)}')">
+      <button class="bib-goal-remove-btn" onclick="bibRemoveFromGoalShelf('${jsArg(book.id)}','${jsArg(year)}')" title="Remover da seleção">✕</button>
+      <div role="button" tabindex="0" onclick="bibOpenDetail('${jsArg(book.id)}')">
         <div class="bib-cover-wrap">
           ${_coverHTML(book)}
           <div class="bib-cover-status" title="${esc(meta.label)}">${meta.icon}</div>
@@ -365,7 +365,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
       : candidates;
 
     return `<div class="bib-form bib-goal-picker" id="bib-goal-picker">
-      <p class="bib-form-title">🎯 Adicionar à meta de ${year}</p>
+      <p class="bib-form-title">🎯 Adicionar à meta de ${esc(year)}</p>
       <input id="bib-goal-picker-search" type="text" class="calv-form-input"
         placeholder="Buscar na biblioteca..." value="${esc(_goalPickerQuery)}"
         oninput="bibSearchGoalPicker(this.value)"/>
@@ -373,7 +373,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
         ${filtered.length === 0
           ? `<p class="bib-review-empty">${candidates.length === 0 ? 'Todos os livros já estão nessa seleção.' : 'Nenhum livro encontrado.'}</p>`
           : filtered.map((b) => `
-            <button type="button" class="bib-goal-picker-item" onclick="bibAddToGoalShelf('${esc(b.id)}','${esc(year)}')">
+            <button type="button" class="bib-goal-picker-item" onclick="bibAddToGoalShelf('${jsArg(b.id)}','${jsArg(year)}')">
               <span>${esc(b.title)}</span>
               <span class="bib-goal-picker-add">+ adicionar</span>
             </button>`).join('')}
@@ -395,7 +395,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
     return `<div class="bib-goal-shelf">
       <div class="bib-goal-shelf-head">
         <div>
-          <h3 class="bib-goal-shelf-title">🎯 Seleção de ${year}</h3>
+          <h3 class="bib-goal-shelf-title">🎯 Seleção de ${esc(year)}</h3>
           <p class="bib-goal-shelf-sub">Livros escolhidos por você para a meta do ano — independente do indicador automático da Estante.</p>
         </div>
         <select class="bib-select" onchange="bibSetGoalYear(this.value)">
@@ -412,7 +412,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
       </div>
 
       ${shelfBooks.length === 0
-        ? `<div class="bib-empty-section">Nenhum livro selecionado para ${year} ainda.</div>`
+        ? `<div class="bib-empty-section">Nenhum livro selecionado para ${esc(year)} ainda.</div>`
         : `<div class="bib-shelf-grid">${shelfBooks.map((b) => _goalShelfCardHTML(b, year)).join('')}</div>`}
 
       ${_goalPickerHTML(candidates, year)}
@@ -424,12 +424,12 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
   function _fmtMonthLabel(yyyyMM) {
     const names = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
     const [y, m] = yyyyMM.split('-');
-    return `${names[Number(m) - 1]}/${y}`;
+    return esc(`${names[Number(m) - 1]}/${y}`);
   }
 
   function _fmtShortDate(yyyyMMdd) {
     const [, m, d] = yyyyMMdd.split('-');
-    return `${d}/${m}`;
+    return esc(`${d}/${m}`);
   }
 
   function _readingHistoryTabHTML() {
@@ -459,7 +459,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
         </div>
         <div class="bib-summary-card">
           <div class="bib-summary-label">📚 Livros concluídos em ${yearStats.year}</div>
-          <div class="bib-summary-value">${yearStats.completed} / ${yearStats.goal}</div>
+          <div class="bib-summary-value">${yearStats.completed} / ${esc(yearStats.goal)}</div>
           <span style="color:var(--muted);font-size:.78rem">mesmo dado do indicador automático da Estante</span>
         </div>
       </div>
@@ -469,7 +469,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
         <h4 class="bib-diary-section-title">Páginas por dia (últimos ${recentDaily.length} dia(s) com registro)</h4>
         <div class="bib-diary-bars">
           ${recentDaily.map((d) => `
-            <div class="bib-diary-bar-col" title="${_fmtShortDate(d.date)}: ${d.amount} pág">
+            <div class="bib-diary-bar-col" title="${_fmtShortDate(d.date)}: ${esc(d.amount)} pág">
               <div class="bib-diary-bar" style="height:${Math.max(4, Math.round((d.amount / maxDaily) * 60))}px"></div>
             </div>`).join('')}
         </div>
@@ -482,7 +482,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
               <div class="bib-diary-month-bar-track">
                 <div class="bib-diary-month-bar-fill" style="width:${Math.round((m.amount / maxMonthly) * 100)}%"></div>
               </div>
-              <span class="bib-diary-month-amount">${m.amount} pág</span>
+              <span class="bib-diary-month-amount">${esc(m.amount)} pág</span>
             </div>`).join('')}
         </div>
 
@@ -493,7 +493,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
             const bookLabel = book ? esc(book.title) : (l.sourceBookId ? '(livro removido)' : 'leitura geral');
             return `<div class="bib-diary-entry">
               <span class="bib-diary-entry-date">${_fmtShortDate(l.date)}</span>
-              <span class="bib-diary-entry-amount">+${l.amount} pág</span>
+              <span class="bib-diary-entry-amount">+${esc(l.amount)} pág</span>
               <span class="bib-diary-entry-book">${bookLabel}</span>
             </div>`;
           }).join('')}
@@ -515,13 +515,13 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
           placeholder="O que você achou?"></textarea>
       </div>
       <div class="field">
-        <label class="lbl">Página (opcional, até ${book.totalPages})</label>
+        <label class="lbl">Página (opcional, até ${esc(book.totalPages)})</label>
         <input id="bib-review-page" type="number" class="calv-form-input"
-          min="1" max="${book.totalPages}" placeholder="em branco = resenha geral"/>
+          min="1" max="${esc(book.totalPages)}" placeholder="em branco = resenha geral"/>
       </div>
       <div class="bib-form-actions">
         <button class="btn btn-ghost btn-sm" onclick="bibCancelReviewForm()">Cancelar</button>
-        <button class="btn btn-primary btn-sm" onclick="bibSaveReview('${esc(book.id)}')">Salvar</button>
+        <button class="btn btn-primary btn-sm" onclick="bibSaveReview('${jsArg(book.id)}')">Salvar</button>
       </div>
     </div>`;
   }
@@ -535,13 +535,13 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
           maxlength="2000">${esc(review.text)}</textarea>
       </div>
       <div class="field">
-        <label class="lbl">Página (opcional, até ${book.totalPages})</label>
+        <label class="lbl">Página (opcional, até ${esc(book.totalPages)})</label>
         <input id="bib-review-edit-page-${esc(review.id)}" type="number" class="calv-form-input"
-          min="1" max="${book.totalPages}" value="${review.page ?? ''}"/>
+          min="1" max="${esc(book.totalPages)}" value="${esc(review.page ?? '')}"/>
       </div>
       <div class="bib-form-actions">
         <button class="btn btn-ghost btn-sm" onclick="bibCancelReviewEdit()">Cancelar</button>
-        <button class="btn btn-primary btn-sm" onclick="bibSaveReviewEdit('${esc(review.id)}')">Salvar</button>
+        <button class="btn btn-primary btn-sm" onclick="bibSaveReviewEdit('${jsArg(review.id)}')">Salvar</button>
       </div>
     </div>`;
   }
@@ -551,14 +551,14 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
     return `<div class="bib-review-item">
       <div class="bib-review-item-head">
         ${review.page
-          ? `<span class="bib-review-page-badge">pág. ${review.page}</span>`
+          ? `<span class="bib-review-page-badge">pág. ${esc(review.page)}</span>`
           : `<span class="bib-review-page-badge bib-review-page-badge--general">geral</span>`}
         <span class="bib-review-date">${_fmtDateTime(review.createdAt)}${review.updatedAt !== review.createdAt ? ' · editado' : ''}</span>
       </div>
       <div class="bib-review-text">${esc(review.text)}</div>
       <div class="bib-review-actions">
-        <button class="calv-action-btn" onclick="bibEditReview('${esc(review.id)}')">Editar</button>
-        <button class="calv-action-btn calv-action-btn--del" onclick="bibRemoveReview('${esc(review.id)}')">Excluir</button>
+        <button class="calv-action-btn" onclick="bibEditReview('${jsArg(review.id)}')">Editar</button>
+        <button class="calv-action-btn calv-action-btn--del" onclick="bibRemoveReview('${jsArg(review.id)}')">Excluir</button>
       </div>
     </div>`;
   }
@@ -600,9 +600,9 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
         return `<div class="bib-review-card">
           <div class="bib-review-card-head">
             ${book
-              ? `<button class="bib-review-book-link" onclick="bibOpenDetail('${esc(r.bookId)}')">${title}</button>`
+              ? `<button class="bib-review-book-link" onclick="bibOpenDetail('${jsArg(r.bookId)}')">${title}</button>`
               : `<span class="bib-review-book-link bib-review-book-link--gone">${title}</span>`}
-            ${r.page ? `<span class="bib-review-page-badge">pág. ${r.page}</span>` : ''}
+            ${r.page ? `<span class="bib-review-page-badge">pág. ${esc(r.page)}</span>` : ''}
           </div>
           <div class="bib-review-text">${esc(r.text)}</div>
           <div class="bib-review-date">${_fmtDateTime(r.createdAt)}${r.updatedAt !== r.createdAt ? ' · editado' : ''}</div>
@@ -615,10 +615,10 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
 
   function _starButtonsHTML(book) {
     const stars = [1, 2, 3, 4, 5].map((n) =>
-      `<button class="bib-star-btn ${book.rating >= n ? 'filled' : ''}" onclick="bibSetRating('${esc(book.id)}',${n})" title="${n} estrela(s)">★</button>`
+      `<button class="bib-star-btn ${book.rating >= n ? 'filled' : ''}" onclick="bibSetRating('${jsArg(book.id)}',${n})" title="${n} estrela(s)">★</button>`
     ).join('');
     const clear = book.rating
-      ? `<button class="bib-star-btn" style="margin-left:6px;font-size:.72rem;color:var(--muted)" onclick="bibSetRating('${esc(book.id)}',null)">limpar</button>`
+      ? `<button class="bib-star-btn" style="margin-left:6px;font-size:.72rem;color:var(--muted)" onclick="bibSetRating('${jsArg(book.id)}',null)">limpar</button>`
       : '';
     return stars + clear;
   }
@@ -650,7 +650,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
 
       <div class="field">
         <label class="lbl">Status</label>
-        <select class="calv-form-input" onchange="bibSetStatus('${esc(book.id)}', this.value)">
+        <select class="calv-form-input" onchange="bibSetStatus('${jsArg(book.id)}', this.value)">
           ${BOOK_STATUSES.map((s) =>
             `<option value="${s}" ${book.status === s ? 'selected' : ''}>${STATUS_META[s].icon} ${STATUS_META[s].label}</option>`
           ).join('')}
@@ -660,26 +660,26 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
       <div class="wh-progress-bar" style="margin:10px 0 4px">
         <div class="wh-progress-fill" style="width:${pct}%;background:${isDone ? 'var(--success)' : 'var(--primary)'}"></div>
       </div>
-      <div class="bib-book-meta">${book.pagesRead} / ${book.totalPages} pág · ${pct}% concluído</div>
+      <div class="bib-book-meta">${esc(book.pagesRead)} / ${esc(book.totalPages)} pág · ${pct}% concluído</div>
       ${doneNote}
 
       ${!isDone ? `
         <div class="wh-actions" style="margin:12px 0 6px">
           ${habitConfig.presets.map((p) =>
-            `<button class="btn btn-ghost btn-sm wh-preset-btn" onclick="bibAddPages('${esc(book.id)}',${p})">+${p}</button>`
+            `<button class="btn btn-ghost btn-sm wh-preset-btn" onclick="bibAddPages('${jsArg(book.id)}',${p})">+${p}</button>`
           ).join('')}
         </div>
         <div class="wh-custom-row">
           <input type="number" id="bib-pages-${esc(book.id)}" class="wh-custom-input"
             min="1" placeholder="ex: 15"
-            onkeydown="if(event.key==='Enter'){bibAddPagesManual('${esc(book.id)}');event.preventDefault()}"/>
+            onkeydown="if(event.key==='Enter'){bibAddPagesManual('${jsArg(book.id)}');event.preventDefault()}"/>
           <span class="wh-custom-unit">pág</span>
-          <button class="btn btn-primary btn-sm" onclick="bibAddPagesManual('${esc(book.id)}')">Adicionar</button>
+          <button class="btn btn-primary btn-sm" onclick="bibAddPagesManual('${jsArg(book.id)}')">Adicionar</button>
         </div>` : ''}
 
       <div class="bib-form-actions" style="margin-top:16px">
-        <button class="calv-action-btn" onclick="bibEditBook('${esc(book.id)}')">Editar</button>
-        <button class="calv-action-btn calv-action-btn--del" onclick="bibRemoveBook('${esc(book.id)}')">Excluir</button>
+        <button class="calv-action-btn" onclick="bibEditBook('${jsArg(book.id)}')">Editar</button>
+        <button class="calv-action-btn calv-action-btn--del" onclick="bibRemoveBook('${jsArg(book.id)}')">Excluir</button>
       </div>
 
       <div class="bib-detail-divider"></div>

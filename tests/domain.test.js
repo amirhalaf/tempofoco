@@ -44,6 +44,8 @@ import { makeWorkoutProgressUseCases }              from '../application/useCase
 import { createDiaryRenderer }                      from '../adapters/driving/ui/diaryRenderer.js';
 import { createCalendarRepository }                 from '../adapters/driven/calendarRepository.js';
 import { createCalendarViewController }             from '../adapters/driving/ui/calendarViewController.js';
+import { esc, jsArg }                               from '../shared/utils.js';
+import fs                                           from 'node:fs';
 
 let passed = 0;
 let failed = 0;
@@ -3215,6 +3217,80 @@ console.log('\n[AUD-05 controle de aba]');
       assert.equal(fake.store.calendar_v1, undefined);
     } finally { globalThis.localStorage = original; }
     assert.deepEqual(calls, []);
+  });
+}
+
+// ── AUD-18: escape de HTML e de argumentos de handlers ───────────────────────
+{
+  console.log('\n[AUD-18 — esc() e jsArg()]');
+
+  // O que o navegador faz com o valor de um atributo antes de executar o JS.
+  const decodeAttr = s => s
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  // Executa a string JS como o handler executaria: fn('<valor>').
+  const runHandlerArg = encoded => new Function(`return '${decodeAttr(encoded)}';`)();
+
+  const PAYLOADS = [
+    "x');__pwn();//",
+    "\\');__pwn();//",
+    '"><img src=x onerror=__pwn()>',
+    "'\"`${__pwn()}`",
+    '</textarea><script>__pwn()</script>',
+    'linha 1\nlinha 2\r\nfim',
+    'sep\u2028arador\u2029',
+    'acentuação, emoji 🗡️ e &amp; literal',
+    '42',
+    '',
+  ];
+
+  test('esc() escapa & < > " e aspa simples', () => {
+    assert.equal(esc(`a&b<c>d"e'f`), 'a&amp;b&lt;c&gt;d&quot;e&#39;f');
+  });
+
+  test('esc() não altera texto comum, números nem acentos', () => {
+    assert.equal(esc('Ação 🗡️ 1.234 ml'), 'Ação 🗡️ 1.234 ml');
+    assert.equal(esc(42), '42');
+    assert.equal(esc(null), 'null');
+  });
+
+  test('esc() sozinho NÃO protege uma string JS em atributo de evento (motivo do jsArg)', () => {
+    assert.throws(() => runHandlerArg(esc("x');__pwn();//")), 'o &#39; decodificado fecha a string');
+  });
+
+  test('jsArg(): o handler recebe exatamente o valor original, para cada carga maliciosa', () => {
+    for (const p of PAYLOADS) assert.equal(runHandlerArg(jsArg(p)), p, JSON.stringify(p));
+  });
+
+  test('jsArg(): a saída não tem aspas, < ou > crus que fechem o atributo ou a string', () => {
+    for (const p of PAYLOADS) {
+      const out = jsArg(p);
+      assert.doesNotMatch(out, /["<>]/, JSON.stringify(p));
+      assert.doesNotMatch(decodeAttr(out), /(^|[^\\])'/, `aspa simples sem escape: ${JSON.stringify(p)}`);
+    }
+  });
+
+  test('jsArg() aceita números e null sem quebrar', () => {
+    assert.equal(runHandlerArg(jsArg(7)), '7');
+    assert.equal(runHandlerArg(jsArg(null)), 'null');
+  });
+
+  // Regressão estática: todo valor interpolado entre aspas simples num
+  // atributo on*="…" passa por jsArg(); esc() nunca é usado ali dentro.
+  const SOURCES = [
+    ...fs.readdirSync(new URL('../adapters/driving/ui/', import.meta.url)).filter(f => f.endsWith('.js'))
+      .map(f => new URL(`../adapters/driving/ui/${f}`, import.meta.url)),
+    new URL('../main.js', import.meta.url),
+  ];
+  test('nenhum handler on*="…" interpola valor entre aspas sem jsArg()', () => {
+    const problems = [];
+    for (const url of SOURCES) {
+      const src = fs.readFileSync(url, 'utf8');
+      for (const [, body] of src.matchAll(/\son[a-z]+="([^"]*)"/g)) {
+        for (const [m] of body.matchAll(/'\$\{(?!jsArg\()[^}]*\}'/g)) problems.push(`${url.pathname.split('/').pop()}: ${m}`);
+        if (/\$\{esc\(/.test(body)) problems.push(`${url.pathname.split('/').pop()}: esc() em handler: ${body.slice(0, 60)}`);
+      }
+    }
+    assert.deepEqual(problems, []);
   });
 }
 

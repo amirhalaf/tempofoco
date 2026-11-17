@@ -1,4 +1,4 @@
-import { esc, fmtD, asArray } from '../../../shared/utils.js';
+import { esc, jsArg, fmtD, asArray } from '../../../shared/utils.js';
 import { MONTHS } from '../../../shared/constants.js';
 import { createCalendarEvent } from '../../../domain/entities/calendarEvent.js';
 
@@ -95,7 +95,7 @@ export function createCalendarViewController({ repository, onMutation, habitSour
         const show     = cell.events.slice(0, cell.events.length > 3 ? 2 : 3);
         const overflow = cell.events.length > 3 ? cell.events.length - 2 : 0;
         dotsHTML = `<div class="calv-dots">
-          ${show.map(ev => `<span class="calv-dot calv-dot--${ev.type}"></span>`).join('')}
+          ${show.map(ev => `<span class="calv-dot calv-dot--${esc(ev.type)}"></span>`).join('')}
           ${overflow ? `<span class="calv-dot-overflow">+${overflow}</span>` : ''}
         </div>`;
       }
@@ -110,7 +110,7 @@ export function createCalendarViewController({ repository, onMutation, habitSour
       }
 
       const label = _cellLabel(cell, isToday);
-      return `<div class="${cls}" role="button" tabindex="0" aria-pressed="${isSelected}" aria-label="${esc(label)}" onclick="calVSelectDay('${cell.ds}')">
+      return `<div class="${cls}" role="button" tabindex="0" aria-pressed="${isSelected}" aria-label="${esc(label)}" onclick="calVSelectDay('${jsArg(cell.ds)}')">
         <span class="calv-day-num">${cell.day}</span>
         ${dotsHTML}
         ${habitHTML}
@@ -159,7 +159,7 @@ export function createCalendarViewController({ repository, onMutation, habitSour
         </div>
         <div class="field">
           <label class="lbl">Horário <span class="calv-lbl-optional">(opcional)</span></label>
-          <input id="calv-f-time" type="time" class="calv-form-input" value="${tim}"/>
+          <input id="calv-f-time" type="time" class="calv-form-input" value="${esc(tim)}"/>
         </div>
         <div class="calv-form-actions">
           <button class="btn btn-ghost btn-sm" onclick="calVCancelForm()">Cancelar</button>
@@ -178,7 +178,7 @@ export function createCalendarViewController({ repository, onMutation, habitSour
       return `<div class="calv-summary-habit">
         <div class="calv-summary-habit-head">
           <span>${h.icon} ${h.label}</span>
-          <span class="calv-summary-habit-val">${h.amount.toLocaleString('pt-BR')} / ${h.goal.toLocaleString('pt-BR')} ${h.unit}</span>
+          <span class="calv-summary-habit-val">${esc(h.amount.toLocaleString('pt-BR'))} / ${esc(h.goal.toLocaleString('pt-BR'))} ${h.unit}</span>
         </div>
         <div class="wh-progress-bar" style="margin:4px 0 2px">
           <div class="wh-progress-fill" style="width:${Math.round(pct * 100)}%;background:${met ? 'var(--success)' : 'var(--primary)'}"></div>
@@ -212,16 +212,16 @@ export function createCalendarViewController({ repository, onMutation, habitSour
     const eventsHTML = dayEvents.length === 0
       ? '<p class="calv-no-events">Nenhum evento neste dia.</p>'
       : dayEvents.map(ev => `
-          <div class="calv-panel-event calv-panel-event--${ev.type}">
+          <div class="calv-panel-event calv-panel-event--${esc(ev.type)}">
             <div class="calv-panel-event-bar"></div>
             <div class="calv-panel-event-body">
-              <span class="calv-panel-event-type">${TYPE_LBL[ev.type] || ev.type}</span>
+              <span class="calv-panel-event-type">${esc(TYPE_LBL[ev.type] || ev.type)}</span>
               <span class="calv-panel-event-title">${esc(ev.title)}</span>
-              ${ev.time ? `<span class="calv-panel-event-time">${ev.time}</span>` : ''}
+              ${ev.time ? `<span class="calv-panel-event-time">${esc(ev.time)}</span>` : ''}
             </div>
             <div class="calv-panel-event-actions">
-              <button class="calv-action-btn" onclick="calVOpenEdit('${esc(ev.id)}')">Editar</button>
-              <button class="calv-action-btn calv-action-btn--del" onclick="calVDelete('${esc(ev.id)}')">Excluir</button>
+              <button class="calv-action-btn" onclick="calVOpenEdit('${jsArg(ev.id)}')">Editar</button>
+              <button class="calv-action-btn calv-action-btn--del" onclick="calVDelete('${jsArg(ev.id)}')">Excluir</button>
             </div>
           </div>`).join('');
 

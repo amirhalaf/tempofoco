@@ -20,6 +20,7 @@ Funções puras sem efeitos colaterais (exceto o contador de IDs):
 - `raiseUidFloor(ids)` — eleva o contador interno acima do maior ID de uma lista plana; nunca abaixa. Usado por `setUidFloor` e, no boot de `main.js`, para qualquer fonte de dados fora do `sched_v2` (livros, hábitos, calendário, treinos) — sem isso, IDs dessas fontes podem colidir após um reload (Regra #11)
 - `setUidFloor(state)` — após carregar do localStorage, lê os IDs do estado principal (`sched_v2`) e chama `raiseUidFloor` (Regra #11). Continua lendo `tasks`, `routine`, `energy`, `schedule` e `grades` de propósito: são dados históricos do sistema acadêmico removido, preservados em `sched_v2`, e novos IDs não podem colidir com eles
 - `fmtD(date)` — formata `Date` para `"YYYY-MM-DD"` na data **local** do aparelho (compatível com `<input type="date">`). Nunca use `toISOString().slice(0,10)` para "hoje": é a data UTC (AUD-01, Regra #20)
-- `esc(str)` — escapa caracteres HTML (`<>&"`) para uso seguro em innerHTML
+- `esc(str)` — escapa `& < > " '` para uso seguro em innerHTML, em texto e em valores de atributo (AUD-18)
+- `jsArg(value)` — para um valor dentro de uma string JS entre aspas simples num atributo de evento (`onclick="fn('${jsArg(id)}')"`). Escapa primeiro como string JS e depois como HTML, porque o navegador decodifica as entidades do atributo antes de rodar o JS: `esc()` sozinho não protege ali (AUD-18)
 - `asArray(value)` — normaliza qualquer valor pra array (não-array vira `[]`), sem lançar exceção; usado pelos `_load()` dos casos de uso pra resistir a formato corrompido em `localStorage` (BUG-02 da auditoria técnica)
 - `isValidImageUrl(url)` — valida a URL de capa de livro (só `http`/`https`)

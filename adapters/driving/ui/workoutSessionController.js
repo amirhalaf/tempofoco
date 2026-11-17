@@ -1,4 +1,4 @@
-import { esc } from '../../../shared/utils.js';
+import { esc, jsArg } from '../../../shared/utils.js';
 
 /**
  * Controller do Diário de Treino (Regra #18) — Musculação, Etapa 2.
@@ -57,7 +57,7 @@ export function createWorkoutSessionController({ sessionUC, planUC, exerciseUC, 
         <div class="msc-plan-list">
           ${plans.map((p) => `<div class="msc-plan-card">
             <span class="msc-plan-card-title">🗂️ ${esc(p.name)}</span>
-            <button class="btn btn-primary btn-sm" onclick="mscStartSessionFromPlan('${esc(p.id)}')">▶ Iniciar</button>
+            <button class="btn btn-primary btn-sm" onclick="mscStartSessionFromPlan('${jsArg(p.id)}')">▶ Iniciar</button>
           </div>`).join('')}
         </div>`}
 
@@ -70,7 +70,7 @@ export function createWorkoutSessionController({ sessionUC, planUC, exerciseUC, 
             <span class="msc-plan-card-title">${esc(s.planName || 'Treino livre')}</span>
             ${!s.academiaHabitClaimed ? '<span class="msc-pending-badge" title="A sincronização com o hábito Academia falhou e ainda não foi confirmada — reabra e finalize de novo pra tentar outra vez.">⚠️ XP da Academia pendente</span>' : ''}
             <span class="msc-plan-card-meta" style="display:block">${_fmtDate(s.startedAt)}</span>
-            <button class="btn btn-ghost btn-sm" style="margin-top:6px" onclick="mscReopenSession('${esc(s.id)}')">↩ Reabrir pra corrigir</button>
+            <button class="btn btn-ghost btn-sm" style="margin-top:6px" onclick="mscReopenSession('${jsArg(s.id)}')">↩ Reabrir pra corrigir</button>
           </div>`).join('')}
         </div>`}
     </div>`;
@@ -85,15 +85,15 @@ export function createWorkoutSessionController({ sessionUC, planUC, exerciseUC, 
       <input type="text" id="msc-set-unit-${entryIdx}-${setIdx}" class="calv-form-input" placeholder="kg" maxlength="12" value="${esc(set.loadUnit || '')}"/>
       <input type="number" id="msc-set-reps-${entryIdx}-${setIdx}" class="calv-form-input" placeholder="reps" value="${set.reps}"/>
       <button class="calv-action-btn" title="Salvar"
-        onclick="mscUpdateSet('${esc(session.id)}','${esc(entry.exerciseId)}','${esc(set.id)}',${entryIdx},${setIdx})">✓</button>
+        onclick="mscUpdateSet('${jsArg(session.id)}','${jsArg(entry.exerciseId)}','${jsArg(set.id)}',${entryIdx},${setIdx})">✓</button>
       <button class="calv-action-btn calv-action-btn--del" title="Remover"
-        onclick="mscRemoveSet('${esc(session.id)}','${esc(entry.exerciseId)}','${esc(set.id)}')">🗑️</button>
+        onclick="mscRemoveSet('${jsArg(session.id)}','${jsArg(entry.exerciseId)}','${jsArg(set.id)}')">🗑️</button>
     </div>`;
   }
 
   function _entryHTML(session, entry, entryIdx) {
     const planned = entry.plannedSets
-      ? `<span class="msc-plan-card-meta">planejado: ${entry.plannedSets}×${entry.plannedReps}${entry.plannedLoad != null ? ` @ ${entry.plannedLoad}${entry.plannedLoadUnit || ''}` : ''}</span>`
+      ? `<span class="msc-plan-card-meta">planejado: ${entry.plannedSets}×${entry.plannedReps}${entry.plannedLoad != null ? ` @ ${entry.plannedLoad}${esc(entry.plannedLoadUnit || '')}` : ''}</span>`
       : '';
     return `<div class="msc-session-entry">
       <div class="msc-ex-row-head">
@@ -108,7 +108,7 @@ export function createWorkoutSessionController({ sessionUC, planUC, exerciseUC, 
         <input type="number" id="msc-set-new-load-${entryIdx}" class="calv-form-input" placeholder="carga (opc.)" step="0.5"/>
         <input type="text" id="msc-set-new-unit-${entryIdx}" class="calv-form-input" placeholder="kg" maxlength="12"/>
         <input type="number" id="msc-set-new-reps-${entryIdx}" class="calv-form-input" placeholder="reps"/>
-        <button class="btn btn-primary btn-sm" onclick="mscAddSet('${esc(session.id)}','${esc(entry.exerciseId)}',${entryIdx})">+ Série</button>
+        <button class="btn btn-primary btn-sm" onclick="mscAddSet('${jsArg(session.id)}','${jsArg(entry.exerciseId)}',${entryIdx})">+ Série</button>
       </div>
     </div>`;
   }
@@ -130,11 +130,11 @@ export function createWorkoutSessionController({ sessionUC, planUC, exerciseUC, 
         ${candidates.length === 0
           ? `<p class="bib-review-empty">Nenhum exercício encontrado.</p>`
           : candidates.map((e) => `<div class="msc-picker-item">
-              <div class="msc-picker-item-info" onclick="mscSelectEntryExercise('${esc(e.id)}')">
+              <div class="msc-picker-item-info" onclick="mscSelectEntryExercise('${jsArg(e.id)}')">
                 <span class="msc-picker-item-name">${esc(e.name)}</span>
               </div>
               <div class="msc-picker-item-actions">
-                <button class="btn btn-ghost btn-sm" onclick="mscSelectEntryExercise('${esc(e.id)}')">Selecionar</button>
+                <button class="btn btn-ghost btn-sm" onclick="mscSelectEntryExercise('${jsArg(e.id)}')">Selecionar</button>
               </div>
             </div>`).join('')}
       </div>
@@ -158,8 +158,8 @@ export function createWorkoutSessionController({ sessionUC, planUC, exerciseUC, 
       ${_addEntryPickerHTML(session)}
 
       <div class="bib-form-actions" style="margin-top:16px">
-        <button class="btn btn-ghost btn-sm" onclick="mscDiscardSession('${esc(session.id)}')">Cancelar e descartar</button>
-        <button class="btn btn-primary btn-sm" onclick="mscFinishSession('${esc(session.id)}')">✅ Finalizar treino</button>
+        <button class="btn btn-ghost btn-sm" onclick="mscDiscardSession('${jsArg(session.id)}')">Cancelar e descartar</button>
+        <button class="btn btn-primary btn-sm" onclick="mscFinishSession('${jsArg(session.id)}')">✅ Finalizar treino</button>
       </div>
     </div>`;
   }
