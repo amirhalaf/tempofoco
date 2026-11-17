@@ -2665,9 +2665,11 @@ test('calendar_v1 com raiz não-array (objeto) propagado pelo repositório: cont
 // ── calendarViewController — validação do formulário de evento (ALT-05) ─────
 console.log('\n[calendarViewController — validação do formulário de evento]');
 
+// Como um repositório real: load() devolve o que foi gravado (o controller
+// relê o repositório antes de cada desenho e de cada alteração — Etapa 2a).
 function _fakeCalRepoWithSave() {
   const state = { saved: null };
-  return { repo: { load: () => [], save: (events) => { state.saved = events; } }, state };
+  return { repo: { load: () => state.saved ?? [], save: (events) => { state.saved = events; } }, state };
 }
 
 test('saveForm recusa título vazio com reason "no_title", sem persistir', () => {
@@ -2704,6 +2706,79 @@ test('saveForm com título e dia válidos salva o evento normalmente (comportame
     assert.equal(state.saved[0].title, 'Prova de Física');
     ctrl.selectDay('2024-05-10');
     assert.ok(panelEl.innerHTML.includes('Prova de Física'));
+  });
+});
+
+// ── Etapa 2a: o calendário nunca grava uma cópia antiga por cima ──────────────
+console.log('\n[calendarViewController — gravações feitas por fora (Etapa 2a)]');
+
+const _calEv = (id, title, date = '2024-05-10') => ({ id, title, date, type: 'prova', time: null, createdAt: '2024-01-01T00:00:00.000Z' });
+function _calWithExternalWriter(initial) {
+  const state = { saved: initial };
+  const repo = { load: () => state.saved, save: (events) => { state.saved = JSON.parse(JSON.stringify(events)); } };
+  return { repo, state, external: (fn) => { state.saved = fn(JSON.parse(JSON.stringify(state.saved))); } };
+}
+
+test('criar um evento depois de outro ser gravado por fora mantém os dois', () => {
+  _withFakeCalendarDOM(() => {
+    const { repo, state, external } = _calWithExternalWriter([_calEv('a', 'Antigo')]);
+    const ctrl = createCalendarViewController({ repository: repo });
+    ctrl.selectDay('2024-05-10');
+    external(evs => [...evs, _calEv('b', 'De outro aparelho')]);
+    ctrl.openAdd();
+    ctrl.saveForm('Local', 'prova', null);
+    assert.deepEqual(state.saved.map(e => e.title), ['Antigo', 'De outro aparelho', 'Local']);
+  });
+});
+
+test('excluir um evento não desfaz a edição que outro fez por fora em outro evento', () => {
+  _withFakeCalendarDOM(() => {
+    const { repo, state, external } = _calWithExternalWriter([_calEv('a', 'A'), _calEv('b', 'B')]);
+    const ctrl = createCalendarViewController({ repository: repo });
+    ctrl.selectDay('2024-05-10');
+    external(evs => evs.map(e => (e.id === 'b' ? { ...e, title: 'B editado fora' } : e)));
+    ctrl.deleteEvent('a');
+    assert.deepEqual(state.saved.map(e => [e.id, e.title]), [['b', 'B editado fora']]);
+  });
+});
+
+test('salvar a edição de um evento excluído por fora: não ressuscita o id e o texto vira evento novo', () => {
+  _withFakeCalendarDOM(() => {
+    const { repo, state, external } = _calWithExternalWriter([_calEv('a', 'A'), _calEv('b', 'B')]);
+    const ctrl = createCalendarViewController({ repository: repo });
+    ctrl.selectDay('2024-05-10');
+    ctrl.openEdit('a');
+    external(evs => evs.filter(e => e.id !== 'a'));
+    ctrl.saveForm('A editado', 'meta', '10:00');
+    assert.ok(!state.saved.some(e => e.id === 'a'), 'o id excluído voltou');
+    assert.deepEqual(state.saved.map(e => e.title), ['B', 'A editado']);
+    assert.equal(state.saved[1].type, 'meta');
+  });
+});
+
+test('o painel mostra um evento gravado por fora ao redesenhar', () => {
+  _withFakeCalendarDOM(({ panelEl }) => {
+    const { repo, external } = _calWithExternalWriter([]);
+    const ctrl = createCalendarViewController({ repository: repo });
+    ctrl.selectDay('2024-05-10');
+    external(() => [_calEv('x', 'Chegou de fora')]);
+    ctrl.selectDay('2024-05-10');
+    assert.ok(panelEl.innerHTML.includes('Chegou de fora'));
+  });
+});
+
+test('evento antigo sem id: o id gerado é o mesmo em toda releitura e excluir funciona', () => {
+  _withFakeCalendarDOM(({ panelEl }) => {
+    const legacy = { title: 'Sem id', date: '2024-05-10', type: 'prova' };
+    const { repo, state } = _calWithExternalWriter([legacy, 'lixo', _calEv('b', 'B')]);
+    const ctrl = createCalendarViewController({ repository: repo });
+    ctrl.selectDay('2024-05-10');
+    const id = panelEl.innerHTML.match(/calVDelete\('([^']+)'\)/)[1];
+    ctrl.selectDay('2024-05-10');
+    assert.equal(panelEl.innerHTML.match(/calVDelete\('([^']+)'\)/)[1], id, 'o id mudou entre releituras');
+    ctrl.deleteEvent(id);
+    assert.ok(!state.saved.some(e => e.title === 'Sem id'), 'o evento sem id não foi excluído');
+    assert.ok(state.saved.some(e => e.id === 'b'));
   });
 });
 

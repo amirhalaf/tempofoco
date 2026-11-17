@@ -20,7 +20,19 @@ export function createCalendarViewController({ repository, onMutation, habitSour
   // (string/número solto no array vira evento com campos default, sem lançar
   // exceção) — mesmo padrão já usado em bookUseCases/reviewUseCases/
   // habitUseCases para corrigir o BUG-02 da auditoria.
-  let _events = asArray(repository.load()).filter((e) => e != null).map(createCalendarEvent);
+  // Evento sem id ganha um id fixo pela posição, igual em toda releitura até a
+  // próxima gravação (que o salva) — um id novo a cada leitura impediria editar
+  // ou excluir o evento.
+  const _load = () => asArray(repository.load())
+    .map((e, i) => (e == null ? null : createCalendarEvent(typeof e === 'object'
+      ? { ...e, id: e.id ?? `sem-id-${i}` }
+      : { id: `sem-id-${i}` })))
+    .filter((e) => e != null);
+  // Etapa 2a: o repositório é a única fonte. `_events` é relido no início de
+  // cada desenho e de cada alteração, nunca reaproveitado de antes — um evento
+  // gravado por fora (outra aba que assumiu, sincronização futura) nunca é
+  // apagado por uma cópia antiga ao criar, editar ou excluir.
+  let _events = [];
 
   const _todayStr = fmtD(new Date());
   const _initDate = new Date();
@@ -241,6 +253,7 @@ export function createCalendarViewController({ repository, onMutation, habitSour
     const gridEl  = document.getElementById('calv-grid-wrap');
     const panelEl = document.getElementById('calv-panel');
     if (!gridEl || !panelEl) return;
+    _events = _load();
     gridEl.innerHTML  = _renderGrid();
     panelEl.innerHTML = _renderPanel();
     if (_formMode) {
@@ -304,10 +317,16 @@ export function createCalendarViewController({ repository, onMutation, habitSour
     if (!t) return { success: false, reason: 'no_title' };
     if (!_selectedDate) return { success: false, reason: 'no_date' };
 
-    if (typeof _formMode === 'object' && _formMode.editId) {
-      const ev = _events.find(e => e.id === _formMode.editId);
-      if (ev) { ev.title = t; ev.type = type; ev.time = time || null; }
+    _events = _load();
+    const ev = typeof _formMode === 'object' && _formMode.editId
+      ? _events.find(e => e.id === _formMode.editId)
+      : null;
+    if (ev) {
+      ev.title = t; ev.type = type; ev.time = time || null;
     } else {
+      // Evento novo — ou um que foi excluído por fora enquanto era editado:
+      // a exclusão é respeitada (o id antigo não volta) e o que foi digitado
+      // não se perde, vira um evento novo no dia escolhido.
       _events.push(createCalendarEvent({ title: t, date: _selectedDate, type, time: time || null }));
     }
 
@@ -319,7 +338,7 @@ export function createCalendarViewController({ repository, onMutation, habitSour
   }
 
   function deleteEvent(id) {
-    _events = _events.filter(ev => ev.id !== id);
+    _events = _load().filter(ev => ev.id !== id);
     repository.save(_events);
     render();
     if (onMutation) onMutation(_events);

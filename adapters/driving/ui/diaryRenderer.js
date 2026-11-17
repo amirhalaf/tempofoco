@@ -15,20 +15,30 @@ function _uid() {
  * de um jeito que faria _entryHTML/_fmtDate acessar propriedade de algo
  * que não é objeto.
  */
-function _normalizeEntry(e) {
+function _normalizeEntry(e, index) {
   if (e == null || typeof e !== 'object' || Array.isArray(e)) return null;
   const text = typeof e.text === 'string' ? e.text.trim() : '';
   if (!text) return null;
   const createdAt = typeof e.createdAt === 'string' && !Number.isNaN(Date.parse(e.createdAt))
     ? e.createdAt
     : new Date().toISOString();
-  const id = typeof e.id === 'string' || typeof e.id === 'number' ? String(e.id) : _uid();
+  // Sem id: um id fixo pela posição, igual em toda releitura até a próxima
+  // gravação (que o salva). Um id aleatório mudaria a cada leitura e o botão
+  // de editar/excluir nunca encontraria a anotação.
+  const id = typeof e.id === 'string' || typeof e.id === 'number' ? String(e.id) : `sem-id-${index}`;
   return { id, text, createdAt };
 }
 
-/** @param {{ canWrite?: () => boolean }} [opts] — portão de gravação entre abas (AUD-05) */
+/**
+ * @param {{ canWrite?: () => boolean }} [opts] — portão de gravação entre abas (AUD-05)
+ *
+ * Etapa 2a: o armazenamento é a única fonte. `_entries` é relido no início de
+ * cada desenho e de cada alteração, nunca reaproveitado de antes. Assim uma
+ * anotação gravada por fora (outra aba que assumiu, sincronização futura)
+ * nunca é apagada por uma cópia antiga ao adicionar, editar ou excluir.
+ */
 export function createDiaryRenderer({ canWrite } = {}) {
-  let _entries = _load();
+  let _entries = [];
 
   function _load() {
     try {
@@ -39,7 +49,7 @@ export function createDiaryRenderer({ canWrite } = {}) {
       // array) não tem o que recuperar parcialmente — mas um array com
       // elementos ruins misturados com válidos preserva os válidos.
       if (!Array.isArray(parsed)) return [];
-      return parsed.map(_normalizeEntry).filter((e) => e !== null);
+      return parsed.map((e, i) => _normalizeEntry(e, i)).filter((e) => e !== null);
     } catch {
       return [];
     }
@@ -76,6 +86,7 @@ export function createDiaryRenderer({ canWrite } = {}) {
   function render() {
     const el = document.getElementById(CONTAINER_ID);
     if (!el) return;
+    _entries = _load();
     const count = _entries.length;
     el.innerHTML = `
       <div class="tool-card-head">
@@ -98,6 +109,7 @@ export function createDiaryRenderer({ canWrite } = {}) {
   function addEntry(text) {
     const trimmed = text.trim();
     if (!trimmed) return;
+    _entries = _load();
     if (_entries.length >= MAX_ENTRIES) _entries.shift();
     _entries.push({ id: _uid(), text: trimmed, createdAt: new Date().toISOString() });
     _save();
@@ -105,12 +117,13 @@ export function createDiaryRenderer({ canWrite } = {}) {
   }
 
   function deleteEntry(id) {
-    _entries = _entries.filter(e => e.id !== id);
+    _entries = _load().filter(e => e.id !== id);
     _save();
     render();
   }
 
   function startEdit(id) {
+    _entries = _load();
     const entry = _entries.find(e => e.id === id);
     if (!entry) return;
     const el = document.getElementById(`diary-e-${id}`);
@@ -132,8 +145,17 @@ export function createDiaryRenderer({ canWrite } = {}) {
     if (!ta) return;
     const text = ta.value.trim();
     if (!text) return;
+    _entries = _load();
     const entry = _entries.find(e => e.id === id);
-    if (entry) entry.text = text;
+    if (entry) {
+      entry.text = text;
+    } else {
+      // A anotação foi excluída por fora enquanto era editada: a exclusão é
+      // respeitada (nada ressuscita) e o texto digitado não se perde — vira
+      // uma anotação nova, com o limite de MAX_ENTRIES aplicado.
+      if (_entries.length >= MAX_ENTRIES) _entries.shift();
+      _entries.push({ id: _uid(), text, createdAt: new Date().toISOString() });
+    }
     _save();
     render();
   }
