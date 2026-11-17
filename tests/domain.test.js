@@ -45,6 +45,9 @@ import { createDiaryRenderer }                      from '../adapters/driving/ui
 import { createCalendarRepository }                 from '../adapters/driven/calendarRepository.js';
 import { createCalendarViewController }             from '../adapters/driving/ui/calendarViewController.js';
 import { esc, jsArg, legacyIdFor }                  from '../shared/utils.js';
+import { validatePlayer }                           from '../domain/services/playerValidator.js';
+import { createPlayer }                             from '../domain/entities/player.js';
+import { PLAYER as FIXTURE_PLAYER, CORRUPT_VARIANTS } from './e2e/fixtures/profiles.mjs';
 import fs                                           from 'node:fs';
 
 let passed = 0;
@@ -3510,6 +3513,119 @@ console.log('\n[AUD-05 controle de aba]');
     uc.claimForDate(_day(1));
     assert.equal(xp.length, 1);
     assert.equal(data().logs.length, 1);
+  });
+}
+
+// ── Etapa 2c: validação pura do jogador (sched_v2.player) ───────────────────
+{
+  console.log('\n[Etapa 2c — validatePlayer]');
+
+  const P = { name: 'Ana', playerClass: 'mago', level: 7, xp: 340, hasChosenClass: true };
+  const codes = (r) => r.issues.filter(i => i.severity === 'error').map(i => `${i.field}:${i.code}`).sort();
+  const infos = (r) => r.issues.filter(i => i.severity === 'info').map(i => `${i.field}:${i.code}`).sort();
+  const deepFreeze = (o) => { if (o && typeof o === 'object') { Object.values(o).forEach(deepFreeze); Object.freeze(o); } return o; };
+
+  test('jogador novo (createPlayer) é válido e sem avisos', () => {
+    assert.deepEqual(validatePlayer(createPlayer()), { valid: true, issues: [] });
+  });
+
+  test('jogadores válidos em vários níveis, inclusive nos limites do nível', () => {
+    for (const [level, xp] of [[1, 0], [1, 99], [2, 0], [2, 199], [7, 340], [50, 4999], [1000, 0]]) {
+      const r = validatePlayer({ ...P, level, xp });
+      assert.equal(r.valid, true, `${level}/${xp}: ${codes(r)}`);
+      assert.deepEqual(r.issues, []);
+    }
+  });
+
+  test('jogador antigo sem alguns campos é válido: os ausentes são só informados (usam o padrão)', () => {
+    const r = validatePlayer({ name: 'Ana' });
+    assert.equal(r.valid, true);
+    assert.deepEqual(infos(r), ['hasChosenClass:missing', 'level:missing', 'playerClass:missing', 'xp:missing']);
+    assert.deepEqual(codes(r), []);
+  });
+
+  test('sem jogador nenhum (undefined ou null) é válido: o app usa o jogador padrão', () => {
+    for (const p of [undefined, null]) {
+      const r = validatePlayer(p);
+      assert.equal(r.valid, true, String(p));
+      assert.deepEqual(infos(r), ['player:missing']);
+    }
+  });
+
+  test('campos extras de versões antigas são ignorados', () => {
+    assert.deepEqual(validatePlayer({ ...P, avatar: 'x', legacy: { a: 1 } }), { valid: true, issues: [] });
+  });
+
+  const INVALID = [
+    ['nível em texto numérico', { level: '7' }, ['level:numeric_string']],
+    ['XP em texto numérico', { xp: '50' }, ['xp:numeric_string']],
+    ['nível e XP em texto (fixture)', { level: '7', xp: '50' }, ['level:numeric_string', 'xp:numeric_string']],
+    ['nível em texto não numérico', { level: 'sete' }, ['level:not_number']],
+    ['nível null', { level: null }, ['level:not_number']],
+    ['nível fracionário', { level: 2.5 }, ['level:not_integer']],
+    ['nível zero', { level: 0 }, ['level:below_minimum']],
+    ['nível negativo', { level: -3 }, ['level:below_minimum']],
+    ['nível NaN', { level: NaN }, ['level:not_finite']],
+    ['nível infinito', { level: Infinity }, ['level:not_finite']],
+    ['nível além do inteiro seguro', { level: 2 ** 53 }, ['level:unsafe']],
+    ['XP negativo (D14)', { level: 5, xp: -30 }, ['xp:negative']],
+    ['XP fracionário', { xp: 2.5 }, ['xp:not_integer']],
+    ['XP NaN', { xp: NaN }, ['xp:not_finite']],
+    ['XP null', { xp: null }, ['xp:not_number']],
+    ['XP no limite do nível (2 → 200)', { level: 2, xp: 200 }, ['xp:overflow']],
+    ['XP muito acima do nível (fixture)', { level: 2, xp: 950 }, ['xp:overflow']],
+    ['nome vazio', { name: '   ' }, ['name:empty']],
+    ['nome que não é texto', { name: 42 }, ['name:not_string']],
+    ['classe inexistente', { playerClass: 'paladino' }, ['playerClass:unknown_class']],
+    ['classe que é propriedade herdada (constructor)', { playerClass: 'constructor' }, ['playerClass:unknown_class']],
+    ['classe que é propriedade herdada (toString)', { playerClass: 'toString' }, ['playerClass:unknown_class']],
+    ['hasChosenClass em texto', { hasChosenClass: 'true' }, ['hasChosenClass:not_boolean']],
+  ];
+  for (const [name, patch, expected] of INVALID) {
+    test(`inválido — ${name}`, () => {
+      const r = validatePlayer({ ...P, ...patch });
+      assert.equal(r.valid, false);
+      assert.deepEqual(codes(r), expected.sort());
+    });
+  }
+
+  test('XP com nível inválido não acusa overflow (não há limite para comparar)', () => {
+    assert.deepEqual(codes(validatePlayer({ ...P, level: 'x', xp: 999999 })), ['level:not_number']);
+  });
+
+  test('jogador que não é objeto (texto, número, lista) é inválido', () => {
+    for (const p of ['abc', 7, true, [], [P]]) {
+      const r = validatePlayer(p);
+      assert.equal(r.valid, false, JSON.stringify(p));
+      assert.deepEqual(codes(r), ['player:not_object']);
+    }
+  });
+
+  test('cada problema traz o valor original, sem alteração', () => {
+    const r = validatePlayer({ ...P, level: '7', xp: -30 });
+    assert.deepEqual(r.issues.map(i => [i.field, i.value]).sort(), [['level', '7'], ['xp', -30]]);
+  });
+
+  test('pura: não altera o objeto recebido (congelado) e o resultado é sempre o mesmo', () => {
+    const input = deepFreeze({ ...P, level: '7', xp: '50', playerClass: 'constructor', extra: { a: [1] } });
+    const before = JSON.stringify(input);
+    const r1 = validatePlayer(input);
+    const r2 = validatePlayer(input);
+    assert.equal(JSON.stringify(input), before);
+    assert.deepEqual(r1, r2);
+    assert.equal(r1.valid, false);
+  });
+
+  test('nunca lança exceção, para qualquer entrada', () => {
+    const weird = [undefined, null, 0, '', NaN, {}, [], () => {}, Object.create(null), { level: {}, xp: [], name: {}, playerClass: 1, hasChosenClass: 0 }];
+    weird.forEach((w, i) => assert.doesNotThrow(() => validatePlayer(w), `entrada #${i}`));
+  });
+
+  test('fixtures da Etapa 0: o jogador realista é válido e as três variações corrompidas são detectadas', () => {
+    assert.equal(validatePlayer(FIXTURE_PLAYER).valid, true);
+    const players = CORRUPT_VARIANTS.filter(v => typeof v.patch.sched_v2 === 'object').map(v => [v.name, v.patch.sched_v2.player]);
+    assert.equal(players.length, 3);
+    for (const [name, p] of players) assert.equal(validatePlayer(p).valid, false, name);
   });
 }
 

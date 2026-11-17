@@ -24,6 +24,7 @@ Serviços de domínio: funções puras que implementam as regras de negócio. Re
 
 ### Serviços de apoio
 - `xpCalculator.js` — `xpForNextLevel(level)`, `applyXp(player, amount)`, `calcXpReward(streak, config)` (bônus da missão, sobe com a ofensiva até `xpMax`) e `calcProgressXp(...)` (XP de progresso diário, em pacotes, com teto por dia).
+- `playerValidator.js` (Etapa 2c) — `validatePlayer(player)` → `{ valid, issues: [{ field, code, severity, value }] }`. Pura: só detecta, nunca altera, corrige nem grava; recebe `sched_v2.player` como foi lido. Erros: nível/XP que não são inteiros seguros (`numeric_string`, `not_number`, `not_finite`, `not_integer`, `unsafe`), nível < 1, XP negativo, XP ≥ nível × `XP_PER_LEVEL` (`overflow`), nome vazio ou não texto, classe que não é chave própria de `PLAYER_CLASSES` (inclusive `constructor`/`toString`), `hasChosenClass` não booleano, jogador que não é objeto. Campo ausente é só `info` (jogador antigo, usa o padrão de `createPlayer`); campos desconhecidos são ignorados. Ainda não é chamado pelo app — é a base da prévia da migração do XP (Etapa 5, D14).
 - `habitStreakCalculator.js` — `buildDefaultHabitData()`, `calcTodayAmount(logs, today)`, `checkStreakReset(data, today)`, `buildWeekHistory(completedDates, today)`.
 
 ### Regras removidas
