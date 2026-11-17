@@ -22,5 +22,6 @@ Funções puras sem efeitos colaterais (exceto o contador de IDs):
 - `fmtD(date)` — formata `Date` para `"YYYY-MM-DD"` na data **local** do aparelho (compatível com `<input type="date">`). Nunca use `toISOString().slice(0,10)` para "hoje": é a data UTC (AUD-01, Regra #20)
 - `esc(str)` — escapa `& < > " '` para uso seguro em innerHTML, em texto e em valores de atributo (AUD-18)
 - `jsArg(value)` — para um valor dentro de uma string JS entre aspas simples num atributo de evento (`onclick="fn('${jsArg(id)}')"`). Escapa primeiro como string JS e depois como HTML, porque o navegador decodifica as entidades do atributo antes de rodar o JS: `esc()` sozinho não protege ali (AUD-18)
+- `legacyIdFor(raw, seen)` — id estável para um registro antigo gravado sem id (Anotações, Calendário): hash de 53 bits do conteúdo bruto, `sem-id-<hash>`. Não depende da posição; registros idênticos (ou uma colisão de hash) ganham sufixo `-1`, `-2` pela ordem. `seen` é um `Map` novo a cada leitura da lista
 - `asArray(value)` — normaliza qualquer valor pra array (não-array vira `[]`), sem lançar exceção; usado pelos `_load()` dos casos de uso pra resistir a formato corrompido em `localStorage` (BUG-02 da auditoria técnica)
 - `isValidImageUrl(url)` — valida a URL de capa de livro (só `http`/`https`)

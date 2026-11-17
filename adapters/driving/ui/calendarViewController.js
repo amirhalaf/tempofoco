@@ -1,4 +1,4 @@
-import { esc, jsArg, fmtD, asArray } from '../../../shared/utils.js';
+import { esc, jsArg, fmtD, asArray, legacyIdFor } from '../../../shared/utils.js';
 import { MONTHS } from '../../../shared/constants.js';
 import { createCalendarEvent } from '../../../domain/entities/calendarEvent.js';
 
@@ -20,14 +20,18 @@ export function createCalendarViewController({ repository, onMutation, habitSour
   // (string/número solto no array vira evento com campos default, sem lançar
   // exceção) — mesmo padrão já usado em bookUseCases/reviewUseCases/
   // habitUseCases para corrigir o BUG-02 da auditoria.
-  // Evento sem id ganha um id fixo pela posição, igual em toda releitura até a
-  // próxima gravação (que o salva) — um id novo a cada leitura impediria editar
-  // ou excluir o evento.
-  const _load = () => asArray(repository.load())
-    .map((e, i) => (e == null ? null : createCalendarEvent(typeof e === 'object'
-      ? { ...e, id: e.id ?? `sem-id-${i}` }
-      : { id: `sem-id-${i}` })))
-    .filter((e) => e != null);
+  // Evento sem id ganha um id estável derivado do conteúdo gravado
+  // (legacyIdFor), igual em toda releitura mesmo que outro escritor mude a
+  // lista — nem aleatório (impediria editar/excluir) nem pela posição
+  // (apontaria para outro evento depois de uma inserção antes dele).
+  const _load = () => {
+    const seen = new Map();
+    return asArray(repository.load())
+      .map((e) => (e == null ? null : createCalendarEvent(typeof e === 'object'
+        ? { ...e, id: e.id ?? legacyIdFor(e, seen) }
+        : { id: legacyIdFor(e, seen) })))
+      .filter((e) => e != null);
+  };
   // Etapa 2a: o repositório é a única fonte. `_events` é relido no início de
   // cada desenho e de cada alteração, nunca reaproveitado de antes — um evento
   // gravado por fora (outra aba que assumiu, sincronização futura) nunca é

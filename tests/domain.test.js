@@ -44,7 +44,7 @@ import { makeWorkoutProgressUseCases }              from '../application/useCase
 import { createDiaryRenderer }                      from '../adapters/driving/ui/diaryRenderer.js';
 import { createCalendarRepository }                 from '../adapters/driven/calendarRepository.js';
 import { createCalendarViewController }             from '../adapters/driving/ui/calendarViewController.js';
-import { esc, jsArg }                               from '../shared/utils.js';
+import { esc, jsArg, legacyIdFor }                  from '../shared/utils.js';
 import fs                                           from 'node:fs';
 
 let passed = 0;
@@ -2779,6 +2779,89 @@ test('evento antigo sem id: o id gerado é o mesmo em toda releitura e excluir f
     ctrl.deleteEvent(id);
     assert.ok(!state.saved.some(e => e.title === 'Sem id'), 'o evento sem id não foi excluído');
     assert.ok(state.saved.some(e => e.id === 'b'));
+  });
+});
+
+// ── legacyIdFor: id estável para registro antigo sem id (manutenção da 2a) ───
+console.log('\n[legacyIdFor — id pelo conteúdo, não pela posição]');
+
+const _ids = (list) => { const seen = new Map(); return list.map(r => legacyIdFor(r, seen)); };
+const _A = { text: 'A', createdAt: '2026-11-01T12:00:00.000Z' };
+const _B = { text: 'B', createdAt: '2026-11-02T12:00:00.000Z' };
+
+test('o mesmo registro tem o mesmo id em toda leitura (e em qualquer aba/aparelho: é só o conteúdo)', () => {
+  assert.equal(_ids([_A])[0], _ids([_A])[0]);
+  assert.equal(_ids([_A])[0], _ids([JSON.parse(JSON.stringify(_A))])[0], 'cópia desserializada');
+  assert.match(_ids([_A])[0], /^sem-id-[0-9a-z]+$/);
+});
+
+test('inserir, remover ou reordenar outros registros não muda o id', () => {
+  const [a, b] = _ids([_A, _B]);
+  const X = { id: 'x', text: 'com id' };
+  assert.deepEqual(_ids([X, _A, _B]).slice(1), [a, b], 'inserção antes');
+  assert.deepEqual(_ids([_B]), [b], 'remoção antes');
+  assert.deepEqual(_ids([_B, _A]), [b, a], 'ordem invertida');
+});
+
+test('conteúdos diferentes têm ids diferentes, inclusive quando só a data muda', () => {
+  const ids = _ids([_A, _B, { ..._A, createdAt: '2026-11-01T12:00:00.001Z' }, { text: 'A' }]);
+  assert.equal(new Set(ids).size, 4);
+});
+
+test('registros idênticos recebem sufixo pela ordem e os ids não se repetem', () => {
+  assert.deepEqual(_ids([_A, _B, _A, _A]).map(id => id.replace(/^sem-id-[0-9a-z]+/, 'H')), ['H', 'H', 'H-1', 'H-2']);
+  const ids = _ids([_A, _A, _A]);
+  assert.equal(new Set(ids).size, 3);
+});
+
+test('colisão de hash: conteúdos diferentes com o mesmo hash continuam com ids distintos', () => {
+  const seen = new Map();
+  const constant = () => 12345;
+  const ids = [_A, _B, 'lixo'].map(r => legacyIdFor(r, seen, constant));
+  assert.deepEqual(ids, ['sem-id-9ix', 'sem-id-9ix-1', 'sem-id-9ix-2']);
+  assert.equal(new Set(ids).size, 3);
+});
+
+test('nenhuma colisão real em 100.000 registros diferentes', () => {
+  const seen = new Map();
+  const all = new Set();
+  for (let i = 0; i < 100000; i++) all.add(legacyIdFor({ text: `nota ${i}`, createdAt: '2026-11-01T12:00:00.000Z' }, seen));
+  assert.equal(all.size, 100000);
+  assert.ok([...all].every(id => !id.includes('-', 'sem-id-'.length)), 'algum id precisou de sufixo (colisão)');
+});
+
+test('valores que não são objeto têm id estável e distinto por tipo e valor', () => {
+  const ids = _ids(['lixo', 42, '42', true, [], [1]]);
+  assert.equal(new Set(ids).size, 6);
+  assert.deepEqual(_ids(['lixo', 42, '42', true, [], [1]]), ids);
+  assert.doesNotThrow(() => legacyIdFor(undefined, new Map()));
+});
+
+test('Calendário: dois eventos sem id, inserção externa antes; editar o 2º atualiza o 2º e não toca no 1º', () => {
+  _withFakeCalendarDOM(({ panelEl }) => {
+    const A = { title: 'A sem id', date: '2024-05-10', type: 'prova' };
+    const B = { title: 'B sem id', date: '2024-05-10', type: 'prova', createdAt: '2024-01-02T00:00:00.000Z' };
+    const { repo, state, external } = _calWithExternalWriter([A, B]);
+    const ctrl = createCalendarViewController({ repository: repo });
+    ctrl.selectDay('2024-05-10');
+    const bId = [...panelEl.innerHTML.matchAll(/calVOpenEdit\('([^']+)'\)/g)].map(m => m[1])[1];
+    ctrl.openEdit(bId);
+    external(evs => [_calEv('n', 'novo de fora'), ...evs]);
+    ctrl.saveForm('B editado', 'prova', null);
+    assert.deepEqual(state.saved.map(e => e.title), ['novo de fora', 'A sem id', 'B editado']);
+  });
+});
+
+test('Calendário: registro sem id alterado por fora durante a edição — a alteração de fora fica e a local vira evento novo', () => {
+  _withFakeCalendarDOM(({ panelEl }) => {
+    const A = { title: 'A sem id', date: '2024-05-10', type: 'prova' };
+    const { repo, state, external } = _calWithExternalWriter([A]);
+    const ctrl = createCalendarViewController({ repository: repo });
+    ctrl.selectDay('2024-05-10');
+    ctrl.openEdit(panelEl.innerHTML.match(/calVOpenEdit\('([^']+)'\)/)?.[1] ?? '');
+    external(evs => evs.map(e => ({ ...e, title: 'A alterado fora' })));
+    ctrl.saveForm('A editado aqui', 'prova', null);
+    assert.deepEqual(state.saved.map(e => e.title), ['A alterado fora', 'A editado aqui']);
   });
 });
 

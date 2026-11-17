@@ -89,6 +89,43 @@ export function jsArg(value) {
 }
 
 /**
+ * Id estável para um registro antigo gravado SEM id (Etapa 2a). Vem do
+ * conteúdo exatamente como está gravado, não da posição: inserir, remover ou
+ * reordenar outros registros não muda o id deste, e qualquer aba ou aparelho
+ * calcula o mesmo id para o mesmo registro. Registros idênticos ganham um
+ * sufixo pela ordem (-1, -2…); como não se distinguem, tanto faz qual deles
+ * uma ação atinge. O id passa a ser gravado na próxima gravação da lista.
+ * Colisão de hash (dois conteúdos diferentes, mesmo hash de 53 bits; chance
+ * da ordem de n²/2⁵⁴ para n registros sem id) cai no mesmo caso do sufixo:
+ * os ids continuam distintos dentro da leitura, mas dependem da ordem.
+ * @param {*} raw  o elemento como foi lido do armazenamento
+ * @param {Map<string, number>} seen  um Map novo a cada leitura da lista
+ * @param {(s: string) => number} [hash]  só para testes (forçar colisão)
+ */
+export function legacyIdFor(raw, seen, hash = _cyrb53) {
+  const s = JSON.stringify(raw) ?? String(raw);
+  // O hash em base 36 nunca contém "-", então um id com sufixo (base-1) nunca
+  // coincide com o id base de outro registro.
+  const base = `sem-id-${hash(s).toString(36)}`;
+  const n = seen.get(base) ?? 0;
+  seen.set(base, n + 1);
+  return n === 0 ? base : `${base}-${n}`;
+}
+
+/** cyrb53: hash de 53 bits, determinístico, sem dependência. */
+function _cyrb53(s) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+
+/**
  * Garante um array — normaliza valores corrompidos/inesperados (null,
  * string, número, objeto solto) para array vazio, sem lançar exceção.
  * Usado pelos `_load()` dos use cases que persistem listas em localStorage

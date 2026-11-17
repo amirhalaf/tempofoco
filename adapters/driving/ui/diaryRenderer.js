@@ -1,4 +1,4 @@
-import { esc, jsArg } from '../../../shared/utils.js';
+import { esc, jsArg, legacyIdFor } from '../../../shared/utils.js';
 
 const DIARY_KEY = 'diary_v1';
 const MAX_ENTRIES = 100;
@@ -15,17 +15,17 @@ function _uid() {
  * de um jeito que faria _entryHTML/_fmtDate acessar propriedade de algo
  * que não é objeto.
  */
-function _normalizeEntry(e, index) {
+function _normalizeEntry(e, seen) {
   if (e == null || typeof e !== 'object' || Array.isArray(e)) return null;
   const text = typeof e.text === 'string' ? e.text.trim() : '';
   if (!text) return null;
   const createdAt = typeof e.createdAt === 'string' && !Number.isNaN(Date.parse(e.createdAt))
     ? e.createdAt
     : new Date().toISOString();
-  // Sem id: um id fixo pela posição, igual em toda releitura até a próxima
-  // gravação (que o salva). Um id aleatório mudaria a cada leitura e o botão
-  // de editar/excluir nunca encontraria a anotação.
-  const id = typeof e.id === 'string' || typeof e.id === 'number' ? String(e.id) : `sem-id-${index}`;
+  // Sem id: id estável derivado do conteúdo gravado (legacyIdFor), igual em
+  // toda releitura mesmo que outro escritor mude a lista — nem aleatório (o
+  // botão nunca acharia a anotação) nem pela posição (apontaria para outra).
+  const id = typeof e.id === 'string' || typeof e.id === 'number' ? String(e.id) : legacyIdFor(e, seen);
   return { id, text, createdAt };
 }
 
@@ -49,7 +49,8 @@ export function createDiaryRenderer({ canWrite } = {}) {
       // array) não tem o que recuperar parcialmente — mas um array com
       // elementos ruins misturados com válidos preserva os válidos.
       if (!Array.isArray(parsed)) return [];
-      return parsed.map((e, i) => _normalizeEntry(e, i)).filter((e) => e !== null);
+      const seen = new Map();
+      return parsed.map((e) => _normalizeEntry(e, seen)).filter((e) => e !== null);
     } catch {
       return [];
     }
