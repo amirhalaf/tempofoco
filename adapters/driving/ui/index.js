@@ -13,3 +13,4 @@ export { createHabitRenderer }          from './habitRenderer.js';
 export { createWorkoutPlanController }  from './workoutPlanController.js';
 export { createWorkoutSessionController } from './workoutSessionController.js';
 export { createWorkoutProgressController } from './workoutProgressController.js';
+export { createBackupExporter }         from './backupExporter.js';

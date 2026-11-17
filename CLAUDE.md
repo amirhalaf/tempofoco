@@ -108,6 +108,8 @@ const setState = (next) => { _state = next; };
 | `calendar_v1` | Calendar events | `calendarRepository.js` |
 | `diary_v1` | Notes | `diaryRenderer.js` (direct) |
 | `theme` | Theme choice | `main.js` (direct) |
+
+**Local backup (Etapa 3):** Configurações → "Baixar backup" (`window.exportBackup`) downloads `tempofoco-backup-YYYY-MM-DD.json` through a local Blob — no network, no storage write, export only (no restore yet). It holds every key above except `tf_owner`, each as its exact raw text with a SHA-256; `sched_v2` is reduced to `{ player }`, so legacy academic fields never leave the device. The key list is closed (`BACKUP_KEYS` in `domain/services/backupBuilder.js`): a new storage key must be added there, and `tests/e2e/backup-export.e2e.mjs` fails if the app writes a key the backup misses.
 | `tf_owner` | Tab ownership fence | `tabOwnership.js` |
 
 ## Global onclick= handlers

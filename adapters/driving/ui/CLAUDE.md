@@ -51,6 +51,9 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 `createCalendarViewController({ repository, onMutation, habitSources, daySummaryFn })`
 - Tela de Calendário: grade do mês, painel do dia e formulário de eventos (`selectDay`, `openAdd`, `openEdit`, `saveForm`, `deleteEvent`). **Sem cópia em memória (Etapa 2a):** relê o armazenamento no início de cada desenho e de cada alteração, então nunca grava uma lista antiga por cima do que outro escritor gravou; salvar a edição de um item excluído por fora não o ressuscita, e o texto digitado vira item novo. Item antigo sem id ganha `legacyIdFor()` (`shared/utils.js`): um id derivado do conteúdo gravado, nunca da posição, então inserir, remover ou reordenar outros itens não o desloca; ele é gravado na próxima gravação da lista.
 
+### backupExporter.js (Etapa 3)
+`createBackupExporter({ readSnapshot, notifier, now?, digest?, download? })` → `{ exportBackup }`. Lê as chaves ativas, monta o backup (`backupBuilder.js`), confere o arquivo gerado e só então baixa por um Blob local. Falha de leitura, de Web Crypto, de verificação ou de download avisa e não baixa nada; dois cliques seguidos geram um arquivo só.
+
 ### calendarRenderer.js
 `createCalendarRenderer({ repository })` — widget antigo. `main.js` ainda o instancia (`calRend`), mas nenhuma tela o usa.
 

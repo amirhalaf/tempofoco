@@ -47,7 +47,10 @@ import { createCalendarViewController }             from '../adapters/driving/ui
 import { esc, jsArg, legacyIdFor }                  from '../shared/utils.js';
 import { validatePlayer }                           from '../domain/services/playerValidator.js';
 import { createPlayer }                             from '../domain/entities/player.js';
-import { PLAYER as FIXTURE_PLAYER, CORRUPT_VARIANTS } from './e2e/fixtures/profiles.mjs';
+import { PLAYER as FIXTURE_PLAYER, CORRUPT_VARIANTS, fullProfile, LEGACY_ACADEMIC } from './e2e/fixtures/profiles.mjs';
+import { BACKUP_KEYS, buildBackup, verifyBackup, backupFileName } from '../domain/services/backupBuilder.js';
+import { createBackupExporter }                     from '../adapters/driving/ui/backupExporter.js';
+import { createHash }                               from 'node:crypto';
 import fs                                           from 'node:fs';
 
 let passed = 0;
@@ -3629,6 +3632,204 @@ console.log('\n[AUD-05 controle de aba]');
   });
 }
 
+// ── Etapa 3: backup local em JSON (só exportação) ────────────────────────────
+// buildBackup/verifyBackup são assíncronos: estes testes rodam numa fila
+// própria e o sumário espera por eles (ver `asyncTests` no fim do arquivo).
+const asyncTests = [];
+{
+  const atest = (name, fn) => asyncTests.push([name, fn]);
+  const sha = async (t) => createHash('sha256').update(t, 'utf8').digest('hex');
+  const AT = '2026-11-16T13:00:00.000Z';
+  const rawOf = (profile) => Object.fromEntries(Object.entries(profile).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]));
+  const LEGACY_FIELDS = Object.keys(LEGACY_ACADEMIC);
+  const EXPECTED_KEYS = ['sched_v2', 'habit_water_v1', 'habit_leitura_v1', 'habit_academia_v1', 'habit_creatina_v1',
+    'biblioteca_v1', 'biblioteca_resenhas_v1', 'musculacao_exercicios_v1', 'musculacao_fichas_v1', 'musculacao_sessoes_v1',
+    'calendar_v1', 'diary_v1', 'theme'];
+
+  atest('BACKUP_KEYS: exatamente as 13 chaves de dados ativos, sem tf_owner', async () => {
+    assert.deepEqual([...BACKUP_KEYS].sort(), [...EXPECTED_KEYS].sort());
+    assert.ok(!BACKUP_KEYS.includes('tf_owner'));
+    assert.ok(Object.isFrozen(BACKUP_KEYS));
+  });
+
+  atest('perfil completo: toda chave ativa entra igual byte a byte; sched_v2 só com o jogador', async () => {
+    const raw = rawOf(fullProfile());
+    const r = await buildBackup(raw, { exportedAt: AT, digest: sha });
+    assert.equal(r.ok, true);
+    for (const k of EXPECTED_KEYS.filter(k => k !== 'sched_v2')) assert.equal(r.backup.keys[k], raw[k], k);
+    assert.equal(r.backup.keys.sched_v2, JSON.stringify({ player: JSON.parse(raw.sched_v2).player }));
+    assert.deepEqual(r.backup.missing, []);
+    assert.deepEqual(r.backup.warnings, []);
+    assert.equal(r.backup.format, 'tempofoco-backup');
+    assert.equal(r.backup.version, 1);
+    assert.equal(r.backup.exportedAt, AT);
+  });
+
+  atest('campos acadêmicos antigos não aparecem em lugar nenhum do arquivo', async () => {
+    const r = await buildBackup(rawOf(fullProfile()), { exportedAt: AT, digest: sha });
+    assert.deepEqual(Object.keys(JSON.parse(r.backup.keys.sched_v2)), ['player']);
+    for (const f of LEGACY_FIELDS) assert.ok(!r.text.includes(`\\"${f}\\"`), `campo ${f} vazou`);
+    assert.ok(!r.text.includes('Artes'), 'conteúdo de tarefa antiga vazou');
+  });
+
+  atest('chaves de fora da lista (outro projeto na mesma origem, tf_owner) nunca entram', async () => {
+    const raw = { ...rawOf(fullProfile()), tf_owner: 'abc', outra_app_token: 'segredo', theme_old: 'x' };
+    const r = await buildBackup(raw, { exportedAt: AT, digest: sha });
+    assert.deepEqual(Object.keys(r.backup.keys).sort(), [...EXPECTED_KEYS].sort());
+    assert.ok(!r.text.includes('segredo'));
+  });
+
+  atest('chave ausente (ou null) é listada em missing, sem inventar conteúdo', async () => {
+    const r = await buildBackup({ theme: 'light', diary_v1: null }, { exportedAt: AT, digest: sha });
+    assert.deepEqual(Object.keys(r.backup.keys), ['theme']);
+    assert.deepEqual([...r.backup.missing].sort(), EXPECTED_KEYS.filter(k => k !== 'theme').sort());
+  });
+
+  atest('texto que não é JSON (tema) e dado corrompido são preservados como estão, sem conserto', async () => {
+    const r = await buildBackup({ theme: 'dark', calendar_v1: '"abc"', diary_v1: '{quebrado' }, { exportedAt: AT, digest: sha });
+    assert.equal(r.backup.keys.theme, 'dark');
+    assert.equal(r.backup.keys.calendar_v1, '"abc"');
+    assert.equal(r.backup.keys.diary_v1, '{quebrado');
+  });
+
+  atest('cada chave tem SHA-256 do texto exportado', async () => {
+    const r = await buildBackup(rawOf(fullProfile()), { exportedAt: AT, digest: sha });
+    for (const [k, t] of Object.entries(r.backup.keys)) assert.equal(r.backup.checksums[k], `sha256-${await sha(t)}`, k);
+    assert.deepEqual(Object.keys(r.backup.checksums).sort(), Object.keys(r.backup.keys).sort());
+  });
+
+  atest('sched_v2 ilegível: fica fora do arquivo, com aviso (o jogador não pôde ser exportado)', async () => {
+    const r = await buildBackup({ sched_v2: '{"player": ', theme: 'dark' }, { exportedAt: AT, digest: sha });
+    assert.equal(r.ok, true);
+    assert.equal(r.backup.keys.sched_v2, undefined);
+    assert.deepEqual(r.backup.warnings.map(w => w.code), ['unreadable']);
+  });
+
+  atest('sched_v2 sem jogador (só dados antigos): nada dele é exportado, com aviso', async () => {
+    const r = await buildBackup({ sched_v2: JSON.stringify(LEGACY_ACADEMIC) }, { exportedAt: AT, digest: sha });
+    assert.equal(r.backup.keys.sched_v2, undefined);
+    assert.deepEqual(r.backup.warnings.map(w => w.code), ['no_player']);
+    assert.ok(!r.text.includes('Artes'));
+  });
+
+  atest('jogador inválido é exportado exatamente como está, com aviso dos problemas (sem corrigir)', async () => {
+    const player = { ...FIXTURE_PLAYER, level: '7', xp: -30 };
+    const r = await buildBackup({ sched_v2: JSON.stringify({ ...LEGACY_ACADEMIC, player }) }, { exportedAt: AT, digest: sha });
+    assert.deepEqual(JSON.parse(r.backup.keys.sched_v2), { player });
+    assert.equal(r.backup.warnings[0].code, 'invalid_player');
+    assert.match(r.backup.warnings[0].message, /level:numeric_string/);
+    assert.match(r.backup.warnings[0].message, /xp:negative/);
+  });
+
+  atest('falha de serialização: ok:false, sem arquivo', async () => {
+    const boom = await buildBackup(rawOf(fullProfile()), { exportedAt: AT, digest: sha, serialize: () => { throw new RangeError('Invalid string length'); } });
+    assert.deepEqual(boom, { ok: false, reason: 'serialize' });
+    const notText = await buildBackup(rawOf(fullProfile()), { exportedAt: AT, digest: sha, serialize: () => undefined });
+    assert.deepEqual(notText, { ok: false, reason: 'serialize' });
+  });
+
+  atest('pura: não altera a entrada e o resultado é o mesmo para a mesma entrada', async () => {
+    const raw = Object.freeze(rawOf(fullProfile()));
+    const before = JSON.stringify(raw);
+    const a = await buildBackup(raw, { exportedAt: AT, digest: sha });
+    const b = await buildBackup(raw, { exportedAt: AT, digest: sha });
+    assert.equal(JSON.stringify(raw), before);
+    assert.equal(a.text, b.text);
+  });
+
+  atest('verifyBackup aceita o arquivo gerado e recusa cada tipo de adulteração', async () => {
+    const r = await buildBackup(rawOf(fullProfile()), { exportedAt: AT, digest: sha });
+    const ok = await verifyBackup(r.text, r.expected, { digest: sha });
+    assert.deepEqual(ok, { ok: true });
+    const mut = (fn) => { const b = JSON.parse(r.text); fn(b); return JSON.stringify(b); };
+    const cases = [
+      ['não é JSON', '{', 'not_json'],
+      ['formato errado', mut(b => { b.format = 'outro'; }), 'format'],
+      ['versão errada', mut(b => { b.version = 2; }), 'format'],
+      ['conteúdo alterado', mut(b => { b.keys.diary_v1 = '[]'; }), 'content'],
+      ['resumo alterado', mut(b => { b.checksums.theme = 'sha256-0'; }), 'checksum'],
+      ['chave a mais', mut(b => { b.keys.tf_owner = 'x'; }), 'keys'],
+      ['chave a menos', mut(b => { delete b.keys.calendar_v1; }), 'keys'],
+    ];
+    for (const [name, text, reason] of cases) assert.equal((await verifyBackup(text, r.expected, { digest: sha })).reason, reason, name);
+    const legacyExpected = { ...r.expected, sched_v2: JSON.stringify({ player: FIXTURE_PLAYER, tasks: [] }) };
+    const legacyText = mut(b => { b.keys.sched_v2 = legacyExpected.sched_v2; b.checksums.sched_v2 = 'x'; });
+    const fixed = JSON.parse(legacyText); fixed.checksums.sched_v2 = `sha256-${await sha(legacyExpected.sched_v2)}`;
+    assert.equal((await verifyBackup(JSON.stringify(fixed), legacyExpected, { digest: sha })).reason, 'legacy', 'campo acadêmico em sched_v2');
+  });
+
+  atest('nome do arquivo usa a data local', async () => {
+    assert.equal(backupFileName('2026-11-16'), 'tempofoco-backup-2026-11-16.json');
+  });
+
+  // ── exportador (adaptador da interface) com dependências injetadas ──
+  const fakeExporter = (over = {}) => {
+    const toasts = []; const downloads = [];
+    const exporter = createBackupExporter({
+      readSnapshot: (keys) => ({ ok: true, raw: Object.fromEntries(keys.map(k => [k, rawOf(fullProfile())[k] ?? null])) }),
+      notifier: { notify: (m, t) => toasts.push([m, t]) },
+      now: () => new Date('2026-11-16T13:00:00-03:00'),
+      digest: sha,
+      download: (name, text) => downloads.push([name, text]),
+      ...over,
+    });
+    return { exporter, toasts, downloads };
+  };
+
+  atest('exportador: sucesso baixa um arquivo verificado e avisa', async () => {
+    const { exporter, toasts, downloads } = fakeExporter();
+    const r = await exporter.exportBackup();
+    assert.equal(r.ok, true);
+    assert.equal(downloads.length, 1);
+    assert.equal(downloads[0][0], 'tempofoco-backup-2026-11-16.json');
+    assert.equal(JSON.parse(downloads[0][1]).format, 'tempofoco-backup');
+    assert.equal(toasts.at(-1)[1], 'ok');
+  });
+
+  atest('exportador: armazenamento ilegível → aviso de erro e nenhum download', async () => {
+    const { exporter, toasts, downloads } = fakeExporter({ readSnapshot: () => ({ ok: false }) });
+    assert.deepEqual(await exporter.exportBackup(), { ok: false, reason: 'storage' });
+    assert.deepEqual(downloads, []);
+    assert.equal(toasts.at(-1)[1], 'err');
+  });
+
+  atest('exportador: sem Web Crypto (hash lança) → aviso de erro e nenhum download', async () => {
+    const { exporter, toasts, downloads } = fakeExporter({ digest: async () => { throw new Error('sem subtle'); } });
+    assert.equal((await exporter.exportBackup()).reason, 'digest');
+    assert.deepEqual(downloads, []);
+    assert.equal(toasts.at(-1)[1], 'err');
+  });
+
+  atest('exportador: arquivo que não passa na verificação nunca é baixado', async () => {
+    let n = 0;
+    const { exporter, downloads } = fakeExporter({ digest: async (t) => `${await sha(t)}${n++}` });   // resumo instável
+    assert.equal((await exporter.exportBackup()).reason, 'verify');
+    assert.deepEqual(downloads, []);
+  });
+
+  atest('exportador: falha no download → aviso de erro', async () => {
+    const { exporter, toasts } = fakeExporter({ download: () => { throw new Error('bloqueado'); } });
+    assert.equal((await exporter.exportBackup()).reason, 'download');
+    assert.equal(toasts.at(-1)[1], 'err');
+  });
+
+  atest('exportador: dois cliques seguidos geram um arquivo só', async () => {
+    const { exporter, downloads } = fakeExporter();
+    const [a, b] = await Promise.all([exporter.exportBackup(), exporter.exportBackup()]);
+    assert.deepEqual([a.ok, b.reason], [true, 'busy']);
+    assert.equal(downloads.length, 1);
+  });
+
+  atest('exportador: com aviso (jogador ilegível) baixa e avisa com o motivo', async () => {
+    const { exporter, toasts, downloads } = fakeExporter({ readSnapshot: () => ({ ok: true, raw: { sched_v2: '{x', theme: 'dark' } }) });
+    const r = await exporter.exportBackup();
+    assert.equal(r.ok, true);
+    assert.equal(downloads.length, 1);
+    assert.match(toasts.at(-1)[0], /ilegível/);
+    assert.equal(toasts.at(-1)[1], 'err');
+  });
+}
+
 // ── AUD-18: escape de HTML e de argumentos de handlers ───────────────────────
 {
   console.log('\n[AUD-18 — esc() e jsArg()]');
@@ -3701,6 +3902,20 @@ console.log('\n[AUD-05 controle de aba]');
     }
     assert.deepEqual(problems, []);
   });
+}
+
+// ── Testes assíncronos (backup, Etapa 3), em sequência, no mesmo placar ─────
+console.log('\n[Etapa 3 — backup local (buildBackup / verifyBackup / exportador)]');
+for (const [name, fn] of asyncTests) {
+  try {
+    await fn();
+    console.log(`  ✓ ${name}`);
+    passed++;
+  } catch (err) {
+    console.error(`  ✗ ${name}`);
+    console.error(`    ${err.message}`);
+    failed++;
+  }
 }
 
 // ── Sumário ──────────────────────────────────────────────────────────────────

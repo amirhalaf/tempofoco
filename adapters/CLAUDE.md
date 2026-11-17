@@ -26,6 +26,9 @@ Implementa `Notifier`. Atualiza `#toast` com classe `toast-ok` ou `toast-err`, a
 ### habitRepository.js
 `createHabitRepository(storageKey, { onSaveError, canWrite })` — `load()/save()` genéricos; a chave vem de `HABIT_CONFIGS[x].storageKey`.
 
+### localStorageSnapshot.js (Etapa 3)
+`readStorageSnapshot(keys)` → `{ ok:true, raw }` | `{ ok:false }`. Só leitura, para o backup local; com o armazenamento bloqueado devolve `ok:false` em vez de um retrato vazio.
+
 ### calendarRepository.js
 `load()/save()`. Chave `'calendar_v1'`. Armazena a lista de eventos do Calendário.
 

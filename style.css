@@ -371,6 +371,11 @@ body{padding-left:220px}
 .pomo-toggle-label input[type="checkbox"]{width:16px;height:16px;cursor:pointer;accent-color:var(--primary);flex-shrink:0}
 
 /* ── Aparência (escolha de tema em Configurações) ── */
+/* Etapa 3 — Backup local (Configurações) */
+.backup-box{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:8px 0}
+.backup-box-text{flex:1 1 260px;min-width:0}
+.backup-box-title{font-weight:600;font-size:.9rem}
+.backup-box-help{margin:4px 0 0;font-size:.8rem;color:var(--muted);line-height:1.45}
 .theme-choice{border:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0}
 .theme-choice-legend{float:left;font-weight:600;font-size:.9rem;margin-right:6px}
 .theme-choice-opt{display:flex;align-items:center;gap:7px;padding:7px 14px;border-radius:100px;border:1.5px solid var(--border);font-size:.85rem;font-weight:600;color:var(--muted);cursor:pointer;transition:all .2s}

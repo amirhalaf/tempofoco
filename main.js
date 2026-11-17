@@ -20,6 +20,7 @@ import {
   createWorkoutSessionRepository,
   createStorageFailureAlert,
   createTabOwnership,
+  readStorageSnapshot,
 } from './adapters/driven/index.js';
 
 import {
@@ -50,6 +51,7 @@ import {
   createWorkoutPlanController,
   createWorkoutSessionController,
   createWorkoutProgressController,
+  createBackupExporter,
 } from './adapters/driving/ui/index.js';
 
 
@@ -1082,6 +1084,10 @@ window.toggleTheme = function () {
   _applyTheme(next);
   _saveThemePref(next);
 };
+
+// Etapa 3 — backup local em JSON (só exportação; tudo no aparelho, sem rede).
+const backupExporter = createBackupExporter({ readSnapshot: readStorageSnapshot, notifier });
+window.exportBackup = () => backupExporter.exportBackup();
 
 window.setTheme = function (theme) {
   if (theme !== 'dark' && theme !== 'light') return;

@@ -16,7 +16,7 @@ Roda no navegador, sem conta e sem servidor de dados: tudo fica salvo no `localS
 | **Musculação** | Catálogo de exercícios, fichas de treino, registro de séries e evolução por exercício |
 | **Perfil** | Classe, nível, XP, ofensivas e recordes, livros concluídos no ano |
 | **Anotações** | Até 100 anotações livres: criar, editar e excluir |
-| **Configurações** | Tema escuro ou claro; ligar e desligar cada hábito |
+| **Configurações** | Tema escuro ou claro; ligar e desligar cada hábito; baixar um backup local em JSON |
 
 **Personagem:** há três classes (Guerreiro, Mago e Arqueiro). O XP vem do progresso diário nos hábitos, do resgate das missões diárias e de um bônus único de 100 XP por livro concluído. Subir do nível N para o seguinte exige N × 100 XP.
 
@@ -101,7 +101,7 @@ Os dados de quem já usava continuam guardados: tarefas, cronograma, notas e dem
 ## Limitações conhecidas
 
 **Dados**
-- Os dados existem só naquele navegador: não há conta, sincronização, backup nem exportação.
+- Os dados existem só naquele navegador: não há conta nem sincronização. Dá para baixar um backup em JSON (Configurações), mas ainda não há como restaurá-lo pelo app. Os campos acadêmicos antigos de `sched_v2` não entram no backup.
 - Com o armazenamento bloqueado pelo navegador, o app abre e avisa da falha, mas hábitos, livros, resenhas e treinos não funcionam nem durante a sessão.
 - Um registro de água corrompido, sem `amount`, impede o app de iniciar.
 
