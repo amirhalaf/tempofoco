@@ -118,7 +118,6 @@ Os dados de quem já usava continuam guardados: tarefas, cronograma, notas e dem
 - A página de uma resenha digitada como "2.5" vira 2 sem aviso.
 
 **Pendências técnicas**
-- Hipótese não confirmada: a recuperação do XP da Academia pode creditar o treino no dia da recarga, não no dia em que ele foi feito.
 - Sob carga, a tela "aberto em outra aba" já apareceu sem que houvesse outra aba aberta.
 - O formulário de ajustes da Água usa um ID fixo, mas o cartão existe em duas telas ao mesmo tempo.
 - O teste unitário "annualGoal e getAnnualStats não mudam de comportamento com a estante curada" depende de tempo. No Node 18 ele falha na maioria das rodadas; nos Nodes 20 e 24 não falhou.

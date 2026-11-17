@@ -16,7 +16,7 @@ import {
 import { makeBookUseCases }                         from '../application/useCases/bookUseCases.js';
 import { createHabitLog }                           from '../domain/entities/habitLog.js';
 import { makeHabitUseCases }                        from '../application/useCases/habitUseCases.js';
-import { calcTodayAmount }                          from '../domain/services/habitStreakCalculator.js';
+import { calcTodayAmount, sessionHabitDate, consecutiveRunEndingAt } from '../domain/services/habitStreakCalculator.js';
 import {
   aggregateByDay, aggregateByMonth, calcAverageOnActiveDays, recentLogs,
 }                                                    from '../domain/services/readingHistoryAnalyzer.js';
@@ -3375,6 +3375,141 @@ console.log('\n[AUD-05 controle de aba]');
       assert.equal(fake.store.calendar_v1, undefined);
     } finally { globalThis.localStorage = original; }
     assert.deepEqual(calls, []);
+  });
+}
+
+// ── Etapa 2b: Academia creditada no dia da sessão (AUD-17) ───────────────────
+{
+  console.log('\n[Etapa 2b — sessionHabitDate / consecutiveRunEndingAt / claimForDate]');
+
+  const _day = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return fmtD(d); };   // n dias atrás
+  const TODAY = _day(0);
+  const _academiaUC = (initial, { playerSaved = true, failSaves = 0 } = {}) => {
+    let data = initial; let saves = 0; const xp = []; const toasts = [];
+    const repository = { load: () => data, save: (d) => { saves++; if (saves <= failSaves) return false; data = d; return true; } };
+    const playerUC = { addXp: (n) => { if (!playerSaved) return { saved: false }; xp.push(n); return { gained: n, saved: true }; } };
+    const uc = makeHabitUseCases({ repository, config: HABIT_CONFIGS.academia, playerUC, notifier: { notify: (m, t) => toasts.push([m, t]) } });
+    return { uc, xp, toasts, data: () => data };
+  };
+  const _done = (dates, streak) => ({
+    logs: dates.map((d, i) => ({ id: `l${i}`, date: d, amount: 1, createdAt: `${d}T12:00:00.000Z`, sourceBookId: null })),
+    streak, bestStreak: streak, lastCompletedDate: dates.at(-1) ?? null, claimedDate: dates.at(-1) ?? null,
+    completedDates: dates, progressCheckpointDate: null, progressCheckpoint: 0,
+  });
+
+  test('sessionHabitDate: data válida no passado ou hoje é mantida', () => {
+    assert.equal(sessionHabitDate('2026-11-15', '2026-11-16'), '2026-11-15');
+    assert.equal(sessionHabitDate('2026-11-16', '2026-11-16'), '2026-11-16');
+  });
+
+  test('sessionHabitDate: ausente, inválida, impossível ou futura → hoje', () => {
+    for (const bad of [undefined, null, '', 'xx', 20261115, '2026-11-5', '2026-02-31', '2026-13-01', '2026-11-17', '2027-01-01']) {
+      assert.equal(sessionHabitDate(bad, '2026-11-16'), '2026-11-16', String(bad));
+    }
+  });
+
+  test('consecutiveRunEndingAt: conta dias seguidos até a data, atravessando mês e horário de verão', () => {
+    assert.equal(consecutiveRunEndingAt(['2026-11-13', '2026-11-14', '2026-11-15'], '2026-11-15'), 3);
+    assert.equal(consecutiveRunEndingAt(['2026-11-13', '2026-11-15'], '2026-11-15'), 1);
+    assert.equal(consecutiveRunEndingAt(['2026-11-14'], '2026-11-15'), 0);
+    assert.equal(consecutiveRunEndingAt(['2026-10-31', '2026-11-01'], '2026-11-01'), 2);
+    assert.equal(consecutiveRunEndingAt(['2026-02-28', '2026-03-01', '2026-03-02'], '2026-03-02'), 3);
+  });
+
+  test('claimForDate: recusa hoje e datas futuras (o caminho de hoje é claimReward)', () => {
+    const { uc, xp } = _academiaUC(null);
+    assert.deepEqual(uc.claimForDate(TODAY), { success: false });
+    assert.deepEqual(uc.claimForDate(_day(-3)), { success: false });
+    assert.deepEqual(xp, []);
+  });
+
+  test('claimForDate: dia passado é lançado e concluído no próprio dia; hoje e o checkpoint não mudam', () => {
+    const { uc, xp, data } = _academiaUC(null);
+    const r = uc.claimForDate(_day(1));
+    assert.equal(r.success, true);
+    assert.deepEqual(data().completedDates, [_day(1)]);
+    assert.deepEqual(data().logs.map(l => [l.date, l.amount]), [[_day(1), 1]]);
+    assert.equal(data().lastCompletedDate, _day(1));
+    assert.equal(data().claimedDate, _day(1));
+    assert.equal(data().progressCheckpointDate, null);
+    assert.deepEqual(xp, [HABIT_CONFIGS.academia.xpBase]);
+  });
+
+  test('claimForDate: dia já concluído não lança, não paga e não muda nada', () => {
+    const initial = _done([_day(2)], 1);
+    const { uc, xp, data } = _academiaUC(initial);
+    assert.deepEqual(uc.claimForDate(_day(2)), { success: false });
+    assert.equal(data(), initial);
+    assert.deepEqual(xp, []);
+  });
+
+  test('claimForDate: fechar um buraco junta a ofensiva (3, 2 e 1 dias atrás → 3)', () => {
+    const { uc, data } = _academiaUC(_done([_day(3), _day(1)], 1));
+    uc.claimForDate(_day(2));
+    assert.deepEqual(data().completedDates, [_day(3), _day(2), _day(1)]);
+    assert.equal(data().streak, 3);
+    assert.equal(data().bestStreak, 3);
+    assert.equal(data().lastCompletedDate, _day(1));
+  });
+
+  test('claimForDate: dia antigo que não encosta na sequência atual não mexe na ofensiva', () => {
+    const { uc, data } = _academiaUC({ ..._done([_day(2), _day(1)], 2), bestStreak: 7 });
+    uc.claimForDate(_day(9));
+    assert.equal(data().streak, 2);
+    assert.equal(data().bestStreak, 7);
+    assert.equal(data().lastCompletedDate, _day(1));
+    assert.deepEqual(data().completedDates, [_day(9), _day(2), _day(1)], 'datas em ordem');
+  });
+
+  test('claimForDate: último dia concluído antes de ontem → ofensiva zerada, como checkStreakReset', () => {
+    const { uc, data } = _academiaUC(_done([_day(6)], 1));
+    uc.claimForDate(_day(5));
+    assert.equal(data().streak, 0);
+    assert.equal(data().bestStreak, 2, 'o recorde conta a sequência daquele dia');
+  });
+
+  test('claimForDate: hoje já resgatado continua resgatado (claimedDate não volta no tempo)', () => {
+    const { uc, data } = _academiaUC(_done([_day(2), TODAY], 1));
+    uc.claimForDate(_day(1));
+    assert.equal(data().claimedDate, TODAY);
+    assert.equal(data().lastCompletedDate, TODAY);
+    assert.equal(data().streak, 3);
+  });
+
+  test('claimForDate: XP segue a ofensiva daquele dia (6 dias seguidos → bônus de 6)', () => {
+    const days = [6, 5, 4, 3, 2].map(_day);
+    const { uc, xp } = _academiaUC(_done(days, 0));
+    uc.claimForDate(_day(1));
+    const cfg = HABIT_CONFIGS.academia;
+    assert.deepEqual(xp, [Math.min(cfg.xpBase + Math.floor(6 / 3) * cfg.xpStep, cfg.xpMax)]);
+  });
+
+  test('claimForDate: gravação recusada → nada concedido, saved:false', () => {
+    const { uc, xp, data } = _academiaUC(null, { failSaves: 1 });
+    assert.deepEqual(uc.claimForDate(_day(1)), { success: false, saved: false });
+    assert.equal(data(), null);
+    assert.deepEqual(xp, []);
+  });
+
+  test('claimForDate: XP recusado → o registro do dia é desfeito (compensação, AUD-06)', () => {
+    const initial = _done([_day(3)], 0);
+    const { uc, data, toasts } = _academiaUC(initial, { playerSaved: false });
+    const r = uc.claimForDate(_day(1));
+    assert.equal(r.success, false);
+    assert.equal(r.saved, false);
+    assert.equal(r.inconsistent, false);
+    assert.deepEqual(data().completedDates, [_day(3)], 'dia desfeito');
+    assert.equal(data().logs.length, 1, 'lançamento desfeito');
+    assert.equal(toasts.at(-1)[1], 'err');
+  });
+
+  test('claimForDate: retentar depois de uma falha paga uma vez só', () => {
+    const { uc, xp, data } = _academiaUC(null, { failSaves: 1 });
+    uc.claimForDate(_day(1));
+    uc.claimForDate(_day(1));
+    uc.claimForDate(_day(1));
+    assert.equal(xp.length, 1);
+    assert.equal(data().logs.length, 1);
   });
 }
 

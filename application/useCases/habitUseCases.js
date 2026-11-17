@@ -2,6 +2,7 @@ import {
   buildDefaultHabitData,
   calcTodayAmount,
   checkStreakReset,
+  consecutiveRunEndingAt,
 } from '../../domain/services/habitStreakCalculator.js';
 import { calcXpReward, calcProgressXp } from '../../domain/services/xpCalculator.js';
 import { createHabitLog } from '../../domain/entities/habitLog.js';
@@ -152,6 +153,76 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     return { success: true, xp, xpResult, saved: true };
   }
 
+  /**
+   * Etapa 2b — conclui um hábito BOOLEANO num dia que já passou (a Academia de
+   * um treino cuja recompensa ficou pendente). Para hoje, use addAmount +
+   * claimReward, o caminho de sempre: este método recusa `date >= hoje`.
+   *
+   * - Dia já concluído → nada muda, `{ success:false }` (normal, não é erro).
+   * - Lança 1 unidade no próprio dia se faltar para a meta (como o pré-passo
+   *   de sempre) e, com a meta do dia batida, marca o dia como concluído.
+   * - Não mexe em `progressCheckpoint*` (progresso diário é coisa de hoje).
+   * - Ofensiva: recalculada pela sequência de dias concluídos que termina no
+   *   último dia concluído — um treino que fecha um buraco junta as pontas;
+   *   um dia passado que não encosta na sequência atual não a altera. Zera,
+   *   como checkStreakReset, se o último dia concluído for antes de ontem.
+   * - XP: o bônus da missão para a ofensiva daquele dia. Gravação e
+   *   compensação iguais às de claimReward (AUD-06).
+   * @param {string} date  "YYYY-MM-DD", anterior a hoje
+   * @returns {{ success:boolean, xp?:number, xpResult?:object, saved?:boolean, inconsistent?:boolean }}
+   */
+  function claimForDate(date) {
+    const today = fmtD(new Date());
+    if (typeof date !== 'string' || date >= today) return { success: false };
+    const data = _load();
+    const doneDates = data.completedDates ?? [];
+    if (doneDates.includes(date)) return { success: false };
+
+    const goal   = _effectiveGoal(data);
+    const dayAmt = calcTodayAmount(data.logs, date);
+    const logs   = dayAmt < goal ? [...data.logs, createHabitLog({ date, amount: 1 })] : data.logs;
+    if (dayAmt + (logs.length - data.logs.length) < goal) {
+      // Meta do dia maior que 1 (não é o caso da Academia): só o lançamento.
+      if (logs === data.logs) return { success: false };
+      if (repository.save({ ...data, logs }) === false) return { success: false, saved: false };
+      return { success: false };
+    }
+
+    const completedDates = [...doneDates, date].sort();
+    const oldLast = data.lastCompletedDate;
+    const newLast = oldLast && oldLast > date ? oldLast : date;
+    const yesterday = (() => { const d = new Date(today + 'T00:00:00'); d.setDate(d.getDate() - 1); return fmtD(d); })();
+    const runAfter  = consecutiveRunEndingAt(completedDates, newLast);
+    const runBefore = oldLast ? consecutiveRunEndingAt(doneDates, oldLast) : 0;
+    const streak = newLast < yesterday
+      ? 0
+      : (newLast !== oldLast || runAfter !== runBefore ? runAfter : (data.streak ?? 0));
+    const runAtDate = consecutiveRunEndingAt(completedDates, date);
+    const xp = calcXpReward(runAtDate, config);
+
+    const updated = {
+      ...data,
+      logs,
+      streak,
+      bestStreak:        Math.max(data.bestStreak ?? 0, streak, runAtDate),
+      lastCompletedDate: newLast,
+      claimedDate:       data.claimedDate && data.claimedDate > date ? data.claimedDate : date,
+      completedDates,
+    };
+
+    if (repository.save(updated) === false) return { success: false, saved: false };
+    const xpResult = playerUC.addXp(xp);
+    if (xpResult?.saved === false) {
+      return {
+        success: false,
+        ...compensateFailedXp({ repository, previous: data, notifier, undone: 'O registro do treino foi desfeito — será tentado de novo.' }),
+      };
+    }
+    const [, m, d] = date.split('-');
+    notifier.notify(`${config.icon} Treino de ${d}/${m} registrado! +${xp} XP 🎯`, 'ok');
+    return { success: true, xp, xpResult, saved: true };
+  }
+
   /** Persiste meta diária personalizada dentro de settings. */
   function setGoal(amount) {
     const n    = Math.max(1, Number(amount) || 1);
@@ -165,5 +236,5 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     repository.save({ ...data, settings: { ...(data.settings ?? {}), enabled: !!bool } });
   }
 
-  return { getData, addAmount, removeLog, claimReward, setGoal, setEnabled };
+  return { getData, addAmount, removeLog, claimReward, claimForDate, setGoal, setEnabled };
 }

@@ -3,7 +3,7 @@
 // Responsabilidade: instanciar, injetar dependências e expor handlers globais.
 
 import { fmtD, raiseUidFloor, esc }       from './shared/index.js';
-import { calcTodayAmount }               from './domain/services/habitStreakCalculator.js';
+import { calcTodayAmount, sessionHabitDate } from './domain/services/habitStreakCalculator.js';
 import { calcPagesToApply }              from './domain/services/bookProgressCalculator.js';
 import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
 import { createPlayer, PLAYER_CLASSES } from './domain/index.js';
@@ -952,12 +952,21 @@ window.mscDiscardSession = (id) => {
  * Checar a quantidade real em vez disso torna a operação completa
  * (addAmount + claimReward) idempotente pra qualquer número de
  * retentativas no mesmo dia — não só a concessão de XP.
- * Não precisa tocar habitUseCases.js/xpCalculator.js/habitStreakCalculator.js:
- * calcTodayAmount já é importado e goalAmount já vem pronto em getData().
+ *
+ * Etapa 2b (AUD-17): a Academia vale para o DIA DA SESSÃO, não para o dia em
+ * que a recompensa é processada. Antes, a recuperação no boot creditava em
+ * "hoje" um treino de outro dia: o dia real ficava sem registro, hoje
+ * aparecia concluído sem treino e a ofensiva via um buraco. Treino de hoje
+ * segue o caminho de sempre (addAmount + claimReward); de um dia passado vai
+ * por claimForDate. Data da sessão ausente, inválida ou futura → hoje.
+ * @param {{ date?: string }} session
  */
-function _claimAcademiaForSession() {
+function _claimAcademiaForSession(session) {
+  const today = fmtD(new Date());
+  const date  = sessionHabitDate(session?.date, today);
+  if (date !== today) return academiaUC.claimForDate(date);
   const data = academiaUC.getData();
-  const todayAmt = calcTodayAmount(data.logs, fmtD(new Date()));
+  const todayAmt = calcTodayAmount(data.logs, today);
   if (todayAmt < data.goalAmount && academiaUC.addAmount(1).saved === false) {
     return { success: false, saved: false };
   }
@@ -987,9 +996,10 @@ function _recoverPendingAcademiaRewards() {
 
   let anyXpGranted = false;
   let lastXpResult = null;
-  pending.forEach(({ id }) => {
+  pending.forEach((session) => {
+    const { id } = session;
     try {
-      const { success, xpResult, saved } = _claimAcademiaForSession();
+      const { success, xpResult, saved } = _claimAcademiaForSession(session);
       // AUD-06: gravação recusada → continua pendente (tenta de novo no próximo boot).
       if (saved === false) return;
       workoutSessionUC.markHabitSynced(id);
@@ -1012,7 +1022,7 @@ window.mscFinishSession = (id) => {
 
   if (result.needsHabitSync) {
     try {
-      const { success, xpResult, saved } = _claimAcademiaForSession();
+      const { success, xpResult, saved } = _claimAcademiaForSession(result.session);
       // AUD-06: se a gravação foi recusada, o treino fica pendente de
       // sincronização (recuperado no próximo boot) em vez de perder a recompensa.
       if (saved === false) {

@@ -55,3 +55,35 @@ export function buildWeekHistory(completedDates, today) {
   }
   return result;
 }
+
+/**
+ * Etapa 2b — o dia a que uma sessão de treino pertence, para creditar o
+ * hábito Academia. Usa a data da própria sessão quando ela é uma data real
+ * "YYYY-MM-DD" que não está no futuro; caso contrário (ausente, inválida ou
+ * futura — relógio errado, dado corrompido) cai em `today`, como sempre foi.
+ * @param {*} dateStr  session.date
+ * @param {string} today  "YYYY-MM-DD"
+ * @returns {string}
+ */
+export function sessionHabitDate(dateStr, today) {
+  if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return today;
+  const parsed = new Date(dateStr + 'T00:00:00');
+  if (Number.isNaN(parsed.getTime()) || fmtD(parsed) !== dateStr) return today;   // ex.: 2026-02-31
+  return dateStr > today ? today : dateStr;
+}
+
+/**
+ * Quantos dias seguidos, terminando em `endDate`, estão em `dates`
+ * (0 se o próprio `endDate` não estiver). Conta dia a dia com setDate, então
+ * dias de 23h/25h (horário de verão) não pulam data.
+ * @param {string[]} dates  datas "YYYY-MM-DD" concluídas
+ * @param {string} endDate
+ * @returns {number}
+ */
+export function consecutiveRunEndingAt(dates, endDate) {
+  const set = new Set(dates);
+  let n = 0;
+  const d = new Date(endDate + 'T00:00:00');
+  while (set.has(fmtD(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}

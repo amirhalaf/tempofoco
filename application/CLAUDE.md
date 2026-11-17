@@ -45,7 +45,8 @@ uc.doSomething(params); // carrega do repositório, aplica o domínio e grava
 - `_load()` normaliza `reviews` via `asArray()` + descarta elementos `null` — mesma proteção de `bookUseCases.js` contra formato corrompido (BUG-02 da auditoria técnica)
 
 ### habitUseCases.js
-`makeHabitUseCases({ repository, config, playerUC, notifier })` → `{ getData, addAmount, removeLog, claimReward, setGoal, setEnabled }`, genérico, compartilhado por água/leitura/academia/creatina.
+`makeHabitUseCases({ repository, config, playerUC, notifier })` → `{ getData, addAmount, removeLog, claimReward, claimForDate, setGoal, setEnabled }`, genérico, compartilhado por água/leitura/academia/creatina.
+- `claimForDate(date)` (Etapa 2b) — conclui um hábito booleano num dia que já passou (Academia de um treino com recompensa pendente). Recusa hoje e o futuro. Dia já concluído não muda nada; senão lança 1 no próprio dia, marca o dia, recalcula a ofensiva pela sequência de dias concluídos e paga o bônus da ofensiva daquele dia, com a mesma gravação e compensação de `claimReward` (Regra #22). Nunca mexe no checkpoint de progresso.
 - `addAmount(amount, meta?)` — `meta.sourceBookId` é opcional (Regra #15); só o hábito "Leitura" o usa, via `main.js` (`bibAddPages`). Água/academia/creatina continuam chamando `addAmount(amount)` sem segundo argumento, comportamento idêntico ao de antes — o parâmetro nunca entra em `calcProgressXp`/`calcXpReward`.
 - `_load()` normaliza `logs` e `completedDates` via `asArray()` (`logs` também descarta elementos `null`) — formato corrompido em `localStorage` recupera pro estado vazio em vez de lançar exceção (BUG-02 da auditoria técnica)
 
