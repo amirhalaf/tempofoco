@@ -16,8 +16,9 @@ Constantes imutáveis globais da aplicação:
 
 ## utils.js
 Funções puras sem efeitos colaterais (exceto o contador de IDs):
-- `uid()` — gera ID incremental único como string (ex: `"42"`)
-- `raiseUidFloor(ids)` — eleva o contador interno acima do maior ID de uma lista plana; nunca abaixa. Usado por `setUidFloor` e, no boot de `main.js`, para qualquer fonte de dados fora do `sched_v2` (livros, hábitos, calendário, treinos) — sem isso, IDs dessas fontes podem colidir após um reload (Regra #11)
+- `newId()` (Etapa 4) — id de **registro novo**: UUID v4 (`crypto.randomUUID()`; sem ele, `crypto.getRandomValues()`, que existe também em http comum; sem Web Crypto nenhum, `Math.random`). Usado pelas fábricas das entidades e pelas Anotações, só quando o registro não tem id — ids gravados nunca são trocados
+- `uid()` — contador numérico em texto (ex: `"42"`). Gerava os ids de registro até a Etapa 4; hoje fica só por compatibilidade. **Não use para ids de registro**
+- `raiseUidFloor(ids)` — eleva o contador interno acima do maior ID **puramente numérico** de uma lista plana (UUIDs e textos como `sem-id-…` são ignorados); nunca abaixa. Usado por `setUidFloor` e, no boot de `main.js`, para qualquer fonte de dados fora do `sched_v2` (livros, hábitos, calendário, treinos) — sem isso, IDs dessas fontes podem colidir após um reload (Regra #11)
 - `setUidFloor(state)` — após carregar do localStorage, lê os IDs do estado principal (`sched_v2`) e chama `raiseUidFloor` (Regra #11). Continua lendo `tasks`, `routine`, `energy`, `schedule` e `grades` de propósito: são dados históricos do sistema acadêmico removido, preservados em `sched_v2`, e novos IDs não podem colidir com eles
 - `fmtD(date)` — formata `Date` para `"YYYY-MM-DD"` na data **local** do aparelho (compatível com `<input type="date">`). Nunca use `toISOString().slice(0,10)` para "hoje": é a data UTC (AUD-01, Regra #20)
 - `esc(str)` — escapa `& < > " '` para uso seguro em innerHTML, em texto e em valores de atributo (AUD-18)

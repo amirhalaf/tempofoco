@@ -1,12 +1,8 @@
-import { esc, jsArg, legacyIdFor } from '../../../shared/utils.js';
+import { esc, jsArg, legacyIdFor, newId } from '../../../shared/utils.js';
 
 const DIARY_KEY = 'diary_v1';
 const MAX_ENTRIES = 100;
 const CONTAINER_ID = 'notes-card';
-
-function _uid() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-}
 
 /**
  * Normaliza uma entrada bruta vinda do storage. Descarta o que não dá pra
@@ -112,7 +108,7 @@ export function createDiaryRenderer({ canWrite } = {}) {
     if (!trimmed) return;
     _entries = _load();
     if (_entries.length >= MAX_ENTRIES) _entries.shift();
-    _entries.push({ id: _uid(), text: trimmed, createdAt: new Date().toISOString() });
+    _entries.push({ id: newId(), text: trimmed, createdAt: new Date().toISOString() });
     _save();
     render();
   }
@@ -155,7 +151,7 @@ export function createDiaryRenderer({ canWrite } = {}) {
       // respeitada (nada ressuscita) e o texto digitado não se perde — vira
       // uma anotação nova, com o limite de MAX_ENTRIES aplicado.
       if (_entries.length >= MAX_ENTRIES) _entries.shift();
-      _entries.push({ id: _uid(), text, createdAt: new Date().toISOString() });
+      _entries.push({ id: newId(), text, createdAt: new Date().toISOString() });
     }
     _save();
     render();

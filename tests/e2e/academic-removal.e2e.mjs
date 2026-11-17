@@ -77,7 +77,13 @@ for (const [source, taskId, bookId] of [['sched_v2', '3000', '1200'], ['bibliote
     } });
     await page.locator('#inicio-water-card .wh-preset-btn').first().click();
     const [log] = (await readLs(page, 'habit_water_v1')).logs;
-    assert.ok(Number(log.id) > 3000, `id ${log.id} pode colidir com um registro existente`);
+    // Etapa 4: registro novo recebe UUID v4 (newId) em vez de "maior id + 1".
+    // A garantia continua a mesma — nunca reusar um id existente — e é
+    // conferida direto: o id novo não aparece em nenhuma outra chave.
+    assert.match(log.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    const others = await page.evaluate(() => Object.keys(localStorage).filter(k => k !== 'habit_water_v1').map(k => localStorage.getItem(k)).join('\n'));
+    assert.ok(!others.includes(log.id), `id ${log.id} colide com um registro existente`);
+    assert.ok(![taskId, bookId].includes(log.id));
     assert.deepEqual(errors, []);
     await ctx.close();
   });

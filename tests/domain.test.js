@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createBook }                               from '../domain/entities/book.js';
 import { calcBookPct, applyPages, applyStatusChange, calcPagesToApply } from '../domain/services/bookProgressCalculator.js';
 import { filterBooks, sortBooks }                   from '../domain/services/bookFilter.js';
-import { isValidImageUrl, setUidFloor, raiseUidFloor, uid, asArray, fmtD } from '../shared/utils.js';
+import { isValidImageUrl, setUidFloor, raiseUidFloor, uid, newId, asArray, fmtD } from '../shared/utils.js';
+import { createCalendarEvent }                      from '../domain/entities/calendarEvent.js';
 import { createReview }                             from '../domain/entities/review.js';
 import {
   isValidReviewText, isValidReviewPage,
@@ -295,10 +296,11 @@ test('livro novo nunca colide com o ID de um livro já persistido (cenário Veri
   const verity = createBook({ title: 'Verity', totalPages: 300 });
 
   assert.notEqual(verity.id, existing1984.id, 'Verity não pode reusar o ID de 1984 após o reload');
-  assert.ok(
-    Number(verity.id) > Number(existing1984.id),
-    'o contador precisa ter sido elevado para além do ID de 1984 — sem isso o teste acima passaria por acaso'
-  );
+  // Etapa 4: livro novo recebe UUID v4 (newId), que nunca coincide com um id
+  // numérico antigo — a garantia de não colidir deixou de depender do
+  // contador. O contador continua sendo elevado (compatibilidade, Regra #11).
+  assert.match(verity.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.ok(Number(uid()) > Number(existing1984.id), 'o contador foi elevado além do id antigo');
 });
 
 // ── createReview ──────────────────────────────────────────────────────────────
@@ -3516,6 +3518,188 @@ console.log('\n[AUD-05 controle de aba]');
     uc.claimForDate(_day(1));
     assert.equal(xp.length, 1);
     assert.equal(data().logs.length, 1);
+  });
+}
+
+// ── Etapa 4: UUID para registros novos; ids antigos intactos ─────────────────
+{
+  console.log('\n[Etapa 4 — newId() e ids nas entidades]');
+  const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const LEGACY_IDS = ['57', '1', 'mh1a2b3', 'seed-supino-reto', 'sem-id-fnoh9xlq3o', 'sem-id-fnoh9xlq3o-1', 'livro-x'];
+  const FACTORIES = [
+    ['createBook', (f) => createBook(f)],
+    ['createCalendarEvent', (f) => createCalendarEvent(f)],
+    ['createExercise', (f) => createExercise(f)],
+    ['createHabitLog', (f) => createHabitLog(f)],
+    ['createReview', (f) => createReview(f)],
+    ['createWorkoutPlan', (f) => createWorkoutPlan(f)],
+    ['createWorkoutSession', (f) => createWorkoutSession(f)],
+    ['normalizeSet', (f) => normalizeSet(f)],
+  ];
+
+  test('newId(): UUID v4 válido', () => {
+    for (let i = 0; i < 50; i++) assert.match(newId(), UUID_V4);
+  });
+
+  test('newId(): 20.000 ids sem nenhuma repetição', () => {
+    const s = new Set();
+    for (let i = 0; i < 20000; i++) s.add(newId());
+    assert.equal(s.size, 20000);
+  });
+
+  test('newId(): sem randomUUID (contexto não seguro) usa getRandomValues e continua UUID v4', () => {
+    const orig = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+    const real = globalThis.crypto;
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { getRandomValues: (b) => real.getRandomValues(b) } });
+    try {
+      const ids = Array.from({ length: 2000 }, newId);
+      ids.forEach(id => assert.match(id, UUID_V4));
+      assert.equal(new Set(ids).size, 2000);
+    } finally { Object.defineProperty(globalThis, 'crypto', orig); }
+  });
+
+  test('newId(): sem Web Crypto nenhum ainda devolve um UUID v4 bem formado', () => {
+    const orig = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: undefined });
+    try { assert.match(newId(), UUID_V4); } finally { Object.defineProperty(globalThis, 'crypto', orig); }
+  });
+
+  test('newId() nunca produz um formato de id antigo', () => {
+    for (let i = 0; i < 1000; i++) {
+      const id = newId();
+      assert.ok(!/^\d+$/.test(id) && !id.startsWith('seed-') && !id.startsWith('sem-id-'), id);
+    }
+  });
+
+  for (const [name, make] of FACTORIES) {
+    test(`${name}: registro novo recebe UUID v4`, () => {
+      assert.match(make({}).id, UUID_V4);
+      assert.notEqual(make({}).id, make({}).id);
+    });
+    test(`${name}: id antigo é mantido exatamente como está (qualquer formato)`, () => {
+      for (const id of LEGACY_IDS) assert.equal(make({ id }).id, id, id);
+    });
+  }
+
+  // ── CRUD com ids antigos e novos misturados na mesma coleção ──
+  const repoOf = (initial) => { let d = initial; return { load: () => d, save: (x) => { d = JSON.parse(JSON.stringify(x)); return true; }, peek: () => d }; };
+  const quiet = { notify: () => {} };
+  const player = { addXp: (n) => ({ gained: n, saved: true }) };
+
+  test('Biblioteca: livro antigo ("57") e novo (UUID) — editar, páginas e excluir cada um sem tocar no outro', () => {
+    const repo = repoOf({ books: [createBook({ id: '57', title: 'Antigo', totalPages: 100 })], annualGoal: 12, goalBooksByYear: { 2026: ['57'] } });
+    const uc = makeBookUseCases({ repository: repo, playerUC: player, notifier: quiet });
+    const novo = uc.addBook({ title: 'Novo', totalPages: 50 });
+    assert.match(novo.id, UUID_V4);
+    uc.addToGoalShelf(novo.id, '2026');
+    uc.editBook('57', { title: 'Antigo editado', totalPages: 100 });
+    uc.addPages(novo.id, 10);
+    uc.addPages('57', 5);
+    assert.deepEqual(repo.peek().books.map(b => [b.id, b.title, b.pagesRead]), [['57', 'Antigo editado', 5], [novo.id, 'Novo', 10]]);
+    assert.deepEqual(repo.peek().goalBooksByYear['2026'], ['57', novo.id]);
+    uc.removeBook(novo.id);
+    assert.deepEqual(repo.peek().books.map(b => b.id), ['57']);
+    uc.removeBook('57');
+    assert.deepEqual(repo.peek().books, []);
+  });
+
+  test('Resenhas: resenha antiga e nova, apontando para livro antigo e novo; editar e excluir', () => {
+    const books = [createBook({ id: '57', title: 'A', totalPages: 100 }), createBook({ title: 'B', totalPages: 100 })];
+    const repo = repoOf({ reviews: [createReview({ id: '12', bookId: '57', text: 'antiga' })] });
+    const uc = makeReviewUseCases({ repository: repo, bookUC: { getBooks: () => books } });
+    const r = uc.addReview({ bookId: books[1].id, text: 'nova', page: null }).review;
+    assert.match(r.id, UUID_V4);
+    assert.equal(r.bookId, books[1].id);
+    uc.editReview('12', { text: 'antiga editada' });
+    uc.editReview(r.id, { text: 'nova editada' });
+    assert.deepEqual(repo.peek().reviews.map(x => [x.id, x.text]), [['12', 'antiga editada'], [r.id, 'nova editada']]);
+    uc.removeReviewsForBook('57');
+    assert.deepEqual(repo.peek().reviews.map(x => x.id), [r.id]);
+    uc.removeReview(r.id);
+    assert.deepEqual(repo.peek().reviews, []);
+  });
+
+  test('Hábitos: lançamento antigo e novo; remover cada um pelo id', () => {
+    const today = fmtD(new Date());
+    const repo = repoOf({ logs: [{ id: '22', date: today, amount: 500, createdAt: new Date().toISOString(), sourceBookId: null }], completedDates: [] });
+    const uc = makeHabitUseCases({ repository: repo, config: HABIT_CONFIGS.water, playerUC: player, notifier: quiet });
+    uc.addAmount(250);
+    const ids = repo.peek().logs.map(l => l.id);
+    assert.equal(ids[0], '22');
+    assert.match(ids[1], UUID_V4);
+    uc.removeLog(ids[1]);
+    assert.deepEqual(repo.peek().logs.map(l => l.id), ['22']);
+    uc.removeLog('22');
+    assert.deepEqual(repo.peek().logs, []);
+  });
+
+  test('Musculação: exercício e ficha antigos com novos; editar, arquivar, referenciar e excluir', () => {
+    const planRepo = repoOf({ plans: [createWorkoutPlan({ id: '42', name: 'Treino A', exercises: [{ exerciseId: '40', targetSets: 3, targetReps: 10 }] })] });
+    const exRepo = repoOf({ custom: [createExercise({ id: '40', name: 'Remada antiga', muscleGroups: ['costas'] })] });
+    const planUC = makeWorkoutPlanUseCases({ repository: planRepo });
+    const exUC = makeExerciseUseCases({ repository: exRepo, planUC });
+    const novoEx = exUC.addExercise({ name: 'Remada nova', muscleGroups: ['costas'] }).exercise;
+    assert.match(novoEx.id, UUID_V4);
+    const novaFicha = planUC.addPlan({ name: 'Treino B', exercises: [{ exerciseId: '40', targetSets: 2, targetReps: 8 }, { exerciseId: novoEx.id, targetSets: 3, targetReps: 12 }] }).plan;
+    assert.match(novaFicha.id, UUID_V4);
+    exUC.editExercise('40', { name: 'Remada antiga editada', muscleGroups: ['costas'] });
+    exUC.archiveExercise(novoEx.id);
+    assert.equal(exUC.removeExercise(novoEx.id).reason, 'in_use', 'novo referenciado por ficha não pode ser excluído');
+    planUC.editPlan('42', { name: 'Treino A2', exercises: [{ exerciseId: novoEx.id, targetSets: 4, targetReps: 6 }] });
+    assert.deepEqual(planRepo.peek().plans.map(p => [p.id, p.name]), [['42', 'Treino A2'], [novaFicha.id, 'Treino B']]);
+    planUC.removePlan(novaFicha.id);
+    assert.equal(exUC.removeExercise('40').success, true, 'antigo sem referência pode ser excluído');
+    assert.deepEqual(exRepo.peek().custom.map(e => e.id), [novoEx.id]);
+  });
+
+  test('Treino: sessão antiga com série antiga + sessão nova com séries novas; atualizar e remover séries', () => {
+    const old = createWorkoutSession({ id: '43', planId: '42', planName: 'A', status: 'em_andamento',
+      entries: [{ exerciseId: '40', exerciseName: 'Remada', sets: [{ id: '510', reps: 10, load: 20, loadUnit: 'kg' }] }] });
+    const repo = repoOf({ sessions: [old] });
+    const exUC = { getCatalog: () => [{ id: '40', name: 'Remada' }, { id: 'seed-supino-reto', name: 'Supino' }] };
+    const planUC = { getPlan: () => null, getPlans: () => [] };
+    const uc = makeWorkoutSessionUseCases({ repository: repo, planUC, exerciseUC: exUC });
+    uc.addSet('43', '40', { load: 22, loadUnit: 'kg', reps: 8 });
+    const sets = repo.peek().sessions[0].entries[0].sets;
+    assert.equal(sets[0].id, '510');
+    assert.match(sets[1].id, UUID_V4);
+    uc.updateSet('43', '40', '510', { reps: 12, load: 20, loadUnit: 'kg' });
+    uc.removeSet('43', '40', sets[1].id);
+    assert.deepEqual(repo.peek().sessions[0].entries[0].sets.map(s => [s.id, s.reps]), [['510', 12]]);
+    uc.finishSession('43');
+    const novo = uc.startAdhocSession().session;
+    assert.match(novo.id, UUID_V4);
+    uc.addEntry(novo.id, 'seed-supino-reto');
+    uc.addSet(novo.id, 'seed-supino-reto', { load: null, loadUnit: null, reps: 5 });
+    assert.match(repo.peek().sessions[1].entries[0].sets[0].id, UUID_V4);
+    assert.equal(repo.peek().sessions[0].id, '43', 'sessão antiga mantém o id');
+  });
+
+  test('Calendário: evento antigo e novo; editar e excluir cada um', () => {
+    _withFakeCalendarDOM(() => {
+      const state = { saved: [createCalendarEvent({ id: '60', title: 'Antigo', date: '2026-11-18', type: 'entrega' })] };
+      const ctrl = createCalendarViewController({ repository: { load: () => state.saved, save: (e) => { state.saved = JSON.parse(JSON.stringify(e)); } } });
+      ctrl.selectDay('2026-11-18');
+      ctrl.openAdd();
+      ctrl.saveForm('Novo', 'meta', null);
+      const novo = state.saved[1];
+      assert.match(novo.id, UUID_V4);
+      ctrl.openEdit('60'); ctrl.saveForm('Antigo editado', 'entrega', null);
+      ctrl.openEdit(novo.id); ctrl.saveForm('Novo editado', 'meta', '10:00');
+      assert.deepEqual(state.saved.map(e => [e.id, e.title]), [['60', 'Antigo editado'], [novo.id, 'Novo editado']]);
+      ctrl.deleteEvent(novo.id);
+      assert.deepEqual(state.saved.map(e => e.id), ['60']);
+    });
+  });
+
+  test('raiseUidFloor: UUIDs e textos não numéricos nunca contam como valor do contador', () => {
+    const before = Number(uid());
+    raiseUidFloor(['12345678-9abc-4def-8123-456789abcdef', '99999999-0000-4000-8000-000000000000', 'sem-id-5', '7abc']);
+    // raiseUidFloor sempre avança 1 (comportamento de sempre); um UUID lido
+    // como número (parseInt) faria o contador saltar para 99999999.
+    assert.equal(Number(uid()), before + 2, 'o contador subiu por causa de um UUID');
+    raiseUidFloor([String(before + 50)]);
+    assert.equal(Number(uid()), before + 51, 'id numérico antigo continua elevando o contador');
   });
 }
 

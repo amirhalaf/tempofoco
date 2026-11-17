@@ -1102,10 +1102,12 @@ window.setTheme = function (theme) {
  * Regra #11 (anti-colisão de IDs) estende-se além do sched_v2: livros,
  * resenhas, hábitos, eventos do Calendário, fichas de treino e exercícios
  * customizados da Musculação vivem em chaves de storage separadas e também
- * usam uid() — sem elevar o contador por eles aqui, um reload pode
+ * usavam uid() até a Etapa 4 — sem elevar o contador por eles aqui, um reload podia
  * reemitir um ID já usado por um registro existente nessas chaves (bug:
  * dois livros com o mesmo id fazem o painel de detalhe sempre abrir o
  * primeiro que bate no find(), não o livro clicado).
+ * Desde a Etapa 4 os registros novos recebem UUID (newId) e não dependem
+ * mais do contador; isto continua rodando por compatibilidade.
  */
 function _raiseUidFloorFromAuxStorage() {
   // Defensivo: cada .load() devolve o que estiver salvo, sem validar forma —
@@ -1134,12 +1136,12 @@ function _raiseUidFloorFromAuxStorage() {
     const exerciseData = exerciseRepo.load();
     const exerciseIds  = safeIds(exerciseData?.custom, (e) => e.id);
     // seed-* do DEFAULT_EXERCISE_CATALOG nunca entra aqui — são strings fixas,
-    // nunca geradas por uid(), não participam do contador anti-colisão.
+    // nunca geradas pelo contador, não participam do anti-colisão.
 
     const sessionData = sessionRepo.load();
     const sessions     = Array.isArray(sessionData?.sessions) ? sessionData.sessions : [];
     const sessionIds   = safeIds(sessions, (s) => s.id);
-    // Séries (sets) também usam uid() — aninhadas dentro de entries[].sets[].
+    // Séries (sets) antigas também têm ids numéricos — aninhadas em entries[].sets[].
     const setIds = sessions.flatMap((s) =>
       (Array.isArray(s?.entries) ? s.entries : []).flatMap((e) => safeIds(e?.sets, (st) => st.id))
     );

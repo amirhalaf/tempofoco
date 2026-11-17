@@ -51,6 +51,7 @@ Os dados dessas funções continuam guardados em `sched_v2`, sem leitura nem lim
 
 **Regra #11 — Estado principal e anti-colisão de IDs** (`adapters/driven/localStorageRepository.js` / `shared/utils.js`) — infraestrutura
 - `sched_v2` guarda o jogador e os campos antigos do sistema acadêmico. Nunca é apagada nem limpa: `init()` carrega tudo em `_state` e cada gravação devolve os campos antigos como estavam.
+- **Etapa 4:** registros novos recebem UUID v4 (`newId()`, `shared/utils.js`); os ids antigos (`"57"`, `"mh1a2b3"`, `seed-*`, `sem-id-*`) ficam exatamente como estão, sem migração. Toda comparação de id é por igualdade de texto, então os formatos convivem na mesma coleção. O contador abaixo não gera mais ids de registro e continua por compatibilidade.
 - Ao carregar, `setUidFloor(state)` eleva o contador de `uid()` acima dos IDs de `sched_v2`, inclusive os antigos; `main.js` faz o mesmo com `raiseUidFloor` para as demais chaves.
 
 **Regra #12 — Progresso e conclusão de livros** (`bookProgressCalculator.js`)

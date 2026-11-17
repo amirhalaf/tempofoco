@@ -1,4 +1,4 @@
-import { uid } from '../../shared/utils.js';
+import { newId } from '../../shared/utils.js';
 
 /**
  * Entidade exercício customizado da Musculação (Regra #16).
@@ -9,7 +9,7 @@ import { uid } from '../../shared/utils.js';
  */
 export function createExercise({ id, name, muscleGroups, equipment, isCustom, archived, createdAt } = {}) {
   return {
-    id:           id ?? uid(),
+    id:           id ?? newId(),
     name:         String(name || '').trim(),
     muscleGroups: Array.isArray(muscleGroups) ? muscleGroups.filter((g) => typeof g === 'string' && g) : [],
     equipment:    equipment ? String(equipment).trim() : '',

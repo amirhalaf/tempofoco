@@ -1,4 +1,4 @@
-import { uid } from '../../shared/utils.js';
+import { newId } from '../../shared/utils.js';
 
 /**
  * Status possíveis de um livro na Biblioteca.
@@ -33,7 +33,7 @@ export function createBook({
   const validRating = Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null;
 
   return {
-    id:             id          ?? uid(),
+    id:             id          ?? newId(),
     title:          String(title || 'Sem título').trim(),
     author:         author ? String(author).trim() : '',
     totalPages:     pages,

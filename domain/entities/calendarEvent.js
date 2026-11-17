@@ -1,4 +1,4 @@
-import { uid } from '../../shared/utils.js';
+import { newId } from '../../shared/utils.js';
 
 /**
  * @typedef {Object} CalendarEvent
@@ -23,7 +23,7 @@ export function createCalendarEvent({
   createdAt,
 } = {}) {
   return {
-    id:        id ?? uid(),
+    id:        id ?? newId(),
     title,
     date,
     type,

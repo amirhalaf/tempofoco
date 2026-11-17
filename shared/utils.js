@@ -1,7 +1,35 @@
-// ── Contador global de IDs únicos ─────────────────────────────────────────────
+// ── Ids de registro (Etapa 4) ─────────────────────────────────────────────────
+
+/**
+ * Id para um registro NOVO: UUID v4, único entre aparelhos sem combinar nada
+ * entre eles (requisito da sincronização). Ids já gravados nunca são
+ * trocados: as fábricas só chamam isto quando o registro não tem id.
+ * - crypto.randomUUID() quando existe (contexto seguro: https, localhost);
+ * - senão crypto.getRandomValues() — mesma qualidade, existe também em http
+ *   comum (ex.: o app aberto pelo IP da rede local);
+ * - sem Web Crypto nenhum (navegador muito antigo), Math.random: formato
+ *   válido, unicidade mais fraca.
+ * @returns {string}
+ */
+export function newId() {
+  const c = globalThis.crypto;
+  if (typeof c?.randomUUID === 'function') return c.randomUUID();
+  const b = new Uint8Array(16);
+  if (typeof c?.getRandomValues === 'function') c.getRandomValues(b);
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40;   // versão 4
+  b[8] = (b[8] & 0x3f) | 0x80;   // variante RFC 4122
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+// ── Contador global (Regra #11, compatibilidade) ──────────────────────────────
+// Antes da Etapa 4 os ids de registro vinham daqui ("1", "2"…). Nenhum
+// registro novo usa mais o contador; ele e setUidFloor/raiseUidFloor ficam
+// para quem ainda o chame, e os ids numéricos antigos continuam válidos.
 let _uid = 1;
 
-/** Gera um ID único como string numérica */
+/** Contador numérico em texto. NÃO use para ids de registro — use newId(). */
 export const uid = () => String(_uid++);
 
 /**
@@ -18,7 +46,9 @@ export const uid = () => String(_uid++);
  */
 export function raiseUidFloor(ids) {
   const nums = [0];
-  (ids || []).forEach((id) => { const n = parseInt(id, 10); if (!isNaN(n)) nums.push(n); });
+  // Só ids puramente numéricos são valores do contador; um UUID que começa
+  // com dígitos ("12345678-…") ou um "sem-id-5" não é.
+  (ids || []).forEach((id) => { if (typeof id === 'number' ? Number.isSafeInteger(id) : /^\d+$/.test(String(id))) nums.push(Number(id)); });
   _uid = Math.max(_uid, ...nums) + 1;
 }
 

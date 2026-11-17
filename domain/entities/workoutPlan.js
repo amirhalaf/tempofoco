@@ -1,4 +1,4 @@
-import { uid } from '../../shared/utils.js';
+import { newId } from '../../shared/utils.js';
 
 /**
  * Item de exercício dentro de uma ficha — ordem = ordem do array, sem campo
@@ -25,7 +25,7 @@ export function normalizePlanExercise({ exerciseId, targetSets, targetReps, targ
  */
 export function createWorkoutPlan({ id, name, exercises, createdAt, updatedAt } = {}) {
   return {
-    id:        id ?? uid(),
+    id:        id ?? newId(),
     name:      String(name || '').trim(),
     exercises: Array.isArray(exercises) ? exercises.filter((e) => e != null).map(normalizePlanExercise) : [],
     createdAt: createdAt ?? new Date().toISOString(),
