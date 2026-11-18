@@ -1,4 +1,5 @@
 export { makePlayerUseCases }   from './playerUseCases.js';
+export { makeXpLedgerUseCases } from './xpLedgerUseCases.js';
 export { makeHabitUseCases }    from './habitUseCases.js';
 export { makeBookUseCases }     from './bookUseCases.js';
 export { makeReviewUseCases }   from './reviewUseCases.js';

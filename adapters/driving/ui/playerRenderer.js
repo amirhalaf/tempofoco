@@ -79,7 +79,7 @@ export function createPlayerRenderer({ getState, useCases: { playerUC } }) {
   /** Shows a floating "+N XP" or "⬆ LEVEL UP!" pop over the card. */
   function showXpFeedback({ gained, didLevelUp }) {
     const el = document.getElementById('player-card');
-    if (!el) return;
+    if (!el || (!didLevelUp && !(gained > 0))) return;   // XP já recebido antes (Etapa 5): nada a mostrar
     const pop = document.createElement('div');
     pop.className = 'xp-pop' + (didLevelUp ? ' xp-pop--levelup' : '');
     pop.textContent = didLevelUp ? '⬆ LEVEL UP!' : `+${gained} XP`;

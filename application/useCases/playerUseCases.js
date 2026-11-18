@@ -1,10 +1,13 @@
 import { PLAYER_CLASSES } from '../../domain/entities/player.js';
 import { applyXp }        from '../../domain/services/xpCalculator.js';
+import { newId }          from '../../shared/utils.js';
 
 /**
- * @param {{ getState, setState, repository, notifier }} ctx
+ * @param {{ getState, setState, repository, notifier, xpLedger? }} ctx
+ *   xpLedger — livro-razão de XP (Etapa 5, Regra #24). Enquanto a migração
+ *   não for confirmada (ou sem livro-razão), addXp funciona exatamente como antes.
  */
-export function makePlayerUseCases({ getState, setState, repository, notifier }) {
+export function makePlayerUseCases({ getState, setState, repository, notifier, xpLedger }) {
 
   /**
    * Grava o próximo estado e só então o aplica em memória (AUD-06): se a
@@ -21,10 +24,17 @@ export function makePlayerUseCases({ getState, setState, repository, notifier })
   /**
    * Adiciona XP ao jogador e verifica level up.
    * @param {number} amount
-   * @returns {{ gained:number, didLevelUp:boolean, newLevel:number, saved:boolean }}
+   * @param {{ key:string, amount:number, source:string, date?:string, ref?:string }[]} [entries]
+   *   eventos do livro-razão que compõem `amount` (chave = recompensa). Com o
+   *   livro-razão ativo, chave já registrada não paga de novo.
+   * @returns {{ gained:number, didLevelUp:boolean, newLevel:number, saved:boolean, duplicate?:boolean }}
    *   saved:false → nada foi concedido (quem chamou deve desfazer o que dependia do XP)
+   *   duplicate:true → parte (ou tudo) já tinha sido pago; `gained` diz quanto entrou agora
    */
-  function addXp(amount) {
+  function addXp(amount, entries) {
+    if (xpLedger?.isActive()) {
+      return xpLedger.grant(entries ?? [{ key: `xp:${newId()}`, amount, source: 'unkeyed' }]);
+    }
     const s = getState();
     const { player, didLevelUp, newLevel } = applyXp(s.player, amount);
 

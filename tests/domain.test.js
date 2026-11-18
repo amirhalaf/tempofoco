@@ -3816,6 +3816,669 @@ console.log('\n[AUD-05 controle de aba]');
   });
 }
 
+// ── Etapa 5: livro-razão local de XP e prévia da migração (Regra #24) ───────
+console.log('\n[Etapa 5 — livro-razão de XP: conversão, eventos, migração, falhas]');
+{
+  const L = await import('../domain/services/xpLedger.js');
+  const { makeXpLedgerUseCases } = await import('../application/useCases/xpLedgerUseCases.js');
+  const { makePlayerUseCases }   = await import('../application/useCases/playerUseCases.js');
+  const { applyXp }              = await import('../domain/services/xpCalculator.js');
+  const N = 100;
+  const B = (l) => N * l * (l - 1) / 2;
+  const clone = (o) => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
+
+  // PRNG determinístico (mulberry32) para as sequências aleatórias.
+  const rng = (seed) => () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+  // ── Conversão ──────────────────────────────────────────────────────────────
+  test('ida e volta: todo nível de 1 a 1000 com 0, meio e N·L−1 de XP', () => {
+    for (let l = 1; l <= 1000; l++) {
+      for (const xp of [0, Math.floor(l * N / 2), l * N - 1]) {
+        const t = L.toTotal({ level: l, xp });
+        assert.equal(t, B(l) + xp);
+        assert.deepEqual(L.fromTotal(t), { level: l, xp }, `L=${l} xp=${xp}`);
+      }
+    }
+  });
+
+  test('limites B(L)−1, B(L) e B(L)+1 para todo nível de 2 a 1000', () => {
+    for (let l = 2; l <= 1000; l++) {
+      assert.deepEqual(L.fromTotal(B(l) - 1), { level: l - 1, xp: (l - 1) * N - 1 });
+      assert.deepEqual(L.fromTotal(B(l)),     { level: l, xp: 0 });
+      assert.deepEqual(L.fromTotal(B(l) + 1), { level: l, xp: 1 });
+    }
+    assert.deepEqual(L.fromTotal(0), { level: 1, xp: 0 });
+  });
+
+  test('exemplos do planejamento: 7/340 = 2440, 50/4999 = 127499, 2/0 = 100', () => {
+    assert.equal(L.toTotal({ level: 7, xp: 340 }), 2440);
+    assert.equal(L.toTotal({ level: 50, xp: 4999 }), 127499);
+    assert.deepEqual(L.fromTotal(127500), { level: 51, xp: 0 });
+    assert.deepEqual(L.fromTotal(100), { level: 2, xp: 0 });
+  });
+
+  test('1000 sequências aleatórias de ganhos: livro-razão = applyXp antigo, em qualquer ordem', () => {
+    const r = rng(42);
+    for (let s = 0; s < 1000; s++) {
+      const level = 1 + Math.floor(r() * 60);
+      const start = { level, xp: Math.floor(r() * level * N) };
+      const gains = Array.from({ length: 1 + Math.floor(r() * 25) }, () => Math.floor(r() * 400));
+      let p = start;
+      for (const g of gains) p = applyXp(p, g).player;
+      const total = L.toTotal(start) + gains.reduce((a, b) => a + b, 0);
+      assert.deepEqual(L.fromTotal(total), { level: p.level, xp: p.xp }, `sequência ${s}`);
+      const shuffled = [...gains].sort(() => r() - 0.5);
+      let q = start;
+      for (const g of shuffled) q = applyXp(q, g).player;
+      assert.deepEqual({ level: q.level, xp: q.xp }, { level: p.level, xp: p.xp });
+    }
+  });
+
+  test('conversão recusa estados e totais inválidos; nível gigante não é seguro', () => {
+    for (const bad of [-1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '5']) assert.throws(() => L.fromTotal(bad), RangeError, String(bad));
+    for (const bad of [{ level: 0, xp: 0 }, { level: 2, xp: 200 }, { level: 2, xp: -1 }, { level: '2', xp: 0 }, { level: 2.5, xp: 0 }, null]) {
+      assert.throws(() => L.toTotal(bad), RangeError);
+    }
+    assert.equal(L.isSafeLevel(1000), true);
+    assert.equal(L.isSafeLevel(2 ** 30), false);
+    const big = 13_000_000;
+    assert.equal(L.isSafeLevel(big), true);
+    assert.deepEqual(L.fromTotal(L.toTotal({ level: big, xp: big * N - 1 })), { level: big, xp: big * N - 1 });
+  });
+
+  // ── Documento e eventos ────────────────────────────────────────────────────
+  const AT = '2026-11-16T13:00:00.000Z';
+  let _n = 0;
+  const seqId = () => `id-${++_n}`;
+  const ev = (key, amount, source = 'habit_claim') => ({ id: seqId(), key, amount, source, createdAt: AT });
+  const doc = (events, migrations = []) => ({ format: L.LEDGER_FORMAT, version: 1, createdAt: AT, events, migrations });
+
+  test('parseLedger: aceita o formato e recusa JSON quebrado, formato, versão, chave repetida, valor e origem inválidos', () => {
+    assert.equal(L.parseLedger(JSON.stringify(doc([ev('a', 5), ev('b', 0, 'marker')]))).ok, true);
+    const bad = {
+      json: '{quebrado',
+      not_object: '[]',
+      format: JSON.stringify({ ...doc([]), format: 'outro' }),
+      version: JSON.stringify({ ...doc([]), version: 2 }),
+      shape: JSON.stringify({ ...doc([]), events: {} }),
+      duplicate_key: JSON.stringify(doc([ev('a', 5), ev('a', 5)])),
+      event: JSON.stringify(doc([ev('a', -5)])),
+      total: JSON.stringify(doc([ev('m', 10, 'migration'), ev('r', -20, 'reconcile')])),
+    };
+    for (const [reason, text] of Object.entries(bad)) assert.deepEqual(L.parseLedger(text), { ok: false, reason }, reason);
+    assert.equal(L.parseLedger(JSON.stringify(doc([{ ...ev('a', 5), source: 'hack' }]))).ok, false);
+    assert.equal(L.parseLedger(JSON.stringify(doc([ev('a', 1.5)]))).ok, false);
+    assert.equal(L.parseLedger(JSON.stringify(doc([{ ...ev('a', 5), key: '' }]))).ok, false);
+    assert.equal(L.parseLedger(JSON.stringify(doc([ev('m', 10, 'migration'), ev('r', -4, 'reconcile')]))).ok, true, 'ajuste negativo é permitido');
+  });
+
+  test('appendEvents: chave repetida (no livro ou no mesmo lote) não entra; original intacto; entrada inválida lança', () => {
+    const base = doc([ev('habit:water:claim:2026-11-16', 15)]);
+    const before = clone(base);
+    const r = L.appendEvents(base, [
+      { key: 'habit:water:claim:2026-11-16', amount: 15, source: 'habit_claim' },
+      { key: 'book:30:completion', amount: 100, source: 'book_completion', ref: '30' },
+      { key: 'book:30:completion', amount: 100, source: 'book_completion' },
+    ], { createdAt: AT, newId: seqId });
+    assert.deepEqual(r.duplicates, ['habit:water:claim:2026-11-16', 'book:30:completion']);
+    assert.equal(r.added.length, 1);
+    assert.equal(r.added[0].ref, '30');
+    assert.equal(L.ledgerTotal(r.ledger), 115);
+    assert.deepEqual(base, before, 'não muta o documento recebido');
+    const none = L.appendEvents(base, [{ key: 'habit:water:claim:2026-11-16', amount: 15, source: 'habit_claim' }], { createdAt: AT, newId: seqId });
+    assert.equal(none.ledger, base, 'nada novo → mesmo objeto');
+    assert.throws(() => L.appendEvents(base, [{ key: 'x', amount: -1, source: 'habit_claim' }], { createdAt: AT, newId: seqId }), TypeError);
+    assert.throws(() => L.appendEvents(base, [{ key: '', amount: 1, source: 'habit_claim' }], { createdAt: AT, newId: seqId }), TypeError);
+  });
+
+  test('chaves: hábito por dia e pacote, resgate por dia, livro permanente', () => {
+    assert.equal(L.xpKeys.habitProgress('water', '2026-11-16', 3), 'habit:water:progress:2026-11-16:3');
+    assert.equal(L.xpKeys.habitClaim('academia', '2026-11-15'), 'habit:academia:claim:2026-11-15');
+    assert.equal(L.xpKeys.bookCompletion('9b1c'), 'book:9b1c:completion');
+  });
+
+  // ── Prévia (D14) ───────────────────────────────────────────────────────────
+  test('prévia: jogador válido não muda nada e não exige marcação', () => {
+    const p = L.proposeMigration({ name: 'Ana', playerClass: 'mago', level: 7, xp: 340, hasChosenClass: true });
+    assert.deepEqual(p.target, { level: 7, xp: 340, total: 2440 });
+    assert.equal(p.currentTotal, 2440);
+    assert.deepEqual(p.changes, []);
+    assert.equal(p.requiresAck, false);
+  });
+
+  test('prévia: sem jogador ou sem nível/XP usa o padrão que o app já mostra (1 / 0), sem marcação', () => {
+    for (const raw of [undefined, {}, { name: 'Ana' }]) {
+      const p = L.proposeMigration(raw);
+      assert.deepEqual(p.target, { level: 1, xp: 0, total: 0 });
+      assert.deepEqual(p.current, { level: 1, xp: 0 });
+      assert.equal(p.requiresAck, false);
+    }
+    const onlyLevel = L.proposeMigration({ level: 4 });
+    assert.deepEqual(onlyLevel.target, { level: 4, xp: 0, total: B(4) });
+  });
+
+  test('D14: XP negativo mantém o nível, vira 0 e exige marcação', () => {
+    const p = L.proposeMigration({ level: 5, xp: -30 });
+    assert.deepEqual(p.target, { level: 5, xp: 0, total: B(5) });
+    assert.equal(p.currentTotal, null, 'estado atual inválido não tem total');
+    assert.deepEqual(p.changes, [{ field: 'xp', code: 'negative', from: -30, to: 0 }]);
+    assert.equal(p.requiresAck, true);
+  });
+
+  test('XP acima do limite do nível: mantém o nível, XP vira 0, mostra o limite e exige marcação', () => {
+    const p = L.proposeMigration({ level: 3, xp: 450 });
+    assert.deepEqual(p.target, { level: 3, xp: 0, total: B(3) });
+    assert.deepEqual(p.changes, [{ field: 'xp', code: 'overflow', from: 450, to: 0, limit: 299 }]);
+    assert.equal(p.requiresAck, true);
+    assert.equal(L.proposeMigration({ level: 3, xp: 299 }).requiresAck, false, 'N·L−1 é válido');
+    assert.equal(L.proposeMigration({ level: 3, xp: 300 }).changes[0].code, 'overflow', 'N·L já passa');
+  });
+
+  test('texto numérico vira número com o mesmo valor (e ainda passa pelas regras de faixa)', () => {
+    const p = L.proposeMigration({ level: '7', xp: '340' });
+    assert.deepEqual(p.target, { level: 7, xp: 340, total: 2440 });
+    assert.deepEqual(p.changes.map((c) => c.code), ['numeric_string', 'numeric_string']);
+    assert.equal(p.requiresAck, true);
+    assert.deepEqual(L.proposeMigration({ level: '5', xp: '-30' }).target, { level: 5, xp: 0, total: B(5) });
+  });
+
+  test('nível inválido volta a 1 com 0 XP, com o motivo; XP inválido com nível válido vira 0', () => {
+    const cases = [
+      [{ level: 0, xp: 10 }, 'below_minimum'], [{ level: -3, xp: 10 }, 'below_minimum'],
+      [{ level: 2.5, xp: 10 }, 'not_integer'], [{ level: '7.5', xp: 10 }, 'not_integer'],
+      [{ level: null, xp: 10 }, 'not_number'], [{ level: 'abc', xp: 10 }, 'not_number'],
+      [{ level: Infinity, xp: 10 }, 'not_finite'], [{ level: 2 ** 60, xp: 10 }, 'unsafe'],
+      [{ level: 2 ** 30, xp: 10 }, 'too_high'],
+    ];
+    for (const [raw, code] of cases) {
+      const p = L.proposeMigration(raw);
+      assert.deepEqual(p.target, { level: 1, xp: 0, total: 0 }, code);
+      assert.equal(p.changes[0].code, code);
+      assert.equal(p.changes[1].code, 'level_reset');
+      assert.equal(p.requiresAck, true);
+    }
+    for (const xp of [null, 'x', 12.5, {}]) {
+      const p = L.proposeMigration({ level: 4, xp });
+      assert.deepEqual(p.target, { level: 4, xp: 0, total: B(4) });
+      assert.equal(p.requiresAck, true);
+    }
+    const notObj = L.proposeMigration('jogador');
+    assert.deepEqual(notObj.target, { level: 1, xp: 0, total: 0 });
+    assert.equal(notObj.changes[0].code, 'not_object');
+  });
+
+  // ── Cópia em sched_v2 ──────────────────────────────────────────────────────
+  test('assessCopy: igual, atrasada (total que o livro-razão já teve) e alterada por fora', () => {
+    const led = doc([ev('migration:initial', 2440, 'migration'), ev('a', 15), ev('b', 100)]);
+    assert.equal(L.assessCopy(led, { level: 7, xp: 455 }).state, 'in_sync');   // 2440 + 15 + 100
+    assert.equal(L.assessCopy(led, { level: 7, xp: 355 }).state, 'copy_behind', 'parou antes do último evento');
+    assert.equal(L.assessCopy(led, { level: 7, xp: 340 }).state, 'copy_behind', 'parou na migração');
+    assert.equal(L.assessCopy(led, { level: 7, xp: 605 }).state, 'diverged', 'à frente = outra versão do app');
+    assert.equal(L.assessCopy(led, { level: 7, xp: 100 }).state, 'diverged');
+    assert.equal(L.assessCopy(led, { level: 7, xp: -30 }).state, 'diverged', 'inválido nunca é "atrasado"');
+    assert.equal(L.assessCopy(led, { level: '7', xp: 455 }).state, 'diverged', 'texto não é igual a número');
+    const afterReconcile = doc([...led.events, ev('reconcile:x', 50, 'reconcile'), ev('c', 10)]);
+    assert.equal(L.assessCopy(afterReconcile, { level: 7, xp: 355 }).state, 'diverged', 'totais de antes do ajuste não contam');
+    assert.equal(L.assessCopy(afterReconcile, { level: 7, xp: 505 }).state, 'copy_behind');
+    assert.equal(L.assessCopy(afterReconcile, { level: 7, xp: 515 }).state, 'in_sync');
+  });
+
+  test('marcadores: resgates de todos os dias concluídos, pacotes do dia do checkpoint e livros já bonificados', () => {
+    const { entries, summary } = L.collectPaidMarkers({
+      habits: [
+        { id: 'water', data: { completedDates: ['2026-11-14', '2026-11-16', '2026-11-16', 'lixo', null], progressCheckpointDate: '2026-11-16', progressCheckpoint: 2 } },
+        { id: 'academia', data: { completedDates: [], progressCheckpointDate: null, progressCheckpoint: 0 } },
+        { id: 'creatina', data: null },
+      ],
+      books: [{ id: '30', xpBonusClaimed: true }, { id: '31', xpBonusClaimed: false }, { id: 57, xpBonusClaimed: true }, null],
+    });
+    assert.deepEqual(entries.map((e) => e.key), [
+      'habit:water:claim:2026-11-14', 'habit:water:claim:2026-11-16',
+      'habit:water:progress:2026-11-16:1', 'habit:water:progress:2026-11-16:2',
+      'book:30:completion', 'book:57:completion',
+    ]);
+    assert.ok(entries.every((e) => e.amount === 0 && e.source === 'marker'));
+    assert.deepEqual(summary, { claims: 2, progress: 2, books: 2 });
+  });
+
+  // ── Casos de uso: ambiente falso ───────────────────────────────────────────
+  const LEGACY = { tasks: [{ id: '1', name: 'Artes' }], completions: { 6: 'done' }, schedGenerated: true };
+  const ANA = { name: 'Ana', playerClass: 'mago', level: 7, xp: 340, hasChosenClass: true };
+
+  /** Ambiente com sched_v2, livro-razão e hábitos/livros falsos. failLedger/failState: números das chamadas a save() que falham. */
+  function env({ player = ANA, sched, ledgerText = null, paid = { habits: [], books: [] } } = {}) {
+    const e = { notes: [], ledgerSaves: 0, stateSaves: 0, failLedger: new Set(), failState: new Set(), failRemove: false, ledgerFailAll: false, stateFailAll: false };
+    e.schedData = sched !== undefined ? clone(sched) : { ...clone(LEGACY), player: clone(player) };
+    e.ledgerText = ledgerText;
+    e.ledgerRepo = {
+      loadText: () => ({ ok: true, text: e.ledgerText }),
+      save: (d) => { e.ledgerSaves++; if (e.ledgerFailAll || e.failLedger.has(e.ledgerSaves)) return false; e.ledgerText = JSON.stringify(d); return true; },
+      remove: () => { if (e.failRemove) return false; e.ledgerText = null; return true; },
+    };
+    e.stateRepo = {
+      load: () => clone(e.schedData),
+      save: (d) => { e.stateSaves++; if (e.stateFailAll || e.failState.has(e.stateSaves)) return false; e.schedData = clone(d); return true; },
+    };
+    e.state = e.schedData ? { ...clone(e.schedData), player: { ...createPlayer(), ...clone(e.schedData.player) } } : { player: createPlayer() };
+    e.paid = paid;
+    e.notifier = { notify: (m, t) => e.notes.push({ m, t }) };
+    let ids = 0;
+    e.ledgerUC = makeXpLedgerUseCases({
+      ledgerRepository: e.ledgerRepo, stateRepository: e.stateRepo,
+      readStateText: () => ({ ok: true, text: e.schedData === null ? null : JSON.stringify(e.schedData) }),
+      getState: () => e.state, setState: (n) => { e.state = n; },
+      readPaidSources: () => e.paid, notifier: e.notifier,
+      now: () => new Date(AT), newId: () => `uuid-${++ids}`,
+    });
+    e.playerUC = makePlayerUseCases({ getState: () => e.state, setState: (n) => { e.state = n; }, repository: e.stateRepo, notifier: e.notifier, xpLedger: e.ledgerUC });
+    e.ledger = () => (e.ledgerText === null ? null : JSON.parse(e.ledgerText));
+    e.shown = () => ({ level: e.state.player.level, xp: e.state.player.xp });
+    e.migrate = (opts = {}) => { const plan = e.ledgerUC.preview(); return e.ledgerUC.confirm({ fingerprint: plan.fingerprint, ...opts }); };
+    e.reboot = () => { e.state = { ...clone(e.schedData), player: { ...createPlayer(), ...clone(e.schedData.player) } }; return e.ledgerUC.boot(); };
+    return e;
+  }
+  const claim = (id, date, amount = 15) => [{ key: L.xpKeys.habitClaim(id, date), amount, source: 'habit_claim', date }];
+
+  test('sem migração: XP segue o caminho antigo, nada é gravado no livro-razão', () => {
+    const e = env();
+    assert.deepEqual(e.ledgerUC.boot(), { mode: 'pending', kind: 'initial' });
+    const r = e.playerUC.addXp(15, claim('water', '2026-11-16'));
+    assert.equal(r.saved, true);
+    assert.deepEqual(e.schedData.player, { ...ANA, xp: 355 });
+    assert.equal(e.ledgerText, null);
+    assert.equal(e.ledgerSaves, 0);
+  });
+
+  test('prévia é só leitura: não grava livro-razão nem sched_v2', () => {
+    const e = env({ player: { ...ANA, xp: -30 } });
+    e.ledgerUC.boot();
+    const before = JSON.stringify(e.schedData);
+    const plan = e.ledgerUC.preview();
+    assert.equal(plan.kind, 'initial');
+    assert.equal(plan.requiresAck, true);
+    assert.equal(e.ledgerSaves + e.stateSaves, 0);
+    assert.equal(JSON.stringify(e.schedData), before);
+    assert.equal(e.ledgerText, null);
+  });
+
+  test('migração de jogador válido: total exato, marcadores, cópia do original; sched_v2 não é regravado', () => {
+    const paid = { habits: [{ id: 'water', data: { completedDates: ['2026-11-15'], progressCheckpointDate: '2026-11-16', progressCheckpoint: 1 } }], books: [{ id: '32', xpBonusClaimed: true }] };
+    const e = env({ paid });
+    e.ledgerUC.boot();
+    const r = e.migrate();
+    assert.deepEqual(r, { ok: true, result: { level: 7, xp: 340 } });
+    const led = e.ledger();
+    assert.equal(L.ledgerTotal(led), 2440);
+    assert.deepEqual(led.events.map((x) => [x.key, x.amount]), [
+      ['migration:initial', 2440], ['habit:water:claim:2026-11-15', 0], ['habit:water:progress:2026-11-16:1', 0], ['book:32:completion', 0],
+    ]);
+    assert.equal(led.migrations.length, 1);
+    assert.deepEqual(led.migrations[0].original, ANA, 'cópia exata do jogador original');
+    assert.equal(led.migrations[0].markers, 3);
+    assert.equal(e.stateSaves, 0, 'nada a corrigir → sched_v2 intacto');
+    assert.equal(e.ledgerUC.isActive(), true);
+    assert.equal(JSON.stringify(led).includes('Artes'), false, 'nada do sistema acadêmico vai para o livro-razão');
+  });
+
+  test('migração repetida: a segunda não faz nada, e reiniciar não grava', () => {
+    const e = env();
+    e.ledgerUC.boot();
+    const plan = e.ledgerUC.preview();
+    assert.equal(e.ledgerUC.confirm({ fingerprint: plan.fingerprint }).ok, true);
+    const text = e.ledgerText;
+    assert.equal(e.ledgerUC.preview(), null);
+    assert.deepEqual(e.ledgerUC.confirm({ fingerprint: plan.fingerprint }), { ok: false, reason: 'not_pending' });
+    const saves = [e.ledgerSaves, e.stateSaves];
+    assert.equal(e.reboot().mode, 'active');
+    assert.equal(e.ledgerText, text);
+    assert.deepEqual([e.ledgerSaves, e.stateSaves], saves);
+    assert.deepEqual(e.shown(), { level: 7, xp: 340 });
+  });
+
+  test('confirmação recusa prévia desatualizada e opção inválida, sem gravar', () => {
+    const e = env();
+    e.ledgerUC.boot();
+    const plan = e.ledgerUC.preview();
+    e.playerUC.addXp(15, claim('water', '2026-11-16'));   // modo antigo: XP mudou depois da prévia
+    const saves = e.ledgerSaves;
+    assert.deepEqual(e.ledgerUC.confirm({ fingerprint: plan.fingerprint }), { ok: false, reason: 'changed' });
+    assert.equal(e.ledgerSaves, saves);
+    assert.equal(e.ledgerText, null);
+    const fresh = e.ledgerUC.preview();
+    assert.deepEqual(e.ledgerUC.confirm({ fingerprint: fresh.fingerprint, choice: 'keep' }), { ok: false, reason: 'invalid_choice' });
+    assert.equal(e.ledgerUC.confirm({ fingerprint: fresh.fingerprint }).ok, true);
+    assert.equal(L.ledgerTotal(e.ledger()), 2455, 'migra o valor atual, não o da prévia antiga');
+  });
+
+  test('D14 na migração: sem marcar nada muda; marcado mantém o nível, zera o XP e guarda o original', () => {
+    const e = env({ player: { ...ANA, level: 5, xp: -30 } });
+    e.ledgerUC.boot();
+    const plan = e.ledgerUC.preview();
+    assert.deepEqual(e.ledgerUC.confirm({ fingerprint: plan.fingerprint }), { ok: false, reason: 'ack' });
+    assert.equal(e.ledgerText, null);
+    assert.equal(e.stateSaves, 0);
+    assert.deepEqual(e.ledgerUC.confirm({ fingerprint: plan.fingerprint, acknowledged: true }), { ok: true, result: { level: 5, xp: 0 } });
+    assert.deepEqual(e.schedData.player, { ...ANA, level: 5, xp: 0 }, 'nome, classe e escolha intactos');
+    assert.deepEqual(e.schedData.tasks, LEGACY.tasks, 'campos acadêmicos intactos');
+    assert.deepEqual(e.ledger().migrations[0].original, { ...ANA, level: 5, xp: -30 });
+    assert.equal(e.ledger().migrations[0].acknowledged, true);
+    assert.equal(L.ledgerTotal(e.ledger()), B(5));
+    assert.deepEqual(e.shown(), { level: 5, xp: 0 });
+  });
+
+  test('XP acima do limite e texto numérico: migram com a regra mostrada na prévia', () => {
+    const over = env({ player: { ...ANA, level: 3, xp: 450 } });
+    over.ledgerUC.boot();
+    assert.equal(over.migrate({ acknowledged: true }).ok, true);
+    assert.deepEqual(over.schedData.player, { ...ANA, level: 3, xp: 0 });
+    assert.equal(over.ledger().migrations[0].original.xp, 450);
+    const text = env({ player: { ...ANA, level: '7', xp: '340' } });
+    text.ledgerUC.boot();
+    assert.equal(text.migrate({ acknowledged: true }).ok, true);
+    assert.deepEqual(text.schedData.player, ANA, 'texto vira número, mesmo valor');
+  });
+
+  // ── Concessões com o livro-razão ativo ─────────────────────────────────────
+  function active(opts) { const e = env(opts); e.ledgerUC.boot(); assert.equal(e.migrate({ acknowledged: true }).ok, true); return e; }
+
+  test('concessão ativa: evento com chave, cópia em sched_v2 e level up no limite exato', () => {
+    const e = active({ player: { ...ANA, xp: 690 } });
+    const r = e.playerUC.addXp(10, claim('water', '2026-11-16', 10));
+    assert.deepEqual(r, { gained: 10, didLevelUp: true, newLevel: 8, saved: true, duplicate: false });
+    assert.deepEqual(e.schedData.player, { ...ANA, level: 8, xp: 0 });
+    assert.deepEqual(e.shown(), { level: 8, xp: 0 });
+    assert.ok(e.notes.some((n) => /Level Up/.test(n.m)));
+    const last = e.ledger().events.at(-1);
+    assert.deepEqual([last.key, last.amount, last.source, last.date], ['habit:water:claim:2026-11-16', 10, 'habit_claim', '2026-11-16']);
+  });
+
+  test('evento duplicado: a mesma chave não paga de novo e não grava nada', () => {
+    const e = active();
+    e.playerUC.addXp(15, claim('water', '2026-11-16'));
+    const saves = [e.ledgerSaves, e.stateSaves];
+    const r = e.playerUC.addXp(15, claim('water', '2026-11-16'));
+    assert.deepEqual(r, { gained: 0, didLevelUp: false, newLevel: 7, saved: true, duplicate: true });
+    assert.deepEqual([e.ledgerSaves, e.stateSaves], saves);
+    assert.equal(L.ledgerTotal(e.ledger()), 2455);
+    const mixed = e.playerUC.addXp(20, [...claim('water', '2026-11-16'), { key: 'book:9:completion', amount: 5, source: 'book_completion' }]);
+    assert.equal(mixed.gained, 5, 'só a parte nova entra');
+    assert.equal(mixed.duplicate, true);
+  });
+
+  test('concessão sem chave (fora do app) ganha chave única e nunca colide', () => {
+    const e = active();
+    e.playerUC.addXp(5); e.playerUC.addXp(5);
+    assert.equal(L.ledgerTotal(e.ledger()), 2450);
+    assert.equal(e.ledger().events.filter((x) => x.source === 'unkeyed').length, 2);
+  });
+
+  test('falha ao gravar o livro-razão: nada concedido, sched_v2 intocado', () => {
+    const e = active();
+    const text = e.ledgerText; const sched = JSON.stringify(e.schedData);
+    e.ledgerFailAll = true;
+    const r = e.playerUC.addXp(15, claim('water', '2026-11-16'));
+    assert.equal(r.saved, false);
+    assert.equal(e.ledgerText, text);
+    assert.equal(JSON.stringify(e.schedData), sched);
+    assert.deepEqual(e.shown(), { level: 7, xp: 340 });
+  });
+
+  test('falha ao gravar a cópia: o livro-razão volta ao anterior (os dois ficam iguais)', () => {
+    const e = active();
+    const text = e.ledgerText;
+    e.stateFailAll = true;
+    const r = e.playerUC.addXp(15, claim('water', '2026-11-16'));
+    assert.equal(r.saved, false);
+    assert.equal(e.ledgerText, text, 'evento desfeito');
+    assert.deepEqual(e.shown(), { level: 7, xp: 340 });
+    e.stateFailAll = false;
+    assert.equal(e.playerUC.addXp(15, claim('water', '2026-11-16')).gained, 15, 'refazer paga uma vez');
+  });
+
+  test('cópia e volta do livro-razão falham: o evento fica, a cópia é corrigida no boot e refazer não paga de novo', () => {
+    const e = active();
+    e.stateFailAll = true;
+    e.failLedger.add(e.ledgerSaves + 2);                 // a gravação do evento passa; a volta falha
+    const r = e.playerUC.addXp(15, claim('water', '2026-11-16'));
+    assert.equal(r.saved, false);
+    assert.ok(e.notes.some((n) => /ficou registrado no livro-razão/.test(n.m)));
+    assert.equal(L.ledgerTotal(e.ledger()), 2455, 'o livro-razão (fonte de verdade) tem o evento');
+    assert.deepEqual(e.schedData.player, ANA, 'cópia atrasada');
+    e.stateFailAll = false;
+    const st = e.reboot();
+    assert.equal(st.mode, 'active');
+    assert.equal(st.copyBehind, true);
+    assert.deepEqual(e.schedData.player, { ...ANA, xp: 355 }, 'cópia corrigida a partir do livro-razão');
+    assert.equal(e.playerUC.addXp(15, claim('water', '2026-11-16')).gained, 0, 'mesma chave: XP uma vez só');
+  });
+
+  test('livro-razão e modo antigo dão o mesmo nível para a mesma sequência de ganhos', () => {
+    const r = rng(7);
+    const gains = Array.from({ length: 200 }, () => 1 + Math.floor(r() * 120));
+    const legacy = env(); legacy.ledgerUC.boot();
+    const led = active();
+    gains.forEach((g, i) => { legacy.playerUC.addXp(g, claim('water', `k${i}`, g)); led.playerUC.addXp(g, claim('water', `k${i}`, g)); });
+    assert.deepEqual(led.shown(), legacy.shown());
+    assert.deepEqual(led.schedData.player, legacy.schedData.player);
+  });
+
+  // ── Falhas na migração ─────────────────────────────────────────────────────
+  test('migração: livro-razão não grava → nada muda e a prévia continua pendente', () => {
+    const e = env({ player: { ...ANA, xp: -30 } });
+    e.ledgerUC.boot();
+    e.ledgerFailAll = true;
+    assert.deepEqual(e.migrate({ acknowledged: true }), { ok: false, reason: 'save' });
+    assert.equal(e.ledgerText, null);
+    assert.equal(e.stateSaves, 0);
+    assert.equal(e.ledgerUC.isActive(), false);
+  });
+
+  test('migração: cópia não grava → o livro-razão recém-criado é removido; nada muda', () => {
+    const e = env({ player: { ...ANA, xp: -30 } });
+    e.ledgerUC.boot();
+    e.stateFailAll = true;
+    assert.deepEqual(e.migrate({ acknowledged: true }), { ok: false, reason: 'save', inconsistent: false });
+    assert.equal(e.ledgerText, null);
+    assert.deepEqual(e.schedData.player, { ...ANA, xp: -30 });
+    assert.equal(e.ledgerUC.getStatus().mode, 'pending');
+  });
+
+  test('migração: cópia e remoção falham → no boot a diferença volta para a prévia, sem perder XP', () => {
+    const e = env({ player: { ...ANA, xp: -30 } });
+    e.ledgerUC.boot();
+    e.stateFailAll = true; e.failRemove = true;
+    assert.deepEqual(e.migrate({ acknowledged: true }), { ok: false, reason: 'save', inconsistent: true });
+    e.stateFailAll = false;
+    assert.deepEqual(e.reboot(), { mode: 'pending', kind: 'reconcile' });
+    const plan = e.ledgerUC.preview();
+    assert.equal(plan.delta, 0, 'a mesma regra leva ao mesmo total');
+    assert.deepEqual(e.ledgerUC.confirm({ fingerprint: plan.fingerprint, acknowledged: true }), { ok: true, result: { level: 7, xp: 0 } });
+    assert.equal(e.ledgerUC.isActive(), true);
+  });
+
+  // ── Reconciliação (versão anterior do app, edição por fora) ────────────────
+  test('cópia alterada por fora: fica pendente, o XP segue no modo antigo e nada é sobrescrito', () => {
+    const e = active();
+    e.schedData.player.xp = 390;                         // versão anterior do app concedeu +50
+    const text = e.ledgerText;
+    assert.deepEqual(e.reboot(), { mode: 'pending', kind: 'reconcile' });
+    assert.deepEqual(e.shown(), { level: 7, xp: 390 }, 'mostra o gravado, como antes');
+    e.playerUC.addXp(10, claim('water', '2026-11-16', 10));
+    assert.equal(e.schedData.player.xp, 400);
+    assert.equal(e.ledgerText, text, 'livro-razão intocado');
+  });
+
+  test('reconciliação: "usar o gravado" cria um ajuste com a diferença; "manter" regrava a cópia; ambos exigem marcação', () => {
+    const a = active();
+    a.schedData.player.xp = 390; a.reboot();
+    const plan = a.ledgerUC.preview();
+    assert.equal(plan.kind, 'reconcile');
+    assert.deepEqual(plan.ledger, { level: 7, xp: 340 });
+    assert.equal(plan.delta, 50);
+    assert.equal(plan.requiresAck, true);
+    assert.deepEqual(a.ledgerUC.confirm({ fingerprint: plan.fingerprint }), { ok: false, reason: 'ack' });
+    assert.equal(a.ledgerUC.confirm({ fingerprint: plan.fingerprint, acknowledged: true }).ok, true);
+    const ev2 = a.ledger().events.at(-1);
+    assert.deepEqual([ev2.source, ev2.amount], ['reconcile', 50]);
+    assert.equal(a.ledger().migrations.length, 2);
+    assert.equal(a.reboot().mode, 'active');
+
+    const k = active();
+    k.schedData.player.xp = 390; k.reboot();
+    const plan2 = k.ledgerUC.preview();
+    const events = k.ledger().events.length;
+    assert.deepEqual(k.ledgerUC.confirm({ fingerprint: plan2.fingerprint, choice: 'keep', acknowledged: true }), { ok: true, result: { level: 7, xp: 340 } });
+    assert.equal(k.ledger().events.length, events, 'manter não cria evento');
+    assert.equal(k.ledger().migrations.at(-1).choice, 'keep');
+    assert.equal(k.ledger().migrations.at(-1).original.xp, 390, 'o valor descartado fica registrado');
+    assert.equal(k.schedData.player.xp, 340);
+  });
+
+  test('reconciliação para baixo (cópia reduzida por fora) gera ajuste negativo explícito', () => {
+    const e = active();
+    e.schedData.player.xp = 300; e.reboot();
+    const plan = e.ledgerUC.preview();
+    assert.equal(plan.delta, -40);
+    assert.equal(e.ledgerUC.confirm({ fingerprint: plan.fingerprint, acknowledged: true }).ok, true);
+    assert.equal(L.ledgerTotal(e.ledger()), 2400);
+    assert.equal(L.parseLedger(e.ledgerText).ok, true);
+  });
+
+  // ── Dados ilegíveis ────────────────────────────────────────────────────────
+  test('livro-razão ilegível: bloqueado, modo antigo, e o texto nunca é regravado', () => {
+    const e = env({ ledgerText: '{quebrado' });
+    assert.deepEqual(e.ledgerUC.boot(), { mode: 'blocked', reason: 'ledger_unreadable', detail: 'json' });
+    e.playerUC.addXp(15, claim('water', '2026-11-16'));
+    assert.equal(e.schedData.player.xp, 355, 'XP continua pelo caminho antigo');
+    assert.equal(e.ledgerUC.preview(), null);
+    assert.equal(e.ledgerText, '{quebrado');
+    assert.equal(e.ledgerSaves, 0);
+  });
+
+  test('sched_v2 ilegível: migração indisponível (não sobrescreve o jogador nem os dados antigos)', () => {
+    const e = env();
+    e.ledgerUC = makeXpLedgerUseCases({
+      ledgerRepository: e.ledgerRepo, stateRepository: e.stateRepo, readStateText: () => ({ ok: true, text: '{quebrado' }),
+      getState: () => e.state, setState: (n) => { e.state = n; }, readPaidSources: () => e.paid, notifier: e.notifier, newId: () => 'x',
+    });
+    assert.deepEqual(e.ledgerUC.boot(), { mode: 'blocked', reason: 'state_unreadable' });
+    assert.equal(e.ledgerUC.preview(), null);
+    assert.equal(e.ledgerSaves, 0);
+  });
+
+  test('livro-razão corrompido depois do boot: concessão recusada com aviso, nada gravado', () => {
+    const e = active();
+    e.ledgerText = '{quebrado';
+    const sched = JSON.stringify(e.schedData);
+    const r = e.playerUC.addXp(15, claim('water', '2026-11-16'));
+    assert.equal(r.saved, false);
+    assert.equal(JSON.stringify(e.schedData), sched);
+    assert.ok(e.notes.some((n) => /não pôde ser lido/.test(n.m)));
+  });
+
+  // ── Integração com hábitos e livros ────────────────────────────────────────
+  const today = fmtD(new Date());
+  function habitRepo(initial = null) {
+    const r = { data: clone(initial), fail: false };
+    r.load = () => clone(r.data);
+    r.save = (d) => { if (r.fail) return false; r.data = clone(d); return true; };
+    return r;
+  }
+
+  test('hábito: progresso gera um evento por pacote; resgate gera a chave do dia', () => {
+    const e = active();
+    const repo = habitRepo();
+    const water = makeHabitUseCases({ repository: repo, config: HABIT_CONFIGS.water, playerUC: e.playerUC, notifier: e.notifier });
+    const unit = HABIT_CONFIGS.water.xpUnitSize;
+    water.addAmount(unit * 2);
+    const progress = e.ledger().events.filter((x) => x.source === 'habit_progress').map((x) => x.key);
+    assert.deepEqual(progress, [L.xpKeys.habitProgress('water', today, 1), L.xpKeys.habitProgress('water', today, 2)]);
+    water.addAmount(HABIT_CONFIGS.water.goalAmount);
+    const r = water.claimReward();
+    assert.equal(r.success, true);
+    assert.equal(e.ledger().events.at(-1).key, L.xpKeys.habitClaim('water', today));
+    assert.equal(L.ledgerTotal(e.ledger()) - 2440, L.toTotal(e.shown()) - 2440);
+  });
+
+  test('hábito: resgate refeito depois de restaurar dados antigos não paga de novo (e avisa)', () => {
+    const e = active();
+    const repo = habitRepo();
+    const water = makeHabitUseCases({ repository: repo, config: HABIT_CONFIGS.water, playerUC: e.playerUC, notifier: e.notifier });
+    water.addAmount(HABIT_CONFIGS.water.goalAmount);
+    const beforeClaim = clone(repo.data);
+    water.claimReward();
+    const total = L.ledgerTotal(e.ledger());
+    repo.data = beforeClaim;                             // dados do hábito voltaram a antes do resgate
+    const again = water.claimReward();
+    assert.equal(again.success, true);
+    assert.equal(again.xp, 0);
+    assert.equal(L.ledgerTotal(e.ledger()), total);
+    assert.match(e.notes.at(-1).m, /já tinha sido recebido/);
+  });
+
+  test('hábito: falha do livro-razão desfaz o resgate (compensação) e a recompensa continua disponível', () => {
+    const e = active();
+    const repo = habitRepo();
+    const water = makeHabitUseCases({ repository: repo, config: HABIT_CONFIGS.water, playerUC: e.playerUC, notifier: e.notifier });
+    water.addAmount(HABIT_CONFIGS.water.goalAmount);
+    const before = clone(repo.data);
+    const total = L.ledgerTotal(e.ledger());
+    e.ledgerFailAll = true;
+    const r = water.claimReward();
+    assert.equal(r.success, false);
+    assert.equal(r.saved, false);
+    assert.deepEqual(repo.data.claimedDate, before.claimedDate, 'resgate desfeito');
+    assert.equal(L.ledgerTotal(e.ledger()), total);
+    e.ledgerFailAll = false;
+    assert.equal(water.claimReward().success, true);
+  });
+
+  test('Academia de dia passado (claimForDate) usa a chave do dia da sessão', () => {
+    const e = active();
+    const repo = habitRepo();
+    const acad = makeHabitUseCases({ repository: repo, config: HABIT_CONFIGS.academia, playerUC: e.playerUC, notifier: e.notifier });
+    const d = new Date(); d.setDate(d.getDate() - 1);
+    const yesterday = fmtD(d);
+    assert.equal(acad.claimForDate(yesterday).success, true);
+    assert.equal(e.ledger().events.at(-1).key, L.xpKeys.habitClaim('academia', yesterday));
+  });
+
+  test('livro: bônus com chave permanente; reconcluir depois de perder a marca não paga de novo', () => {
+    const e = active();
+    const repo = habitRepo({ books: [{ id: '30', title: 'Duna', totalPages: 10, pagesRead: 0, status: 'reading' }] });
+    const books = makeBookUseCases({ repository: repo, playerUC: e.playerUC, notifier: e.notifier });
+    assert.equal(books.addPages('30', 10).bonusAwarded, true);
+    assert.equal(e.ledger().events.at(-1).key, 'book:30:completion');
+    const total = L.ledgerTotal(e.ledger());
+    repo.data.books[0] = { ...repo.data.books[0], status: 'reading', pagesRead: 0, xpBonusClaimed: false };   // dado restaurado/alterado
+    books.addPages('30', 10);
+    assert.equal(L.ledgerTotal(e.ledger()), total);
+    assert.match(e.notes.at(-1).m, /já tinha sido recebido/);
+  });
+
+  test('marcadores da migração bloqueiam pagar de novo o que já estava no XP antigo', () => {
+    const paid = { habits: [{ id: 'water', data: { completedDates: [today], progressCheckpointDate: today, progressCheckpoint: 4 } }], books: [{ id: '30', xpBonusClaimed: true }] };
+    const e = active({ paid });
+    const total = L.ledgerTotal(e.ledger());
+    assert.equal(e.playerUC.addXp(15, claim('water', today)).gained, 0);
+    assert.equal(e.playerUC.addXp(100, [{ key: 'book:30:completion', amount: 100, source: 'book_completion' }]).gained, 0);
+    assert.equal(e.playerUC.addXp(5, [{ key: L.xpKeys.habitProgress('water', today, 4), amount: 5, source: 'habit_progress' }]).gained, 0);
+    assert.equal(e.playerUC.addXp(5, [{ key: L.xpKeys.habitProgress('water', today, 5), amount: 5, source: 'habit_progress' }]).gained, 5);
+    assert.equal(L.ledgerTotal(e.ledger()), total + 5);
+  });
+
+  test('preservação: depois de migrar e ganhar XP, sched_v2 mantém nome, classe e campos antigos', () => {
+    const e = active();
+    e.playerUC.addXp(15, claim('water', today));
+    e.playerUC.setName('Bia');
+    assert.deepEqual(e.schedData.tasks, LEGACY.tasks);
+    assert.deepEqual(e.schedData.completions, LEGACY.completions);
+    assert.equal(e.schedData.schedGenerated, true);
+    assert.deepEqual(e.schedData.player, { ...ANA, name: 'Bia', xp: 355 });
+    assert.deepEqual(e.ledger().migrations[0].original, ANA);
+  });
+}
+
 // ── Etapa 3: backup local em JSON (só exportação) ────────────────────────────
 // buildBackup/verifyBackup são assíncronos: estes testes rodam numa fila
 // própria e o sumário espera por eles (ver `asyncTests` no fim do arquivo).
@@ -3828,16 +4491,17 @@ const asyncTests = [];
   const LEGACY_FIELDS = Object.keys(LEGACY_ACADEMIC);
   const EXPECTED_KEYS = ['sched_v2', 'habit_water_v1', 'habit_leitura_v1', 'habit_academia_v1', 'habit_creatina_v1',
     'biblioteca_v1', 'biblioteca_resenhas_v1', 'musculacao_exercicios_v1', 'musculacao_fichas_v1', 'musculacao_sessoes_v1',
-    'calendar_v1', 'diary_v1', 'theme'];
+    'calendar_v1', 'diary_v1', 'theme', 'xp_ledger_v1'];
 
-  atest('BACKUP_KEYS: exatamente as 13 chaves de dados ativos, sem tf_owner', async () => {
+  atest('BACKUP_KEYS: exatamente as 14 chaves de dados ativos, sem tf_owner', async () => {
     assert.deepEqual([...BACKUP_KEYS].sort(), [...EXPECTED_KEYS].sort());
     assert.ok(!BACKUP_KEYS.includes('tf_owner'));
     assert.ok(Object.isFrozen(BACKUP_KEYS));
   });
 
   atest('perfil completo: toda chave ativa entra igual byte a byte; sched_v2 só com o jogador', async () => {
-    const raw = rawOf(fullProfile());
+    // Etapa 5: o perfil completo ainda não tem livro-razão; aqui ele entra como texto qualquer.
+    const raw = { ...rawOf(fullProfile()), xp_ledger_v1: '{"format":"tempofoco-xp-ledger"}' };
     const r = await buildBackup(raw, { exportedAt: AT, digest: sha });
     assert.equal(r.ok, true);
     for (const k of EXPECTED_KEYS.filter(k => k !== 'sched_v2')) assert.equal(r.backup.keys[k], raw[k], k);
@@ -3859,7 +4523,7 @@ const asyncTests = [];
   atest('chaves de fora da lista (outro projeto na mesma origem, tf_owner) nunca entram', async () => {
     const raw = { ...rawOf(fullProfile()), tf_owner: 'abc', outra_app_token: 'segredo', theme_old: 'x' };
     const r = await buildBackup(raw, { exportedAt: AT, digest: sha });
-    assert.deepEqual(Object.keys(r.backup.keys).sort(), [...EXPECTED_KEYS].sort());
+    assert.deepEqual(Object.keys(r.backup.keys).sort(), EXPECTED_KEYS.filter(k => k !== 'xp_ledger_v1').sort());   // perfil sem livro-razão
     assert.ok(!r.text.includes('segredo'));
   });
 

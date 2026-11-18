@@ -376,6 +376,22 @@ body{padding-left:220px}
 .backup-box-text{flex:1 1 260px;min-width:0}
 .backup-box-title{font-weight:600;font-size:.9rem}
 .backup-box-help{margin:4px 0 0;font-size:.8rem;color:var(--muted);line-height:1.45}
+/* Etapa 5 — livro-razão de XP: prévia da migração */
+.xpmig-status{margin:4px 0 8px;font-size:.8rem;color:var(--muted);line-height:1.45}
+.xpmig-preview{flex:1 1 100%;min-width:0;margin-top:4px;padding:12px;border:1px solid var(--border);border-radius:var(--r-sm);background:rgba(var(--primary-rgb),.05)}
+.xpmig-preview-title{margin:0 0 8px;font-size:.95rem}
+.xpmig-preview-title:focus{outline:none}
+.xpmig-table{width:100%;border-collapse:collapse;font-size:.82rem;margin-bottom:8px}
+.xpmig-table th,.xpmig-table td{padding:4px 6px;border-bottom:1px solid var(--border);text-align:left;overflow-wrap:anywhere}
+.xpmig-table thead th{color:var(--muted);font-weight:600}
+.xpmig-changes{margin:0 0 8px;padding-left:18px;font-size:.82rem;line-height:1.45}
+.xpmig-note{margin:0 0 8px;font-size:.8rem;color:var(--muted);line-height:1.45}
+.xpmig-ack{display:flex;gap:6px;align-items:flex-start;font-size:.82rem;margin:4px 0 10px}
+.xpmig-actions{display:flex;flex-wrap:wrap;gap:8px}
+.xpmig-actions button[disabled]{opacity:.5;cursor:not-allowed}
+:where(button.xpmig-link){background:none;border:0;padding:0;font:inherit;color:var(--primary);text-decoration:underline;cursor:pointer}
+.xpmig-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:10px 14px;border:1px solid rgba(var(--primary-rgb),.35);border-radius:var(--r-sm);background:rgba(var(--primary-rgb),.08);font-size:.85rem}
+.xpmig-banner[hidden]{display:none}
 .theme-choice{border:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0}
 .theme-choice-legend{float:left;font-weight:600;font-size:.9rem;margin-right:6px}
 .theme-choice-opt{display:flex;align-items:center;gap:7px;padding:7px 14px;border-radius:100px;border:1.5px solid var(--border);font-size:.85rem;font-weight:600;color:var(--muted);cursor:pointer;transition:all .2s}

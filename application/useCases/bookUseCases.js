@@ -5,6 +5,7 @@ import {
 }                                                             from '../../domain/services/annualGoalShelf.js';
 import { isValidImageUrl, asArray }                          from '../../shared/utils.js';
 import { compensateFailedXp }                                from './xpCompensation.js';
+import { xpKeys }                                            from '../../domain/services/xpLedger.js';
 
 const DEFAULT_ANNUAL_GOAL = 12;
 
@@ -52,14 +53,19 @@ export function makeBookUseCases({ repository, playerUC, notifier }) {
     if (!bonusAwarded) return { saved: true, bonusAwarded: false };
 
     const bonus    = calcBookCompletionBonus();
-    const xpResult = playerUC.addXp(bonus);
+    const bookId   = String(book.id);
+    const xpResult = playerUC.addXp(bonus, [{ key: xpKeys.bookCompletion(bookId), amount: bonus, source: 'book_completion', ref: bookId }]);
     if (xpResult?.saved === false) {
       return {
         bonusAwarded: false,
         ...compensateFailedXp({ repository, previous, notifier, undone: 'A conclusão do livro foi desfeita — tente de novo.' }),
       };
     }
-    notifier.notify(`📚 "${book.title}" concluído! +${bonus} XP 🎉`, 'ok');
+    if (xpResult?.duplicate && !(xpResult.gained > 0)) {
+      notifier.notify(`📚 "${book.title}" concluído! O bônus deste livro já tinha sido recebido.`, 'ok');
+    } else {
+      notifier.notify(`📚 "${book.title}" concluído! +${bonus} XP 🎉`, 'ok');
+    }
     return { saved: true, bonusAwarded: true, xpResult };
   }
 

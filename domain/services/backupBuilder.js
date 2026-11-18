@@ -30,6 +30,7 @@ export const BACKUP_KEYS = Object.freeze([
   'calendar_v1',
   'diary_v1',
   'theme',
+  'xp_ledger_v1',   // Etapa 5: livro-razão de XP (com a cópia do jogador original)
 ]);
 
 /** Único campo ativo de `sched_v2`; o resto é do sistema acadêmico removido. */

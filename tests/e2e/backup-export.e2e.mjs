@@ -11,7 +11,7 @@ import { CLOCK, fullProfile, LEGACY_ACADEMIC } from './fixtures/profiles.mjs';
 
 const ACTIVE = ['sched_v2', 'habit_water_v1', 'habit_leitura_v1', 'habit_academia_v1', 'habit_creatina_v1',
   'biblioteca_v1', 'biblioteca_resenhas_v1', 'musculacao_exercicios_v1', 'musculacao_fichas_v1', 'musculacao_sessoes_v1',
-  'calendar_v1', 'diary_v1', 'theme'];
+  'calendar_v1', 'diary_v1', 'theme', 'xp_ledger_v1'];
 const sha = t => createHash('sha256').update(t, 'utf8').digest('hex');
 const snapshot = page => page.evaluate(() => Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).map(k => [k, localStorage.getItem(k)])));
 
@@ -40,6 +40,10 @@ const toast = async page => ({ text: (await page.textContent('#toast')) ?? '', c
 
 await test('backup: o arquivo traz cada chave ativa igual byte a byte e sched_v2 só com o jogador', async () => {
   const o = await openConfig(fullProfile());
+  // Etapa 5: com o livro-razão de XP criado (migração confirmada pela prévia), todas as 14 chaves existem.
+  await o.page.click('#xpmig-box button:has-text("Revisar migração")');
+  await o.page.click('#xpmig-box button:has-text("Confirmar migração")');
+  await o.page.waitForSelector('[data-xpmig-status="active"]');
   const stored = await snapshot(o.page);
   const { fileName, text } = await download(o.page);
   assert.equal(fileName, 'tempofoco-backup-2026-11-16.json');

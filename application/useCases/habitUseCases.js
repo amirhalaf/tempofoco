@@ -8,6 +8,7 @@ import { calcXpReward, calcProgressXp } from '../../domain/services/xpCalculator
 import { createHabitLog } from '../../domain/entities/habitLog.js';
 import { repairUtcShiftedHabitDates } from '../../domain/services/habitDateRepair.js';
 import { compensateFailedXp } from './xpCompensation.js';
+import { xpKeys } from '../../domain/services/xpLedger.js';
 import { fmtD, asArray }  from '../../shared/utils.js';
 
 /**
@@ -93,17 +94,26 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     // AUD-06: sem o lançamento gravado, nenhum XP (senão seria repetível).
     if (repository.save(updated) === false) return { data, xpGranted: 0, saved: false };
 
+    let gained = xp;
     if (xp > 0) {
-      if (playerUC.addXp(xp)?.saved === false) {
+      // Etapa 5: um evento por pacote cruzado hoje (chave = hábito, dia, pacote).
+      const pkgs  = Math.round(xp / config.xpPerUnit);
+      const first = newCheckpoint - pkgs + 1;
+      const entries = Array.from({ length: pkgs }, (_, i) => ({
+        key: xpKeys.habitProgress(config.id, today, first + i), amount: config.xpPerUnit, source: 'habit_progress', date: today,
+      }));
+      const xpResult = playerUC.addXp(xp, entries);
+      if (xpResult?.saved === false) {
         return {
           data, xpGranted: 0,
           ...compensateFailedXp({ repository, previous: data, notifier, undone: 'O lançamento foi desfeito — tente de novo.' }),
         };
       }
-      if (!meta.silent) notifier.notify(`${config.icon} +${xp} XP`, 'ok');
+      if (xpResult?.duplicate) gained = xpResult.gained ?? 0;
+      if (!meta.silent && gained > 0) notifier.notify(`${config.icon} +${gained} XP`, 'ok');
     }
 
-    return { data: updated, xpGranted: xp, saved: true };
+    return { data: updated, xpGranted: gained, saved: true };
   }
 
   /** Remove um lançamento. O estado de claim permanece intacto. */
@@ -142,15 +152,18 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     };
 
     if (repository.save(updated) === false) return { success: false, saved: false };
-    const xpResult = playerUC.addXp(xp);
+    const xpResult = playerUC.addXp(xp, [{ key: xpKeys.habitClaim(config.id, today), amount: xp, source: 'habit_claim', date: today }]);
     if (xpResult?.saved === false) {
       return {
         success: false,
         ...compensateFailedXp({ repository, previous: data, notifier, undone: 'O resgate foi desfeito — tente de novo.' }),
       };
     }
-    notifier.notify(`${config.icon} Missão concluída! +${xp} XP 🎯`, 'ok');
-    return { success: true, xp, xpResult, saved: true };
+    const gained = xpResult?.duplicate ? (xpResult.gained ?? 0) : xp;
+    notifier.notify(gained > 0
+      ? `${config.icon} Missão concluída! +${gained} XP 🎯`
+      : `${config.icon} Missão concluída! O XP desta missão já tinha sido recebido.`, 'ok');
+    return { success: true, xp: gained, xpResult, saved: true };
   }
 
   /**
@@ -211,7 +224,7 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     };
 
     if (repository.save(updated) === false) return { success: false, saved: false };
-    const xpResult = playerUC.addXp(xp);
+    const xpResult = playerUC.addXp(xp, [{ key: xpKeys.habitClaim(config.id, date), amount: xp, source: 'habit_claim', date }]);
     if (xpResult?.saved === false) {
       return {
         success: false,
@@ -219,8 +232,11 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
       };
     }
     const [, m, d] = date.split('-');
-    notifier.notify(`${config.icon} Treino de ${d}/${m} registrado! +${xp} XP 🎯`, 'ok');
-    return { success: true, xp, xpResult, saved: true };
+    const gained = xpResult?.duplicate ? (xpResult.gained ?? 0) : xp;
+    notifier.notify(gained > 0
+      ? `${config.icon} Treino de ${d}/${m} registrado! +${gained} XP 🎯`
+      : `${config.icon} Treino de ${d}/${m} registrado! O XP desse dia já tinha sido recebido.`, 'ok');
+    return { success: true, xp: gained, xpResult, saved: true };
   }
 
   /** Persiste meta diária personalizada dentro de settings. */

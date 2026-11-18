@@ -26,6 +26,9 @@ Implementa `Notifier`. Atualiza `#toast` com classe `toast-ok` ou `toast-err`, a
 ### habitRepository.js
 `createHabitRepository(storageKey, { onSaveError, canWrite })` — `load()/save()` genéricos; a chave vem de `HABIT_CONFIGS[x].storageKey`.
 
+### xpLedgerRepository.js (Etapa 5)
+`createXpLedgerRepository({ onSaveError, canWrite })` → `{ loadText, save, remove }`. Chave `'xp_ledger_v1'` (Regra #24). `loadText()` devolve o texto gravado sem interpretar (`{ ok:true, text|null }`, ou `ok:false` com o armazenamento inacessível): quem decide se é legível é `parseLedger`, então um livro-razão ilegível nunca é tratado como ausente nem regravado. `remove()` só desfaz a primeira migração quando a cópia do jogador não grava.
+
 ### localStorageSnapshot.js (Etapa 3)
 `readStorageSnapshot(keys)` → `{ ok:true, raw }` | `{ ok:false }`. Só leitura, para o backup local; com o armazenamento bloqueado devolve `ok:false` em vez de um retrato vazio.
 

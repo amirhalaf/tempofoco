@@ -23,8 +23,16 @@ uc.doSomething(params); // carrega do repositório, aplica o domínio e grava
 ```
 
 ### playerUseCases.js
-`makePlayerUseCases({ getState, setState, repository, notifier })` → `{ addXp, setName, setClass }`
+`makePlayerUseCases({ getState, setState, repository, notifier, xpLedger? })` → `{ addXp, setName, setClass }`
 - Grava primeiro e só então aplica em memória (Regra #22): com falha de gravação, a tela nunca mostra XP, nome ou classe que não foram salvos.
+- `addXp(amount, entries?)` — `entries` são os eventos do livro-razão que compõem `amount` (`{ key, amount, source, date?, ref? }`, chaves de `xpKeys`). Com `xpLedger.isActive()` delega a `xpLedger.grant(entries)` (chave repetida não paga, `duplicate:true`); senão, o caminho antigo, idêntico ao de antes.
+
+### xpLedgerUseCases.js (Etapa 5, Regra #24)
+`makeXpLedgerUseCases({ ledgerRepository, stateRepository, readStateText, getState, setState, readPaidSources, notifier, now?, newId })` → `{ boot, refresh, isActive, getStatus, grant, preview, confirm }`
+- `boot()` no `init()`: decide o modo (`pending` `initial`/`reconcile`, `active`, `blocked`); ativo → nível/XP do estado vêm do livro-razão, e uma cópia atrasada é regravada (única gravação possível no boot).
+- `preview()` só lê: proposta (D14), marcadores novos, diferença e `fingerprint`. `confirm({ fingerprint, choice: 'adopt'|'keep', acknowledged })` → `{ ok:true, result }` | `{ ok:false, reason: 'not_pending'|'changed'|'invalid_choice'|'ack'|'save', inconsistent? }`.
+- `grant(entries)` relê o livro-razão a cada chamada; ordem livro-razão → cópia, com volta do livro-razão se a cópia falhar.
+- `readStateText` lê o texto bruto de `sched_v2` (para distinguir ausente de ilegível); `readPaidSources` devolve `{ habits: [{id, data}], books }`, lido só na prévia.
 
 ### xpCompensation.js
 `compensateFailedXp({ repository, previous, notifier, undone })` — regrava o registro anterior quando o XP não foi salvo; se isso também falhar, avisa da inconsistência (Regra #22).

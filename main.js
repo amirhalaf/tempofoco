@@ -2,7 +2,7 @@
 // Único arquivo que conhece todas as camadas.
 // Responsabilidade: instanciar, injetar dependências e expor handlers globais.
 
-import { fmtD, raiseUidFloor, esc }       from './shared/index.js';
+import { fmtD, raiseUidFloor, esc, newId } from './shared/index.js';
 import { calcTodayAmount, sessionHabitDate } from './domain/services/habitStreakCalculator.js';
 import { calcPagesToApply }              from './domain/services/bookProgressCalculator.js';
 import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
@@ -21,10 +21,12 @@ import {
   createStorageFailureAlert,
   createTabOwnership,
   readStorageSnapshot,
+  createXpLedgerRepository,
 } from './adapters/driven/index.js';
 
 import {
   makePlayerUseCases,
+  makeXpLedgerUseCases,
   makeHabitUseCases,
   makeBookUseCases,
   makeReviewUseCases,
@@ -52,6 +54,7 @@ import {
   createWorkoutSessionController,
   createWorkoutProgressController,
   createBackupExporter,
+  createXpMigrationRenderer,
 } from './adapters/driving/ui/index.js';
 
 
@@ -92,11 +95,29 @@ const reviewRepo   = createReviewRepository(storage);
 const planRepo     = createWorkoutPlanRepository(storage);
 const exerciseRepo = createExerciseRepository(storage);
 const sessionRepo  = createWorkoutSessionRepository(storage);
+const xpLedgerRepo = createXpLedgerRepository(storage);
 
 
 // ── Use cases ─────────────────────────────────────────────────────────────────
 
-const ctx = { getState, setState, repository, notifier };
+// Livro-razão de XP (Etapa 5, Regra #24). Até a migração ser revisada e
+// confirmada em Configurações, o XP segue o caminho antigo (sched_v2). As
+// fontes de "já pago" (hábitos e livros) são lidas só na hora da prévia.
+const xpLedgerUC = makeXpLedgerUseCases({
+  ledgerRepository: xpLedgerRepo,
+  stateRepository:  repository,
+  readStateText: () => {
+    const snap = readStorageSnapshot(['sched_v2']);
+    return snap.ok ? { ok: true, text: snap.raw.sched_v2 } : { ok: false };
+  },
+  getState, setState, notifier, newId,
+  readPaidSources: () => ({
+    habits: Object.entries(_habitUCMap).map(([id, uc]) => ({ id, data: uc.getData() })),
+    books:  bookUC.getBooks(),
+  }),
+});
+
+const ctx = { getState, setState, repository, notifier, xpLedger: xpLedgerUC };
 
 const playerUC   = makePlayerUseCases(ctx);
 const waterUC    = makeHabitUseCases({ repository: waterRepo,    config: HABIT_CONFIGS.water,    playerUC, notifier });
@@ -306,6 +327,7 @@ function _renderInicioGreeting() {
 
 function _renderInicioHub() {
   playerRend.render();
+  xpMigrationRend.renderBanner();
   _renderInicioGreeting();
   _renderInicioHabits();
   _renderInicioStats();
@@ -455,6 +477,7 @@ window.navTo = (view) => {
       _setHeaderVisible(true);
       document.getElementById('config-view').style.display = 'block';
       _syncHabitToggles();   // o hábito pode ter sido ligado/desligado em outra tela
+      xpMigrationRend.renderBox();
       break;
   }
 };
@@ -1089,6 +1112,18 @@ window.toggleTheme = function () {
 const backupExporter = createBackupExporter({ readSnapshot: readStorageSnapshot, notifier });
 window.exportBackup = () => backupExporter.exportBackup();
 
+// ── Livro-razão de XP: prévia e confirmação da migração (Etapa 5, D14) ──────
+const xpMigrationRend = createXpMigrationRenderer({
+  ledgerUC: xpLedgerUC,
+  notifier,
+  onChanged: () => { playerRend.render(); emblemRend.render(); },
+});
+window.xpMigOpen    = () => xpMigrationRend.open();
+window.xpMigCancel  = () => xpMigrationRend.cancel();
+window.xpMigAck     = (checked) => xpMigrationRend.setAck(checked);
+window.xpMigConfirm = (choice) => xpMigrationRend.confirm(choice);
+window.xpMigReview  = () => { window.navTo('config'); xpMigrationRend.open(); };
+
 window.setTheme = function (theme) {
   if (theme !== 'dark' && theme !== 'light') return;
   _applyTheme(theme);
@@ -1158,6 +1193,9 @@ function _raiseUidFloorFromAuxStorage() {
 function init() {
   const saved = repository.load();
   if (saved) setState({ ..._state, ...saved, player: { ...createPlayer(), ...saved.player } });
+  // Etapa 5: com o livro-razão ativo, nível/XP vêm dele (antes de qualquer
+  // concessão do boot). Erro inesperado aqui → segue no modo antigo.
+  try { xpLedgerUC.boot(); } catch { /* modo antigo: nada foi gravado pelo livro-razão */ }
   _raiseUidFloorFromAuxStorage();
   try { _recoverPendingAcademiaRewards(); } catch { /* nunca deve travar o boot por causa disso (ALT-03) */ }
 

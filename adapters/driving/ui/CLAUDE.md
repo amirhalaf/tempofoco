@@ -51,6 +51,12 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 `createCalendarViewController({ repository, onMutation, habitSources, daySummaryFn })`
 - Tela de Calendário: grade do mês, painel do dia e formulário de eventos (`selectDay`, `openAdd`, `openEdit`, `saveForm`, `deleteEvent`). **Sem cópia em memória (Etapa 2a):** relê o armazenamento no início de cada desenho e de cada alteração, então nunca grava uma lista antiga por cima do que outro escritor gravou; salvar a edição de um item excluído por fora não o ressuscita, e o texto digitado vira item novo. Item antigo sem id ganha `legacyIdFor()` (`shared/utils.js`): um id derivado do conteúdo gravado, nunca da posição, então inserir, remover ou reordenar outros itens não o desloca; ele é gravado na próxima gravação da lista.
 
+### xpMigrationRenderer.js (Etapa 5)
+`createXpMigrationRenderer({ ledgerUC, notifier, onChanged })` → `{ renderBox, renderBanner, open, cancel, setAck, confirm }`
+- `renderBox()` desenha `#xpmig-box` em Configurações: situação do livro-razão (`data-xpmig-status` = `pending`/`active`/`blocked`) e, depois de `open()` ("Revisar migração"), a prévia: tabela atual × proposto (na reconciliação, livro-razão × gravado × proposto), cada mudança em linguagem do usuário (`li[data-code]`), diferença de total, marcadores, cópia do original, link para o backup, marcação obrigatória quando há mudança (`#xpmig-ack` habilita os botões) e Confirmar/Cancelar. Todo valor gravado passa por `esc()`.
+- `renderBanner()` mostra `#inicio-xpmig-banner` no Início enquanto houver algo pendente; "Revisar" chama `window.xpMigReview` (vai para Configurações já com a prévia aberta).
+- `confirm(choice)`: prévia desatualizada → aviso e prévia refeita; falha de gravação → a prévia continua aberta (o aviso central já apareceu).
+
 ### backupExporter.js (Etapa 3)
 `createBackupExporter({ readSnapshot, notifier, now?, digest?, download? })` → `{ exportBackup }`. Lê as chaves ativas, monta o backup (`backupBuilder.js`), confere o arquivo gerado e só então baixa por um Blob local. Falha de leitura, de Web Crypto, de verificação ou de download avisa e não baixa nada; dois cliques seguidos geram um arquivo só.
 
