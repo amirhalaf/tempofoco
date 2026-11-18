@@ -31,7 +31,7 @@ export function createXpMigrationRenderer({ ledgerUC, notifier, onChanged }) {
       case 'missing':        return `${LABEL[c.field]} não gravado: vale ${c.to}, o padrão que o app já mostra. Nada muda na tela.`;
       case 'numeric_string': return `${LABEL[c.field]} gravado como texto ${from}: vira o número ${c.to}, com o mesmo valor.`;
       case 'negative':       return `XP negativo (${from}) vira 0. Você mantém o nível ${target.level} e ganha ${_fmtNum(-Number(c.from))} XP para zerar (D14).`;
-      case 'overflow':       return `XP ${from} passa do limite do nível ${target.level} (máximo ${_fmtNum(c.limit)}) e vira 0. Você mantém o nível e perde ${_fmtNum(Number(c.from))} XP; o valor original fica guardado no livro-razão.`;
+      case 'overflow':       return `XP ${from} passa do limite do nível ${c.levelFrom} (máximo ${_fmtNum(c.limit)}). O excedente sobe de nível, como num ganho normal: fica nível ${c.levelTo} com ${_fmtNum(c.to)} XP, e o total de ${_fmtNum(c.total)} XP é preservado.`;
       case 'level_reset':    return `XP ${from} vira 0, porque o nível volta para 1.`;
       case 'not_object':     return `O jogador está gravado num formato inválido (${from}): fica nível 1 com 0 XP.`;
       default:

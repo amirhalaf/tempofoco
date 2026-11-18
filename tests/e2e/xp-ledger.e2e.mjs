@@ -122,6 +122,42 @@ await test('D14 — XP negativo: a prévia explica, só confirma com a marcaçã
   await o.ctx.close();
 });
 
+await test('XP acima do limite: nível 3 com 450 XP vira nível 4 com 150 XP, sem perda; cancelar e repetir não mudam nada', async () => {
+  const profile = fullProfile();
+  profile.sched_v2 = { ...profile.sched_v2, player: { ...profile.sched_v2.player, level: 3, xp: 450 } };
+  const o = await openApp(profile); const { page } = o;
+  const before = await snapshot(page);
+  await openPreview(page);
+  assert.deepEqual(await cells(page), [['3', '4'], ['450', '150'], ['750', '750']]);
+  const li = await page.textContent('li[data-code="overflow"]');
+  assert.match(li, /fica nível 4 com 150 XP, e o total de 750 XP é preservado/);
+  assert.doesNotMatch(li, /perde/);
+  assert.equal(await page.getAttribute('[data-xpmig-delta]', 'data-xpmig-delta'), '0');
+  assert.match(await page.textContent('[data-xpmig-delta]'), /\(0 em relação ao atual\)/);
+  const confirmBtn = page.locator('#xpmig-box button:has-text("Confirmar migração")');
+  assert.equal(await confirmBtn.isDisabled(), true, 'o nível sobe: exige a marcação');
+  await page.click('#xpmig-box button:has-text("Cancelar")');
+  assert.deepEqual(await snapshot(page), before, 'cancelar não grava nada');
+  await openPreview(page);
+  await page.check('#xpmig-ack');
+  await confirmBtn.click();
+  await page.waitForSelector('[data-xpmig-status="active"]');
+  assert.deepEqual((await readLs(page, 'sched_v2')).player, { ...profile.sched_v2.player, level: 4, xp: 150 });
+  const led = await ledgerOf(page);
+  assert.equal(sum(led), 750);
+  assert.equal(led.migrations[0].original.xp, 450);
+  await nav(page, 'dashboard');
+  assert.match(await xpLabel(page), /150\s*\/\s*400/);
+  const after = await snapshot(page);
+  await reload(page);
+  assert.deepEqual(await snapshot(page), after, 'recarregar não migra de novo');
+  await nav(page, 'config');
+  assert.equal(await page.locator('#xpmig-box button:has-text("Revisar migração")').count(), 0);
+  assert.equal((await ledgerOf(page)).events.filter(ev => ev.source === 'migration').length, 1);
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
 await test('livro-razão ativo: progresso e missão da água viram eventos com chave; tela, cópia e livro-razão batem', async () => {
   const o = await openApp(); const { page } = o;
   await migrate(page);

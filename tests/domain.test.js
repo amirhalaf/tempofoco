@@ -3965,13 +3965,46 @@ console.log('\n[Etapa 5 — livro-razão de XP: conversão, eventos, migração,
     assert.equal(p.requiresAck, true);
   });
 
-  test('XP acima do limite do nível: mantém o nível, XP vira 0, mostra o limite e exige marcação', () => {
+  test('XP acima do limite: nível 3 com 450 XP vira nível 4 com 150 XP, total 750 preservado', () => {
     const p = L.proposeMigration({ level: 3, xp: 450 });
-    assert.deepEqual(p.target, { level: 3, xp: 0, total: B(3) });
-    assert.deepEqual(p.changes, [{ field: 'xp', code: 'overflow', from: 450, to: 0, limit: 299 }]);
-    assert.equal(p.requiresAck, true);
-    assert.equal(L.proposeMigration({ level: 3, xp: 299 }).requiresAck, false, 'N·L−1 é válido');
-    assert.equal(L.proposeMigration({ level: 3, xp: 300 }).changes[0].code, 'overflow', 'N·L já passa');
+    assert.deepEqual(p.target, { level: 4, xp: 150, total: 750 });
+    assert.equal(p.currentTotal, 750, 'o total acumulado é o mesmo antes e depois');
+    assert.deepEqual(p.changes, [{ field: 'xp', code: 'overflow', from: 450, to: 150, levelFrom: 3, levelTo: 4, limit: 299, total: 750 }]);
+    assert.equal(p.requiresAck, true, 'o nível sobe: é mostrado e confirmado');
+  });
+
+  test('XP exatamente no limite: N·L−1 é válido; N·L sobe um nível com 0 XP', () => {
+    for (let l = 1; l <= 200; l++) {
+      const below = L.proposeMigration({ level: l, xp: l * N - 1 });
+      assert.deepEqual(below.target, { level: l, xp: l * N - 1, total: B(l) + l * N - 1 });
+      assert.equal(below.requiresAck, false);
+      const at = L.proposeMigration({ level: l, xp: l * N });
+      assert.deepEqual(at.target, { level: l + 1, xp: 0, total: B(l + 1) }, `limite exato no nível ${l}`);
+      assert.equal(at.changes[0].code, 'overflow');
+    }
+  });
+
+  test('XP acima do limite em vários níveis: o total B(L) + xp nunca muda e bate com o applyXp antigo', () => {
+    const r = rng(2026);
+    for (let i = 0; i < 2000; i++) {
+      const level = 1 + Math.floor(r() * 300);
+      const xp = level * N + Math.floor(r() * 50000);
+      const p = L.proposeMigration({ level, xp });
+      assert.equal(p.target.total, B(level) + xp, `sem perda (L=${level}, xp=${xp})`);
+      assert.equal(p.currentTotal, p.target.total);
+      assert.ok(L.isValidProgress(p.target));
+      const old = applyXp({ level, xp: 0 }, xp).player;         // o mesmo XP ganho pelo caminho normal
+      assert.deepEqual({ level: p.target.level, xp: p.target.xp }, { level: old.level, xp: old.xp });
+    }
+    assert.deepEqual(L.proposeMigration({ level: 1, xp: 100000 }).target, { level: 45, xp: 1000, total: 100000 });
+    assert.deepEqual(L.proposeMigration({ level: 10, xp: 1000 }).target, { level: 11, xp: 0, total: 5500 });
+    assert.deepEqual(L.proposeMigration({ level: '3', xp: '450' }).target, { level: 4, xp: 150, total: 750 }, 'texto numérico também');
+  });
+
+  test('XP acima do limite que não cabe num inteiro seguro vira 0 mantendo o nível (inválido, não convertido)', () => {
+    const p = L.proposeMigration({ level: 5, xp: Number.MAX_SAFE_INTEGER });
+    assert.deepEqual(p.target, { level: 5, xp: 0, total: B(5) });
+    assert.equal(p.changes[0].code, 'unsafe');
   });
 
   test('texto numérico vira número com o mesmo valor (e ainda passa pelas regras de faixa)', () => {
@@ -4169,9 +4202,22 @@ console.log('\n[Etapa 5 — livro-razão de XP: conversão, eventos, migração,
   test('XP acima do limite e texto numérico: migram com a regra mostrada na prévia', () => {
     const over = env({ player: { ...ANA, level: 3, xp: 450 } });
     over.ledgerUC.boot();
-    assert.equal(over.migrate({ acknowledged: true }).ok, true);
-    assert.deepEqual(over.schedData.player, { ...ANA, level: 3, xp: 0 });
+    const plan = over.ledgerUC.preview();
+    assert.equal(plan.proposal.target.total - plan.proposal.currentTotal, 0, 'nenhum XP ganho ou perdido');
+    assert.deepEqual(over.ledgerUC.confirm({ fingerprint: plan.fingerprint }), { ok: false, reason: 'ack' }, 'sem marcar, nada muda');
+    assert.equal(over.ledgerText, null);
+    assert.deepEqual(over.ledgerUC.confirm({ fingerprint: plan.fingerprint, acknowledged: true }), { ok: true, result: { level: 4, xp: 150 } });
+    assert.deepEqual(over.schedData.player, { ...ANA, level: 4, xp: 150 });
+    assert.equal(L.ledgerTotal(over.ledger()), 750);
     assert.equal(over.ledger().migrations[0].original.xp, 450);
+    // migração repetida: nada pendente, nenhum evento a mais, boot não grava
+    const events = over.ledger().events.length;
+    assert.deepEqual(over.ledgerUC.confirm({ fingerprint: plan.fingerprint, acknowledged: true }), { ok: false, reason: 'not_pending' });
+    const saves = [over.ledgerSaves, over.stateSaves];
+    assert.equal(over.reboot().mode, 'active');
+    assert.deepEqual([over.ledgerSaves, over.stateSaves], saves);
+    assert.equal(over.ledger().events.length, events);
+    assert.deepEqual(over.shown(), { level: 4, xp: 150 });
     const text = env({ player: { ...ANA, level: '7', xp: '340' } });
     text.ledgerUC.boot();
     assert.equal(text.migrate({ acknowledged: true }).ok, true);

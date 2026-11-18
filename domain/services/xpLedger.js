@@ -192,8 +192,10 @@ function _lastBaselineIndex(ledger) {
 /**
  * Propõe nível/XP a partir do `sched_v2.player` gravado, sem alterar nada.
  *
- * Política (D14 e condição 5 da Etapa 5): nível válido é mantido; XP
- * negativo ou acima do limite do nível vira 0; nível inválido vira 1 com 0 XP.
+ * Política (D14 e condição 5 da Etapa 5, com a correção da Etapa 5): XP
+ * negativo vira 0 mantendo o nível; XP positivo acima do limite do nível é
+ * convertido pelo total B(L) + xp (o nível sobe, nenhum XP se perde); nível
+ * inválido vira 1 com 0 XP.
  * Texto numérico ("7") vira número. Campo ausente usa o padrão de
  * createPlayer() (nível 1, 0 XP) — é o que o app já mostra.
  * Toda mudança de valor é listada em `changes`; `requiresAck` = alguma
@@ -240,15 +242,31 @@ export function proposeMigration(raw) {
     const r = _readInt(p.xp);
     if (!r.ok)                  changes.push({ field: 'xp', code: r.code, from: p.xp, to: 0 });
     else if (r.value < 0)       changes.push({ field: 'xp', code: 'negative', from: p.xp, to: 0 });
-    else if (r.value >= level * N) changes.push({ field: 'xp', code: 'overflow', from: p.xp, to: 0, limit: level * N - 1 });
-    else {
+    else if (r.value >= level * N) {
+      // Correção da Etapa 5: XP positivo acima do limite é progresso legítimo.
+      // Converte pelo total (como os ganhos normais fariam), sem perder XP.
+      const total = levelBase(level) + r.value;
+      if (!Number.isSafeInteger(total)) {
+        changes.push({ field: 'xp', code: 'unsafe', from: p.xp, to: 0 });
+      } else {
+        const t = fromTotal(total);
+        changes.push({ field: 'xp', code: 'overflow', from: p.xp, to: t.xp, levelFrom: level, levelTo: t.level, limit: level * N - 1, total });
+        level = t.level;
+        xp = t.xp;
+      }
+    } else {
       xp = r.value;
       if (r.fromText) changes.push({ field: 'xp', code: 'numeric_string', from: p.xp, to: xp });
     }
   }
 
   const target = { level, xp, total: toTotal({ level, xp }) };
-  const currentTotal = isValidProgress(current) ? toTotal(current) : null;
+  // Total acumulado do estado atual, quando nível e XP são inteiros legíveis
+  // (inclui texto numérico e XP acima do limite); null se não houver total.
+  const lv = has('level') ? _readInt(p.level) : { ok: true, value: 1 };
+  const xv = has('xp') ? _readInt(p.xp) : { ok: true, value: 0 };
+  const acc = lv.ok && xv.ok && isSafeLevel(lv.value) && xv.value >= 0 ? levelBase(lv.value) + xv.value : null;
+  const currentTotal = acc !== null && Number.isSafeInteger(acc) ? acc : null;
   return {
     current,
     target,
