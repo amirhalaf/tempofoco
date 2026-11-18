@@ -7,6 +7,7 @@ import { calcTodayAmount, sessionHabitDate } from './domain/services/habitStreak
 import { calcPagesToApply }              from './domain/services/bookProgressCalculator.js';
 import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
 import { createPlayer, PLAYER_CLASSES } from './domain/index.js';
+import { resolveScope, scopedKey }      from './domain/services/storageScope.js';
 
 import {
   createLocalStorageRepository,
@@ -22,6 +23,7 @@ import {
   createTabOwnership,
   readStorageSnapshot,
   createXpLedgerRepository,
+  createAuthSession,
 } from './adapters/driven/index.js';
 
 import {
@@ -78,11 +80,27 @@ const notifier    = createDomNotifier();
 // AUD-05: só a aba que tem o controle grava. canWrite() é o portão síncrono
 // de TODA gravação do app (repositórios, diário, tema).
 const tabOwnership = createTabOwnership();
+
+// Etapa 7 (Regra #26): espaço de nomes do armazenamento, escolhido no boot e
+// fixo até a página recarregar. Sem provedor de sessão (o app publicado nesta
+// etapa: sem autenticação, sem rede) o escopo é `local` e as chaves são as de
+// sempre. Com uma sessão de conta (só a flag de teste liga isto, ver
+// authSession.js), toda chave vira `acct:<id>:<chave>` — a conta nunca lê nem
+// grava chaves locais ou de outra conta. Sessão ilegível → `blocked`: nada é
+// resolvido e o app não abre (falha fechada, sem cair no modo local).
+const authSession  = createAuthSession();
+const storageScope = resolveScope(authSession);
+const keyFor       = (logicalKey) => scopedKey(storageScope, logicalKey);
+// Fecha as gravações deste escopo de vez (sessão trocada: a página recarrega).
+let _scopeOpen = storageScope.mode !== 'blocked';
+const canWrite = () => _scopeOpen && tabOwnership.canWrite();
+
 // AUD-06: todo repositório avisa (uma vez por operação) quando o navegador
 // recusa uma gravação — nenhuma falha de gravação fica silenciosa.
 const storage     = {
   onSaveError: createStorageFailureAlert(notifier).onSaveError,
-  canWrite:    tabOwnership.canWrite,
+  canWrite,
+  keyFor,
 };
 const repository  = createLocalStorageRepository(storage);
 const calRepo     = createCalendarRepository(storage);
@@ -107,7 +125,7 @@ const xpLedgerUC = makeXpLedgerUseCases({
   ledgerRepository: xpLedgerRepo,
   stateRepository:  repository,
   readStateText: () => {
-    const snap = readStorageSnapshot(['sched_v2']);
+    const snap = readStorageSnapshot(['sched_v2'], keyFor);
     return snap.ok ? { ok: true, text: snap.raw.sched_v2 } : { ok: false };
   },
   getState, setState, notifier, newId,
@@ -196,7 +214,7 @@ const missionsRend = createMissionsRenderer({
   ],
 });
 
-const diaryRend = createDiaryRenderer({ canWrite: tabOwnership.canWrite });
+const diaryRend = createDiaryRenderer({ canWrite, keyFor });
 // Defensivo: as Anotações não devem conseguir travar a navegação caso algo
 // inesperado aconteça aqui — mesmo com diary_v1 já endurecido contra formato
 // corrompido, mais vale perder só a lista do que travar a tela.
@@ -1109,7 +1127,8 @@ window.toggleTheme = function () {
 };
 
 // Etapa 3 — backup local em JSON (só exportação; tudo no aparelho, sem rede).
-const backupExporter = createBackupExporter({ readSnapshot: readStorageSnapshot, notifier });
+// Etapa 7: o backup lê as chaves do escopo da página (numa conta, só as dela).
+const backupExporter = createBackupExporter({ readSnapshot: (keys) => readStorageSnapshot(keys, keyFor), notifier });
 window.exportBackup = () => backupExporter.exportBackup();
 
 // ── Livro-razão de XP: prévia e confirmação da migração (Etapa 5, D14) ──────
@@ -1216,6 +1235,8 @@ const _TAB_LOCK_TEXT = {
     'Para não perder progresso, só uma aba pode usar o TempoFoco por vez. Continue na outra aba ou use esta — a outra será pausada.'],
   paused: ['Esta aba foi pausada',
     'O TempoFoco foi aberto em outra aba, e esta parou de salvar para não apagar o que for feito lá. Para voltar a usar aqui, a página será recarregada com os dados atuais.'],
+  session: ['Não foi possível abrir a conta',
+    'A sessão da conta neste aparelho está ilegível. Para proteger os seus dados, o TempoFoco não abriu nem os dados da conta nem os do modo local, e nada foi gravado.'],
 };
 
 function _setAppState(state) { document.documentElement.dataset.appState = state; }
@@ -1225,14 +1246,27 @@ function _showTabLock(kind) {
   document.getElementById('tab-lock-title').textContent = title;
   document.getElementById('tab-lock-text').textContent  = text;
   const el = document.getElementById('tab-lock');
+  // Sessão ilegível (Etapa 7): sem "Usar nesta aba" — assumir não resolve.
+  document.getElementById('tab-lock-actions').style.display = kind === 'session' ? 'none' : '';
   el.hidden = false;
-  el.querySelector('button')?.focus();
+  if (kind !== 'session') el.querySelector('button')?.focus();
 }
 
 window.takeOverTab = () => {
   try { sessionStorage.setItem(TAKEOVER_FLAG, '1'); } catch { /* sem sessionStorage: recarrega e tenta normal */ }
   location.reload();
 };
+
+// Etapa 7: entrar, sair ou trocar de conta recarrega a página, para que nada em
+// memória do escopo anterior (estado, telas, formulários) chegue ao novo. As
+// gravações deste escopo fecham antes. D7 (pendente): sair NÃO apaga a cópia
+// local da conta — as chaves `acct:<id>:` ficam como estão.
+authSession.onChange(() => {
+  const next = resolveScope(authSession);
+  if (next.mode === storageScope.mode && next.accountId === storageScope.accountId) return;
+  _scopeOpen = false;
+  location.reload();
+});
 
 // Perdeu o controle: o portão canWrite() já recusa qualquer gravação, inclusive
 // de callbacks atrasados.
@@ -1243,7 +1277,13 @@ tabOwnership.onLost(() => {
 
 (async function start() {
   _setAppState('starting');
+  document.documentElement.dataset.storageScope = storageScope.mode;   // Etapa 7
   _initTheme();                                    // só leitura
+  if (storageScope.mode === 'blocked') {           // sessão ilegível: não abre
+    _setAppState('error');
+    _showTabLock('session');
+    return;
+  }
   let steal = false;
   try {
     steal = sessionStorage.getItem(TAKEOVER_FLAG) === '1';

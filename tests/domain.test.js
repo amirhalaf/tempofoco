@@ -4800,6 +4800,232 @@ console.log('\n[Etapa 6 — ofensiva derivada de completedDates, gravado como pi
   });
 }
 
+// ── Etapa 7: espaços de nomes do armazenamento (Regra #26) ──────────────────
+console.log('\n[Etapa 7 — espaços de nomes: local × conta (Regra #26)]');
+{
+  const S = await import('../domain/services/storageScope.js');
+  const driven = await import('../adapters/driven/index.js');
+  const { BACKUP_KEYS } = await import('../domain/services/backupBuilder.js');
+  const fs = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const A = '3f2a9c1e-0b7d-4e55-9a1f-2c4d6e8f0a1b';
+  const B = 'conta-b';
+  const DATA_KEYS = BACKUP_KEYS.filter(k => !S.DEVICE_KEYS.includes(k));
+
+  /** localStorage falso com registro de cada acesso; setItem lança para `failing`. */
+  function fakeLs(seed = {}, failing = new Set()) {
+    const store = { ...seed }; const log = [];
+    const api = {
+      getItem: k => { log.push(['get', k]); return k in store ? store[k] : null; },
+      setItem: (k, v) => { log.push(['set', k]); if (failing.has(k)) throw new Error('QuotaExceededError'); store[k] = String(v); },
+      removeItem: k => { log.push(['remove', k]); delete store[k]; },
+    };
+    return { store, log, api };
+  }
+  function withLs(fake, fn) {
+    const original = globalThis.localStorage;
+    globalThis.localStorage = fake.api;
+    try { return fn(); } finally { globalThis.localStorage = original; }
+  }
+  const keyForOf = scope => k => S.scopedKey(scope, k);
+  const ACC_A = S.resolveScope({ enabled: true, read: () => ({ accountId: A }) });
+  const ACC_B = S.resolveScope({ enabled: true, read: () => ({ accountId: B }) });
+
+  test('modo local: toda chave do app resolve para ela mesma (as chaves de hoje)', () => {
+    for (const k of BACKUP_KEYS) assert.equal(S.scopedKey(S.LOCAL_SCOPE, k), k);
+  });
+
+  test('modo conta: toda chave de dados ganha acct:<id>:; chaves do aparelho ficam iguais', () => {
+    for (const k of DATA_KEYS) assert.equal(S.scopedKey(ACC_A, k), `acct:${A}:${k}`);
+    for (const k of S.DEVICE_KEYS) assert.equal(S.scopedKey(ACC_A, k), k);
+    assert.deepEqual([...S.DEVICE_KEYS], ['tf_owner', 'theme']);
+  });
+
+  test('escopo bloqueado, desconhecido ou ausente: nenhuma chave é resolvida (lança)', () => {
+    for (const scope of [{ mode: 'blocked', reason: 'x' }, { mode: 'outro' }, null, undefined, { mode: 'account', accountId: 'a:b' }]) {
+      for (const k of ['sched_v2', 'theme']) assert.throws(() => S.scopedKey(scope, k));
+    }
+    assert.throws(() => S.scopedKey(S.LOCAL_SCOPE, ''));
+    assert.throws(() => S.scopedKey(S.LOCAL_SCOPE, 7));
+  });
+
+  test('id de conta: aceita UUID e [A-Za-z0-9_-]{1,64}; recusa vazio, dois-pontos, espaço, acento, longo e não texto', () => {
+    for (const ok of [A, 'a', 'A_b-9', 'x'.repeat(64)]) assert.equal(S.isValidAccountId(ok), true, ok);
+    for (const bad of ['', 'x'.repeat(65), 'a:b', 'a b', '../x', 'á', 'a\n', null, undefined, 5, {}, ['a']]) {
+      assert.equal(S.isValidAccountId(bad), false, String(bad));
+      assert.throws(() => S.accountPrefix(bad));
+    }
+  });
+
+  test('isolamento (2000 pares aleatórios): a chave de uma conta nunca coincide com a de outra, com a local ou com a do aparelho', () => {
+    const chars = 'abcAB01_-';
+    const rid = () => Array.from({ length: 1 + Math.floor(Math.random() * 6) }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    const localKeys = new Set(BACKUP_KEYS);
+    for (let i = 0; i < 2000; i++) {
+      const a = rid(); let b = rid(); if (a === b) b += 'x';
+      for (const k of DATA_KEYS) {
+        const ka = S.scopedKey({ mode: 'account', accountId: a }, k);
+        for (const k2 of DATA_KEYS) assert.notEqual(ka, S.scopedKey({ mode: 'account', accountId: b }, k2));
+        assert.equal(localKeys.has(ka), false);
+        assert.deepEqual(S.classifyKey(ka), { mode: 'account', accountId: a, key: k });
+      }
+    }
+    for (const k of DATA_KEYS) assert.deepEqual(S.classifyKey(k), { mode: 'local', key: k });
+    for (const k of S.DEVICE_KEYS) assert.deepEqual(S.classifyKey(k), { mode: 'device', key: k });
+    assert.deepEqual(S.classifyKey('acct::x'), { mode: 'local', key: 'acct::x' }, 'prefixo sem id válido não é de conta');
+  });
+
+  test('resolveScope: sem provedor ou sessão nula → local; id válido → conta; ilegível → bloqueado com o motivo', () => {
+    assert.equal(S.resolveScope(undefined), S.LOCAL_SCOPE);
+    assert.equal(S.resolveScope({ enabled: false, read: () => { throw new Error('não deve ler'); } }), S.LOCAL_SCOPE);
+    assert.equal(S.resolveScope({ enabled: true, read: () => null }), S.LOCAL_SCOPE);
+    assert.equal(S.resolveScope({ enabled: true, read: () => undefined }), S.LOCAL_SCOPE);
+    assert.deepEqual(ACC_A, { mode: 'account', accountId: A });
+    assert.ok(Object.isFrozen(ACC_A));
+    const cases = [['texto', 'shape'], [5, 'shape'], [[{ accountId: A }], 'shape'], [{}, 'account_id'], [{ accountId: 'a:b' }, 'account_id'], [{ accountId: 9 }, 'account_id']];
+    for (const [session, reason] of cases) assert.deepEqual(S.resolveScope({ enabled: true, read: () => session }), { mode: 'blocked', reason }, JSON.stringify(session));
+    assert.deepEqual(S.resolveScope({ enabled: true, read: () => { throw new Error('x'); } }), { mode: 'blocked', reason: 'provider' });
+  });
+
+  test('createAuthSession: sem provedor injetado (app publicado) fica desligado, sem sessão; com provedor repassa sessão e avisos', () => {
+    assert.equal(globalThis.__TEMPOFOCO_TEST_AUTH__, undefined);
+    const off = driven.createAuthSession();
+    assert.equal(off.enabled, false);
+    assert.equal(off.read(), null);
+    off.onChange(() => { throw new Error('nunca'); });
+    assert.equal(S.resolveScope(off), S.LOCAL_SCOPE);
+    assert.equal(driven.createAuthSession({}).enabled, false, 'provedor sem getSession não liga nada');
+    const cbs = [];
+    const on = driven.createAuthSession({ getSession: () => ({ accountId: B }), onChange: cb => cbs.push(cb) });
+    on.onChange(() => 'ok');
+    assert.equal(on.enabled, true);
+    assert.deepEqual(S.resolveScope(on), { mode: 'account', accountId: B });
+    assert.equal(cbs.length, 1);
+  });
+
+  const REPOS = [
+    ['sched_v2',                 o => driven.createLocalStorageRepository(o),          { player: { level: 1, xp: 0 } }],
+    ['habit_water_v1',           o => driven.createHabitRepository('habit_water_v1', o), { logs: [] }],
+    ['biblioteca_v1',            o => driven.createBookRepository(o),                  { books: [] }],
+    ['biblioteca_resenhas_v1',   o => driven.createReviewRepository(o),                { reviews: [] }],
+    ['musculacao_exercicios_v1', o => driven.createExerciseRepository(o),              { custom: [] }],
+    ['musculacao_fichas_v1',     o => driven.createWorkoutPlanRepository(o),           { plans: [] }],
+    ['musculacao_sessoes_v1',    o => driven.createWorkoutSessionRepository(o),        { sessions: [] }],
+    ['calendar_v1',              o => driven.createCalendarRepository(o),              [{ id: 'e1' }]],
+  ];
+
+  for (const [key, make, sample] of REPOS) {
+    test(`repositório ${key}: modo local grava e lê exatamente a chave de sempre (igual a sem escopo)`, () => {
+      const plain = fakeLs(); const scoped = fakeLs();
+      withLs(plain, () => make({}).save(sample));
+      withLs(scoped, () => make({ keyFor: keyForOf(S.LOCAL_SCOPE) }).save(sample));
+      assert.deepEqual(scoped.store, plain.store);
+      assert.deepEqual(Object.keys(scoped.store), [key]);
+    });
+
+    test(`repositório ${key}: conta A grava só acct:A:, lê só a sua; conta B não vê A; o local fica intacto`, () => {
+      const localText = JSON.stringify(sample) + ' ';
+      const ls = fakeLs({ [key]: localText });
+      withLs(ls, () => {
+        assert.equal(make({ keyFor: keyForOf(ACC_A) }).save(sample), true);
+        assert.deepEqual(make({ keyFor: keyForOf(ACC_A) }).load(), sample);
+        const fromB = make({ keyFor: keyForOf(ACC_B) }).load();
+        assert.ok(fromB === null || (Array.isArray(fromB) && fromB.length === 0), 'conta B começa vazia');
+      });
+      assert.equal(ls.store[key], localText, 'chave local byte a byte');
+      assert.deepEqual(Object.keys(ls.store).sort(), [`acct:${A}:${key}`, key].sort());
+      assert.deepEqual([...new Set(ls.log.map(([, k]) => k))].sort(), [`acct:${A}:${key}`, `acct:${B}:${key}`].sort(), 'a chave local nunca foi acessada');
+    });
+
+    test(`repositório ${key}: falha de gravação na conta avisa com a chave da conta e não desvia para a local`, () => {
+      const calls = [];
+      const ls = fakeLs({}, new Set([`acct:${A}:${key}`]));
+      withLs(ls, () => assert.equal(make({ keyFor: keyForOf(ACC_A), onSaveError: k => calls.push(k) }).save(sample), false));
+      assert.deepEqual(calls, [`acct:${A}:${key}`]);
+      assert.deepEqual(ls.store, {});
+    });
+
+    test(`repositório ${key}: escopo bloqueado não lê nem grava nenhuma chave`, () => {
+      const ls = fakeLs({ [key]: JSON.stringify(sample) });
+      const blocked = keyForOf({ mode: 'blocked', reason: 'shape' });
+      withLs(ls, () => {
+        const r = make({ keyFor: blocked, onSaveError: () => {} });
+        const got = r.load();
+        assert.ok(got === null || (Array.isArray(got) && got.length === 0));
+        assert.equal(r.save(sample), false);
+      });
+      assert.deepEqual(ls.log, []);
+    });
+  }
+
+  test('livro-razão de XP: loadText/save/remove usam a chave da conta; o livro-razão local fica intacto', () => {
+    const ls = fakeLs({ xp_ledger_v1: 'LOCAL' });
+    withLs(ls, () => {
+      const r = driven.createXpLedgerRepository({ keyFor: keyForOf(ACC_A) });
+      assert.deepEqual(r.loadText(), { ok: true, text: null });
+      assert.equal(r.save({ events: [] }), true);
+      assert.deepEqual(r.loadText(), { ok: true, text: '{"events":[]}' });
+      assert.equal(r.remove(), true);
+    });
+    assert.deepEqual(ls.store, { xp_ledger_v1: 'LOCAL' });
+    assert.ok(ls.log.every(([, k]) => k === `acct:${A}:xp_ledger_v1`));
+  });
+
+  test('retrato do backup: indexado pela chave lógica, com o conteúdo da conta; nunca lê as chaves locais', () => {
+    const ls = fakeLs({ sched_v2: 'L', [`acct:${A}:sched_v2`]: 'A', theme: 'dark' });
+    const snap = withLs(ls, () => driven.readStorageSnapshot(['sched_v2', 'diary_v1', 'theme'], keyForOf(ACC_A)));
+    assert.deepEqual(snap, { ok: true, raw: { sched_v2: 'A', diary_v1: null, theme: 'dark' } });
+    assert.deepEqual(ls.log.map(([, k]) => k), [`acct:${A}:sched_v2`, `acct:${A}:diary_v1`, 'theme']);
+    assert.deepEqual(withLs(ls, () => driven.readStorageSnapshot(['sched_v2'], keyForOf({ mode: 'blocked' }))), { ok: false });
+    assert.deepEqual(withLs(fakeLs({ sched_v2: 'L' }), () => driven.readStorageSnapshot(['sched_v2'])), { ok: true, raw: { sched_v2: 'L' } }, 'sem escopo: como antes');
+  });
+
+  // ── Verificações estáticas do código do app ───────────────────────────────
+  const APP_DIRS = ['shared', 'domain', 'application', 'adapters'];
+  const appFiles = () => {
+    const out = ['main.js'];
+    const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = `${d}/${e.name}`; if (e.isDirectory()) walk(p); else if (p.endsWith('.js')) out.push(p); } };
+    const root = fileURLToPath(new URL('..', import.meta.url));
+    const cwd = process.cwd(); process.chdir(root);
+    try { APP_DIRS.forEach(walk); return out.map(p => [p, fs.readFileSync(p, 'utf8')]); } finally { process.chdir(cwd); }
+  };
+
+  test('estático: todo acesso ao localStorage do app passa pela chave do escopo, exceto as chaves do aparelho', () => {
+    const allowed = {
+      'adapters/driven/tabOwnership.js': ['OWNER_KEY'],
+      'main.js': ["'theme'"],
+      'adapters/driven/localStorageSnapshot.js': ['keyFor ? keyFor(key) : key'],
+      'adapters/driving/ui/diaryRenderer.js': ['_key()'],
+    };
+    // Primeiro argumento da chamada, com parênteses equilibrados.
+    const firstArg = (src, from) => {
+      let depth = 0, i = from;
+      for (; i < src.length; i++) {
+        const c = src[i];
+        if (c === '(') depth++;
+        else if (c === ')') { if (depth === 0) break; depth--; }
+        else if (c === ',' && depth === 0) break;
+      }
+      return src.slice(from, i);
+    };
+    const problems = [];
+    for (const [file, src] of appFiles()) {
+      for (const m of src.matchAll(/localStorage\.(?:getItem|setItem|removeItem)\(/g)) {
+        const arg = firstArg(src, m.index + m[0].length);
+        const ok = (allowed[file] ?? (/Repository\.js$/.test(file) ? ['key()', 'k = key()'] : [])).includes(arg.trim());
+        if (!ok) problems.push(`${file}: localStorage(${arg})`);
+      }
+    }
+    assert.deepEqual(problems, []);
+  });
+
+  test('estático: o app não tem nenhuma API de rede (fetch, XHR, WebSocket, EventSource, sendBeacon, import remoto)', () => {
+    const NET = /\bfetch\s*\(|XMLHttpRequest|\bWebSocket\b|\bEventSource\b|sendBeacon|import\s*\(\s*['"`]https?:|from\s+['"]https?:/;
+    const hits = appFiles().filter(([, src]) => NET.test(src)).map(([f]) => f);
+    assert.deepEqual(hits, []);
+  });
+}
+
 // ── Etapa 3: backup local em JSON (só exportação) ────────────────────────────
 // buildBackup/verifyBackup são assíncronos: estes testes rodam numa fila
 // própria e o sumário espera por eles (ver `asyncTests` no fim do arquivo).

@@ -9,6 +9,8 @@ Adapters `driven/` não importam de `adapters/driving/` e vice-versa. Ambos só 
 
 **Controle de aba (AUD-05):** `tabOwnership.js` (`createTabOwnership()`) — Web Locks `tempofoco-app` + cerca síncrona `localStorage.tf_owner`. `canWrite()` é o portão de **toda** gravação: as fábricas de repositório recebem `{ onSaveError, canWrite }`, e as Anotações (`diaryRenderer`) e o tema (`main.js`) também consultam. Portão fechado → `save()` devolve `false` **sem** o aviso de armazenamento cheio (a tela de pausa explica). Novo caminho de gravação = tem que passar por `canWrite()`.
 
+**Espaço de nomes (Etapa 7, Regra #26):** as fábricas de repositório também recebem `keyFor` (de `main.js`): `key()` resolve a chave física a cada acesso, dentro do `try` — no modo local é a chave de sempre; numa conta, `acct:<id>:` + a chave; escopo bloqueado lança e nada é lido nem gravado. Sem `keyFor`, a chave de sempre. `onSaveError` recebe a chave física. Nenhum adaptador chama `localStorage` com uma chave de dados literal.
+
 **Contrato de gravação (AUD-06):** todo repositório recebe `{ onSaveError }` na fábrica e seu `save()` devolve `true`/`false` — nunca engole a falha em silêncio. `main.js` liga todos ao `storageFailureAlert.js` (`createStorageFailureAlert(notifier)`), que mostra **um** aviso por operação (falhas seguintes no mesmo ciclo síncrono são ignoradas). Quem depende da gravação (XP, resgate, bônus, nome/classe) usa o retorno para não aplicar nem anunciar a mudança.
 Implementam as portas definidas em `application/ports/`.
 
@@ -30,7 +32,10 @@ Implementa `Notifier`. Atualiza `#toast` com classe `toast-ok` ou `toast-err`, a
 `createXpLedgerRepository({ onSaveError, canWrite })` → `{ loadText, save, remove }`. Chave `'xp_ledger_v1'` (Regra #24). `loadText()` devolve o texto gravado sem interpretar (`{ ok:true, text|null }`, ou `ok:false` com o armazenamento inacessível): quem decide se é legível é `parseLedger`, então um livro-razão ilegível nunca é tratado como ausente nem regravado. `remove()` só desfaz a primeira migração quando a cópia do jogador não grava.
 
 ### localStorageSnapshot.js (Etapa 3)
-`readStorageSnapshot(keys)` → `{ ok:true, raw }` | `{ ok:false }`. Só leitura, para o backup local; com o armazenamento bloqueado devolve `ok:false` em vez de um retrato vazio.
+`readStorageSnapshot(keys, keyFor?)` → `{ ok:true, raw }` | `{ ok:false }`. Só leitura, para o backup local; com o armazenamento bloqueado devolve `ok:false` em vez de um retrato vazio. Com `keyFor` (Etapa 7) lê as chaves do escopo e devolve o retrato indexado pela chave lógica.
+
+### authSession.js (Etapa 7)
+`createAuthSession(provider = globalThis.__TEMPOFOCO_TEST_AUTH__)` → `{ enabled, read(), onChange(cb) }`. Sem autenticação real e sem rede: só um provedor injetado antes do boot (testes) liga o modo conta; no app publicado `enabled` é false e o escopo é sempre `local` (Regra #26).
 
 ### calendarRepository.js
 `load()/save()`. Chave `'calendar_v1'`. Armazena a lista de eventos do Calendário.

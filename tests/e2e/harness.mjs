@@ -67,7 +67,7 @@ export async function shutdown() {
 /**
  * Abre o app num contexto novo.
  * @param {{ storage?: Object<string, any>, timezoneId?: string, clock?: string,
- *           viewport?: {width:number,height:number}, initScript?: Function,
+ *           viewport?: {width:number,height:number}, initScript?: Function, initArg?: any,
  *           expectState?: 'ready'|'locked'|'paused'|'error' }} opts
  *   storage é gravado no localStorage só no primeiro carregamento do contexto
  *   (recarregar a página não reescreve os dados).
@@ -87,7 +87,7 @@ export async function open(opts = {}) {
       sessionStorage.setItem('__seeded', '1');
     }, opts.storage);
   }
-  if (opts.initScript) await ctx.addInitScript(opts.initScript);
+  if (opts.initScript) await ctx.addInitScript(opts.initScript, opts.initArg);
   const page = await ctx.newPage();
   const errors = [];
   // Toda requisição do contexto (página, scripts, imagens). As que não vão

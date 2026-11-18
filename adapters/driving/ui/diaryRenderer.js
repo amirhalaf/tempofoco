@@ -26,19 +26,21 @@ function _normalizeEntry(e, seen) {
 }
 
 /**
- * @param {{ canWrite?: () => boolean }} [opts] — portão de gravação entre abas (AUD-05)
+ * @param {{ canWrite?: () => boolean, keyFor?: (k: string) => string }} [opts] — portão de gravação
+ *   entre abas (AUD-05) e chave física do escopo da página (Etapa 7, Regra #26)
  *
  * Etapa 2a: o armazenamento é a única fonte. `_entries` é relido no início de
  * cada desenho e de cada alteração, nunca reaproveitado de antes. Assim uma
  * anotação gravada por fora (outra aba que assumiu, sincronização futura)
  * nunca é apagada por uma cópia antiga ao adicionar, editar ou excluir.
  */
-export function createDiaryRenderer({ canWrite } = {}) {
+export function createDiaryRenderer({ canWrite, keyFor } = {}) {
   let _entries = [];
+  const _key = () => (keyFor ? keyFor(DIARY_KEY) : DIARY_KEY);
 
   function _load() {
     try {
-      const raw = localStorage.getItem(DIARY_KEY);
+      const raw = localStorage.getItem(_key());
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       // Formato totalmente errado na raiz (string/número/objeto em vez de
@@ -54,7 +56,7 @@ export function createDiaryRenderer({ canWrite } = {}) {
 
   function _save() {
     if (canWrite && !canWrite()) return;
-    try { localStorage.setItem(DIARY_KEY, JSON.stringify(_entries)); } catch {}
+    try { localStorage.setItem(_key(), JSON.stringify(_entries)); } catch {}
   }
 
   function _fmtDate(iso) {
