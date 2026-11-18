@@ -1,8 +1,10 @@
 import {
   buildDefaultHabitData,
   calcTodayAmount,
-  checkStreakReset,
   consecutiveRunEndingAt,
+  applyDerivedStreak,
+  deriveStreak,
+  shiftDate,
 } from '../../domain/services/habitStreakCalculator.js';
 import { calcXpReward, calcProgressXp } from '../../domain/services/xpCalculator.js';
 import { createHabitLog } from '../../domain/entities/habitLog.js';
@@ -23,8 +25,8 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     utcDateOf:   (iso) => new Date(iso).toISOString().slice(0, 10),
   };
 
-  // Carrega dados brutos com defaults e verifica reset de streak.
-  function _load() {
+  // Carrega dados brutos com defaults e o reparo de datas (sem a ofensiva).
+  function _loadRepaired() {
     const raw  = repository.load();
     const data = raw ? { ...buildDefaultHabitData(), ...raw } : buildDefaultHabitData();
     // asArray() + filter(null) protegem contra `logs`/`completedDates`
@@ -37,7 +39,14 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     // resultado vai para o disco no próximo save; o reparo é idempotente.
     const today = fmtD(new Date());
     const { data: repaired } = repairUtcShiftedHabitDates(data, today, DATES, config);
-    return checkStreakReset(repaired, today);
+    return repaired;
+  }
+
+  // Etapa 6 (D4): ofensiva derivada dos dias concluídos, com o valor gravado
+  // como piso (nunca cai). Só em memória — vai para o disco na próxima
+  // gravação do hábito, como o zerar da ofensiva sempre foi.
+  function _load() {
+    return applyDerivedStreak(_loadRepaired(), fmtD(new Date()));
   }
 
   // Meta efetiva: settings persistida ou padrão do config.
@@ -47,15 +56,20 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
 
   /**
    * Retorna dados do hábito com campos calculados de conveniência:
-   *   goalAmount — meta efetiva (persistida ou padrão)
-   *   enabled    — se o hábito está ativo
+   *   goalAmount  — meta efetiva (persistida ou padrão)
+   *   enabled     — se o hábito está ativo
+   *   streakAudit — Etapa 6: ofensiva calculada × gravada (`deriveStreak`);
+   *                 só leitura, nunca vai para o armazenamento
    */
   function getData() {
-    const data = _load();
+    const repaired = _loadRepaired();
+    const today    = fmtD(new Date());
+    const data     = applyDerivedStreak(repaired, today);
     return {
       ...data,
-      goalAmount: _effectiveGoal(data),
-      enabled:    data.settings?.enabled ?? true,
+      goalAmount:  _effectiveGoal(data),
+      enabled:     data.settings?.enabled ?? true,
+      streakAudit: deriveStreak(repaired, today),
     };
   }
 
@@ -138,7 +152,10 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
 
     if (!goalMet || data.claimedDate === today) return { success: false };
 
-    const newStreak = (data.streak ?? 0) + 1;
+    // data.streak já é a ofensiva derivada (Etapa 6). Hoje já registrado como
+    // concluído (dado inconsistente, claimedDate perdido): não conta duas vezes.
+    const doneToday = (data.completedDates ?? []).includes(today);
+    const newStreak = (data.streak ?? 0) + (doneToday ? 0 : 1);
     const newBest   = Math.max(newStreak, data.bestStreak ?? 0);
     const xp        = calcXpReward(newStreak, config);
 
@@ -148,7 +165,7 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
       bestStreak:        newBest,
       lastCompletedDate: today,
       claimedDate:       today,
-      completedDates:    [...(data.completedDates ?? []), today],
+      completedDates:    doneToday ? data.completedDates : [...(data.completedDates ?? []), today],
     };
 
     if (repository.save(updated) === false) return { success: false, saved: false };
@@ -204,7 +221,7 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     const completedDates = [...doneDates, date].sort();
     const oldLast = data.lastCompletedDate;
     const newLast = oldLast && oldLast > date ? oldLast : date;
-    const yesterday = (() => { const d = new Date(today + 'T00:00:00'); d.setDate(d.getDate() - 1); return fmtD(d); })();
+    const yesterday = shiftDate(today, -1);
     const runAfter  = consecutiveRunEndingAt(completedDates, newLast);
     const runBefore = oldLast ? consecutiveRunEndingAt(doneDates, oldLast) : 0;
     const streak = newLast < yesterday

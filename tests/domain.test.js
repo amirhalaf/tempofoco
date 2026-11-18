@@ -4525,6 +4525,281 @@ console.log('\n[Etapa 5 — livro-razão de XP: conversão, eventos, migração,
   });
 }
 
+// ── Etapa 6: ofensiva calculada a partir dos dias concluídos (D4) ───────────
+console.log('\n[Etapa 6 — ofensiva derivada de completedDates, gravado como piso]');
+{
+  const S = await import('../domain/services/habitStreakCalculator.js');
+  const { calcXpReward } = await import('../domain/services/xpCalculator.js');
+  const clone = (o) => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
+  const rng = (seed) => () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const days = (end, n) => Array.from({ length: n }, (_, i) => S.shiftDate(end, -(n - 1 - i)));   // n dias seguidos terminando em end
+
+  // ── Datas de calendário ────────────────────────────────────────────────────
+  test('shiftDate: virada de mês e de ano, anos bissextos, sem depender de fuso', () => {
+    assert.equal(S.shiftDate('2026-12-31', 1), '2027-01-01');
+    assert.equal(S.shiftDate('2027-01-01', -1), '2026-12-31');
+    assert.equal(S.shiftDate('2026-01-31', 1), '2026-02-01');
+    assert.equal(S.shiftDate('2026-02-28', 1), '2026-03-01');
+    assert.equal(S.shiftDate('2024-02-28', 1), '2024-02-29');
+    assert.equal(S.shiftDate('2000-02-28', 1), '2000-02-29');
+    assert.equal(S.shiftDate('1900-02-28', 1), '1900-03-01');
+    assert.equal(S.shiftDate('2026-03-01', -1), '2026-02-28');
+    assert.equal(S.shiftDate('2026-11-16', 0), '2026-11-16');
+    let d = '2020-01-01';
+    for (let i = 0; i < 4000; i++) { const n = S.shiftDate(d, 1); assert.equal(S.shiftDate(n, -1), d); assert.ok(n > d); d = n; }
+  });
+
+  test('shiftDate dá o mesmo dia seguinte que o fmtD(setDate) local em 11 anos de datas (fuso deste processo)', () => {
+    let d = '2020-01-01';
+    for (let i = 0; i < 4018; i++) {
+      const local = new Date(d + 'T12:00:00'); local.setDate(local.getDate() + 1);
+      assert.equal(S.shiftDate(d, 1), fmtD(local), d);
+      d = S.shiftDate(d, 1);
+    }
+  });
+
+  test('isCalendarDate recusa datas que não existem e formatos fora do padrão', () => {
+    for (const ok of ['2026-11-16', '2024-02-29', '2026-12-31']) assert.equal(S.isCalendarDate(ok), true, ok);
+    for (const bad of ['2026-02-29', '2026-02-30', '2026-13-01', '2026-00-10', '2026-1-5', '16/11/2026', '', null, 20261116, undefined, '2026-11-16T00:00']) {
+      assert.equal(S.isCalendarDate(bad), false, String(bad));
+    }
+  });
+
+  test('dias com evidência: repetidos contam uma vez; futuros e inválidos ficam fora; resultado ordenado', () => {
+    const got = S.evidencedDays(['2026-11-15', '2026-11-13', '2026-11-15', '2026-11-17', '2026-02-30', null, 5, '2026-11-16'], '2026-11-16');
+    assert.deepEqual(got, ['2026-11-13', '2026-11-15', '2026-11-16']);
+    assert.deepEqual(S.evidencedDays(null, '2026-11-16'), []);
+    assert.deepEqual(S.evidencedDays('2026-11-16', '2026-11-16'), []);
+  });
+
+  test('maior sequência: lacunas quebram; atravessa mês, ano e 29/02', () => {
+    assert.equal(S.longestRun([]), 0);
+    assert.equal(S.longestRun(['2026-11-10']), 1);
+    assert.equal(S.longestRun(['2026-11-10', '2026-11-11', '2026-11-13', '2026-11-14', '2026-11-15']), 3);
+    assert.equal(S.longestRun(days('2026-02-02', 5)), 5, 'virada de mês');
+    assert.equal(S.longestRun(days('2027-01-02', 4)), 4, 'virada de ano');
+    assert.equal(S.longestRun(['2024-02-28', '2024-02-29', '2024-03-01']), 3, 'ano bissexto');
+    assert.equal(S.longestRun(['2026-02-28', '2026-03-01']), 2, 'fevereiro sem dia 29');
+  });
+
+  test('consecutiveRunEndingAt: aceita lista ou Set; data final inválida → 0', () => {
+    assert.equal(S.consecutiveRunEndingAt(days('2026-11-15', 3), '2026-11-15'), 3);
+    assert.equal(S.consecutiveRunEndingAt(new Set(days('2026-11-15', 3)), '2026-11-15'), 3);
+    assert.equal(S.consecutiveRunEndingAt(days('2026-11-15', 3), '2026-11-16'), 0);
+    assert.equal(S.consecutiveRunEndingAt(['2026-02-30'], '2026-02-30'), 0);
+  });
+
+  // ── Fórmula ────────────────────────────────────────────────────────────────
+  const T = '2026-11-16';
+  const habit = (extra) => ({ streak: 0, bestStreak: 0, lastCompletedDate: null, completedDates: [], ...extra });
+
+  test('sequência contínua terminando hoje ou ontem conta; terminando anteontem zera (o recorde fica)', () => {
+    assert.equal(S.deriveStreak(habit({ completedDates: days(T, 5), lastCompletedDate: T }), T).streak, 5);
+    assert.equal(S.deriveStreak(habit({ completedDates: days('2026-11-15', 5), lastCompletedDate: '2026-11-15' }), T).streak, 5);
+    const old = S.deriveStreak(habit({ completedDates: days('2026-11-14', 5), lastCompletedDate: '2026-11-14' }), T);
+    assert.equal(old.streak, 0);
+    assert.equal(old.bestStreak, 5);
+  });
+
+  test('dia ausente quebra a sequência; repetidos não inflam', () => {
+    const gap = S.deriveStreak(habit({ completedDates: ['2026-11-10', '2026-11-11', '2026-11-12', '2026-11-14', '2026-11-15'], lastCompletedDate: '2026-11-15' }), T);
+    assert.equal(gap.computedStreak, 2);
+    assert.equal(gap.computedBest, 3);
+    const dup = S.deriveStreak(habit({ completedDates: ['2026-11-15', '2026-11-15', '2026-11-14', '2026-11-15'], lastCompletedDate: '2026-11-15' }), T);
+    assert.equal(dup.computedStreak, 2);
+  });
+
+  test('datas futuras não contam (nunca se inventa um dia concluído)', () => {
+    const r = S.deriveStreak(habit({ completedDates: ['2026-11-15', '2026-11-17', '2026-11-18'] }), T);
+    assert.equal(r.computedStreak, 1);
+    assert.equal(r.computedBest, 1);
+    const onlyFuture = S.deriveStreak(habit({ completedDates: ['2026-11-20'] }), T);
+    assert.equal(onlyFuture.streak, 0);
+    assert.equal(onlyFuture.bestStreak, 0);
+  });
+
+  test('histórico antigo: ofensiva e recorde gravados sem os dias registrados são piso, com a divergência apontada', () => {
+    const r = S.deriveStreak(habit({ streak: 10, bestStreak: 30, lastCompletedDate: '2026-11-15', completedDates: days('2026-11-15', 3) }), T);
+    assert.equal(r.streak, 10, 'não mostra menos do que mostrava');
+    assert.equal(r.bestStreak, 30);
+    assert.equal(r.computedStreak, 3);
+    assert.deepEqual(r.diverged, ['streak']);
+    const noDates = S.deriveStreak(habit({ streak: 7, bestStreak: 7, lastCompletedDate: T }), T);
+    assert.equal(noDates.streak, 7, 'sem completedDates (formato antigo) vale o gravado');
+  });
+
+  test('piso vencido zera como sempre (checkStreakReset); dias registrados maiores prevalecem', () => {
+    const expired = S.deriveStreak(habit({ streak: 10, bestStreak: 12, lastCompletedDate: '2026-11-01', completedDates: ['2026-11-01'] }), T);
+    assert.equal(expired.streak, 0);
+    assert.equal(expired.bestStreak, 12);
+    const higher = S.deriveStreak(habit({ streak: 2, bestStreak: 2, lastCompletedDate: '2026-11-15', completedDates: days('2026-11-15', 6) }), T);
+    assert.equal(higher.streak, 6, 'evidência de 6 dias seguidos prevalece sobre o contador 2');
+    assert.equal(higher.bestStreak, 6);
+    assert.deepEqual(higher.diverged, ['streak', 'bestStreak']);
+  });
+
+  test('valores gravados inválidos valem 0; dado vazio dá 0/0', () => {
+    for (const v of ['5', -3, 2.5, NaN, null, {}]) {
+      const r = S.deriveStreak(habit({ streak: v, bestStreak: v, lastCompletedDate: '2026-11-15', completedDates: ['2026-11-15'] }), T);
+      assert.equal(r.streak, 1, String(v));
+      assert.equal(r.bestStreak, 1);
+    }
+    assert.deepEqual(S.deriveStreak({}, T).streak, 0);
+    assert.deepEqual(S.deriveStreak(undefined, T).bestStreak, 0);
+  });
+
+  test('ofensiva gravada com lastCompletedDate futuro continua como antes (piso), sem contar o dia futuro', () => {
+    const r = S.deriveStreak(habit({ streak: 3, bestStreak: 3, lastCompletedDate: '2026-11-17', completedDates: ['2026-11-15', '2026-11-16', '2026-11-17'] }), T);
+    assert.equal(r.computedStreak, 2);
+    assert.equal(r.streak, 3, 'o app antigo mostrava 3');
+  });
+
+  test('perfil completo das fixtures: os quatro hábitos dão exatamente os valores gravados, sem divergência', () => {
+    const p = fullProfile();
+    for (const key of ['habit_water_v1', 'habit_leitura_v1', 'habit_academia_v1', 'habit_creatina_v1']) {
+      const data = p[key];
+      const r = S.deriveStreak(data, T);
+      const old = S.checkStreakReset(data, T);
+      assert.equal(r.streak, old.streak, key);
+      assert.equal(r.bestStreak, old.bestStreak, key);
+      assert.deepEqual(r.diverged, [], key);
+    }
+  });
+
+  test('equivalência: 300 históricos simulados pelo resgate antigo dão a mesma ofensiva e o mesmo recorde, dia após dia', () => {
+    const r = rng(6);
+    for (let h = 0; h < 300; h++) {
+      let data = habit({});
+      let day = S.shiftDate('2025-01-01', Math.floor(r() * 300));
+      const p = 0.4 + r() * 0.55;
+      for (let i = 0; i < 120; i++) {
+        data = S.checkStreakReset(data, day);
+        const derived = S.deriveStreak(data, day);
+        assert.equal(derived.streak, data.streak ?? 0, `histórico ${h}, dia ${day}`);
+        assert.equal(derived.bestStreak, data.bestStreak, `histórico ${h}, dia ${day}`);
+        assert.deepEqual(derived.diverged, []);
+        if (r() < p) {                                   // claimReward antigo
+          const streak = (data.streak ?? 0) + 1;
+          data = { ...data, streak, bestStreak: Math.max(streak, data.bestStreak), lastCompletedDate: day, claimedDate: day, completedDates: [...data.completedDates, day] };
+        }
+        day = S.shiftDate(day, 1);
+      }
+    }
+  });
+
+  test('applyDerivedStreak devolve o mesmo objeto quando nada muda (nenhuma cópia, nenhuma gravação)', () => {
+    const data = habit({ streak: 2, bestStreak: 4, lastCompletedDate: '2026-11-15', completedDates: days('2026-11-15', 2) });
+    assert.equal(S.applyDerivedStreak(data, T), data);
+    const changed = S.applyDerivedStreak({ ...data, streak: 1 }, T);
+    assert.equal(changed.streak, 2);
+  });
+
+  test('fuso e horário de verão: mesma resposta com o processo em fusos diferentes, incluindo dias de 23h e 25h', () => {
+    const original = process.env.TZ;
+    const cases = [
+      ['America/Sao_Paulo', '2018-11-05', days('2018-11-05', 4)],   // 04/11/2018: meia-noite não existiu
+      ['America/New_York',  '2026-03-09', days('2026-03-09', 4)],   // 08/03/2026: dia de 23h
+      ['America/New_York',  '2026-11-02', days('2026-11-02', 4)],   // 01/11/2026: dia de 25h
+      ['America/Havana',    '2026-03-09', days('2026-03-09', 4)],
+      ['Asia/Tokyo',        '2027-01-01', days('2027-01-01', 4)],
+      ['UTC',               '2024-03-01', days('2024-03-01', 4)],
+    ];
+    try {
+      for (const [tz, today, dates] of cases) {
+        process.env.TZ = tz;
+        const r = S.deriveStreak(habit({ completedDates: dates, lastCompletedDate: today }), today);
+        assert.equal(r.streak, 4, `${tz} ${today}`);
+        assert.equal(S.consecutiveRunEndingAt(dates, today), 4);
+        assert.equal(S.checkStreakReset(habit({ streak: 4, lastCompletedDate: S.shiftDate(today, -1) }), today).streak, 4, `${tz}: ontem é ontem`);
+      }
+    } finally {
+      if (original === undefined) delete process.env.TZ; else process.env.TZ = original;
+    }
+  });
+
+  // ── Integração com os quatro hábitos ───────────────────────────────────────
+  const today = fmtD(new Date());
+  const yest = S.shiftDate(today, -1);
+  function repoOf(initial) {
+    const r = { data: clone(initial), saves: 0 };
+    r.load = () => clone(r.data);
+    r.save = (d) => { r.saves++; r.data = clone(d); return true; };
+    return r;
+  }
+  const gains = [];
+  const fakePlayer = { addXp: (n) => { gains.push(n); return { gained: n, didLevelUp: false, newLevel: 1, saved: true }; } };
+  const notifier = { notify: () => {} };
+  const ucFor = (cfg, repo) => makeHabitUseCases({ repository: repo, config: cfg, playerUC: fakePlayer, notifier });
+  function reachGoal(uc, cfg) { uc.addAmount(uc.getData().goalAmount ?? cfg.goalAmount); }
+
+  for (const cfg of Object.values(HABIT_CONFIGS)) {
+    test(`${cfg.id}: getData deriva a ofensiva sem gravar; o resgate de hoje soma 1 e o XP usa a mesma fórmula`, () => {
+      const repo = repoOf({ streak: 3, bestStreak: 5, lastCompletedDate: yest, claimedDate: yest, completedDates: days(yest, 3), logs: [], settings: { enabled: true } });
+      const uc = ucFor(cfg, repo);
+      const d = uc.getData();
+      assert.equal(d.streak, 3);
+      assert.equal(d.bestStreak, 5);
+      assert.deepEqual(d.streakAudit.diverged, []);
+      assert.equal(repo.saves, 0, 'ler não grava');
+      reachGoal(uc, cfg);
+      gains.length = 0;
+      const r = uc.claimReward();
+      assert.equal(r.success, true);
+      assert.equal(repo.data.streak, 4);
+      assert.equal(repo.data.bestStreak, 5);
+      assert.deepEqual(repo.data.completedDates, [...days(yest, 3), today]);
+      assert.deepEqual(gains, [calcXpReward(4, cfg)], 'XP do resgate: calcXpReward(ofensiva nova), regra inalterada');
+      assert.equal(uc.getData().streak, 4);
+    });
+  }
+
+  test('histórico antigo no resgate: piso 10 vira 11, como no app antigo', () => {
+    const cfg = HABIT_CONFIGS.creatina;
+    const repo = repoOf({ streak: 10, bestStreak: 10, lastCompletedDate: yest, claimedDate: yest, completedDates: [yest], logs: [] });
+    const uc = ucFor(cfg, repo);
+    reachGoal(uc, cfg);
+    uc.claimReward();
+    assert.equal(repo.data.streak, 11);
+    assert.equal(repo.data.bestStreak, 11);
+  });
+
+  test('hoje já em completedDates sem o resgate gravado: o resgate não conta o dia duas vezes', () => {
+    const cfg = HABIT_CONFIGS.water;
+    const repo = repoOf({ streak: 0, bestStreak: 0, lastCompletedDate: today, claimedDate: null, completedDates: [yest, today], logs: [] });
+    const uc = ucFor(cfg, repo);
+    reachGoal(uc, cfg);
+    assert.equal(uc.getData().streak, 2);
+    uc.claimReward();
+    assert.equal(repo.data.streak, 2);
+    assert.deepEqual(repo.data.completedDates, [yest, today]);
+  });
+
+  test('gravação seguinte leva a ofensiva derivada ao disco, sem nunca baixar o recorde', () => {
+    const cfg = HABIT_CONFIGS.leitura;
+    const repo = repoOf({ streak: 1, bestStreak: 9, lastCompletedDate: yest, claimedDate: yest, completedDates: days(yest, 4), logs: [] });
+    const uc = ucFor(cfg, repo);
+    uc.addAmount(1);
+    assert.equal(repo.data.streak, 4, 'evidência de 4 dias');
+    assert.equal(repo.data.bestStreak, 9, 'recorde gravado mantido');
+  });
+
+  test('Academia pela data da sessão: dia passado que fecha o buraco junta a sequência; dia isolado não mexe na atual', () => {
+    const cfg = HABIT_CONFIGS.academia;
+    const d2 = S.shiftDate(today, -2), d3 = S.shiftDate(today, -3), d6 = S.shiftDate(today, -6);
+    const repo = repoOf({ streak: 0, bestStreak: 2, lastCompletedDate: d2, claimedDate: d2, completedDates: [d3, d2], logs: [] });
+    const uc = ucFor(cfg, repo);
+    assert.equal(uc.getData().streak, 0, 'anteontem: ofensiva vencida');
+    assert.equal(uc.claimForDate(yest).success, true);
+    assert.equal(repo.data.streak, 3);
+    assert.equal(uc.getData().streak, 3, 'derivado igual ao gravado');
+    assert.deepEqual(uc.getData().streakAudit.diverged, []);
+    assert.equal(uc.claimForDate(d6).success, true);
+    assert.equal(uc.getData().streak, 3, 'dia isolado no passado não altera a atual');
+    assert.equal(uc.getData().bestStreak, 3);
+    assert.equal(uc.claimForDate(yest).success, false, 'o mesmo dia não conta de novo');
+  });
+}
+
 // ── Etapa 3: backup local em JSON (só exportação) ────────────────────────────
 // buildBackup/verifyBackup são assíncronos: estes testes rodam numa fila
 // própria e o sumário espera por eles (ver `asyncTests` no fim do arquivo).

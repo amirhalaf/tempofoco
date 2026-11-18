@@ -56,6 +56,7 @@ uc.doSomething(params); // carrega do repositório, aplica o domínio e grava
 `makeHabitUseCases({ repository, config, playerUC, notifier })` → `{ getData, addAmount, removeLog, claimReward, claimForDate, setGoal, setEnabled }`, genérico, compartilhado por água/leitura/academia/creatina.
 - `claimForDate(date)` (Etapa 2b) — conclui um hábito booleano num dia que já passou (Academia de um treino com recompensa pendente). Recusa hoje e o futuro. Dia já concluído não muda nada; senão lança 1 no próprio dia, marca o dia, recalcula a ofensiva pela sequência de dias concluídos e paga o bônus da ofensiva daquele dia, com a mesma gravação e compensação de `claimReward` (Regra #22). Nunca mexe no checkpoint de progresso.
 - `addAmount(amount, meta?)` — `meta.sourceBookId` é opcional (Regra #15); só o hábito "Leitura" o usa, via `main.js` (`bibAddPages`). Água/academia/creatina continuam chamando `addAmount(amount)` sem segundo argumento, comportamento idêntico ao de antes — o parâmetro nunca entra em `calcProgressXp`/`calcXpReward`.
+- Ofensiva (Etapa 6, Regra #25): `_load()` aplica `applyDerivedStreak` (dias concluídos, com o gravado como piso); `getData()` também devolve `streakAudit` (calculado × gravado, só leitura). `claimReward` não conta hoje duas vezes se o dia já estiver em `completedDates`.
 - `_load()` normaliza `logs` e `completedDates` via `asArray()` (`logs` também descarta elementos `null`) — formato corrompido em `localStorage` recupera pro estado vazio em vez de lançar exceção (BUG-02 da auditoria técnica)
 
 ### readingHistoryUseCases.js
