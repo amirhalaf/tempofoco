@@ -94,6 +94,7 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 - Quase sem estado próprio: como cada ação já persiste imediatamente (autosave), a sessão ativa é sempre lida fresca de `sessionUC.getActiveSession()` a cada render — não existe "rascunho em memória" como no editor de fichas. Único estado local é de UI (seletor de "adicionar exercício fora do planejado" aberto/query).
 - `finishSession`/`markHabitSynced` são repassados crus pro use case, **sem** chamar `onChange()` — `main.js` orquestra a sincronização com o hábito Academia antes de disparar o render final (evita piscar a tela duas vezes). Ver Regra #18 pra idempotência completa.
 - Tela sem sessão ativa mostra fichas disponíveis pra iniciar + "Treino livre" + até 5 sessões finalizadas recentes com opção de reabrir.
+- Séries (F1): o campo de unidade vem **preenchido de verdade** (`_defaultUnit`: a da última série com carga do exercício, senão a da ficha, senão `kg`), nunca só como exemplo. `addSet`/`updateSet` recusados por valor digitado (`reps`/`load`/`unit`) **não** chamam `onChange()`: nada mudou no armazenamento e o que a pessoa digitou fica nos campos; qualquer outro resultado redesenha. `main.js` (`mscAddSet`) só envia a unidade quando há carga — série só com repetições continua `load:null, loadUnit:null`. Testes: `tests/e2e/workout-sets.e2e.mjs`.
 
 ### workoutProgressController.js
 `createWorkoutProgressController({ progressUC, onChange })` — Musculação (Regra #19)

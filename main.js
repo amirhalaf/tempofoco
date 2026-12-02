@@ -927,9 +927,11 @@ window.mscAddSet = (sessionId, exerciseId, entryIdx) => {
   const load = document.getElementById(`msc-set-new-load-${entryIdx}`)?.value;
   const unit = document.getElementById(`msc-set-new-unit-${entryIdx}`)?.value;
   const reps = document.getElementById(`msc-set-new-reps-${entryIdx}`)?.value;
+  const hasLoad = load !== undefined && load !== '';
   const result = workoutSessionVC.addSet(sessionId, exerciseId, {
-    load: load === undefined || load === '' ? null : parseFloat(load),
-    loadUnit: unit || null,
+    load: hasLoad ? parseFloat(load) : null,
+    // A unidade vem pré-preenchida (F1); série sem carga continua sem unidade.
+    loadUnit: hasLoad ? (unit || null) : null,
     reps: parseInt(reps, 10),
   });
   if (!result.success) notifier.notify(_sessionErrorMessage(result.reason), 'err');
