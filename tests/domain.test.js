@@ -5313,6 +5313,23 @@ for (const [name, fn] of asyncTests) {
   }
 }
 
+// ── Etapa 8: motor de mesclagem e fila (Regra #27), assíncronos, no mesmo placar ─
+console.log('\n[Etapa 8 — motor de mesclagem e fila (tests/sync/sync.test.mjs)]');
+{
+  const { syncTests } = await import('./sync/sync.test.mjs');
+  for (const [name, fn] of syncTests) {
+    try {
+      await fn();
+      console.log(`  ✓ ${name}`);
+      passed++;
+    } catch (err) {
+      console.error(`  ✗ ${name}`);
+      console.error(`    ${err.message.split('\n').slice(0, 8).join('\n    ')}`);
+      failed++;
+    }
+  }
+}
+
 // ── Sumário ──────────────────────────────────────────────────────────────────
 const total = passed + failed;
 console.log(`\n${total} testes: ${passed} ✓  ${failed} ✗`);

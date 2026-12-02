@@ -34,6 +34,9 @@ Implementa `Notifier`. Atualiza `#toast` com classe `toast-ok` ou `toast-err`, a
 ### localStorageSnapshot.js (Etapa 3)
 `readStorageSnapshot(keys, keyFor?)` → `{ ok:true, raw }` | `{ ok:false }`. Só leitura, para o backup local; com o armazenamento bloqueado devolve `ok:false` em vez de um retrato vazio. Com `keyFor` (Etapa 7) lê as chaves do escopo e devolve o retrato indexado pela chave lógica.
 
+### indexedDbSyncStore.js (Etapa 8, D17)
+`createIndexedDbSyncStore({ accountId })` → a porta `store` do motor (Regra #27). Banco `tempofoco-sync:<accountId>` (id da Regra #26; um banco por conta, nunca aberto no modo local), stores `base`, `outbox`, `conflicts`, `adjustments`, `meta`. `commit` grava o lote numa única transação e a aborta em qualquer erro (tudo ou nada); conflito já registrado não é sobrescrito. Não é exportado pelo `index.js` nem usado pelo app até a Etapa 11.
+
 ### authSession.js (Etapa 7)
 `createAuthSession(provider = globalThis.__TEMPOFOCO_TEST_AUTH__)` → `{ enabled, read(), onChange(cb) }`. Sem autenticação real e sem rede: só um provedor injetado antes do boot (testes) liga o modo conta; no app publicado `enabled` é false e o escopo é sempre `local` (Regra #26).
 

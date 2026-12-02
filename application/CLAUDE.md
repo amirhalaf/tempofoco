@@ -34,6 +34,11 @@ uc.doSomething(params); // carrega do repositório, aplica o domínio e grava
 - `grant(entries)` relê o livro-razão a cada chamada; ordem livro-razão → cópia, com volta do livro-razão se a cópia falhar.
 - `readStateText` lê o texto bruto de `sched_v2` (para distinguir ausente de ilegível); `readPaidSources` devolve `{ habits: [{id, data}], books }`, lido só na prévia.
 
+### syncUseCases.js (Etapa 8, Regra #27)
+- `makeSyncUseCases({ store, local, server, tables?, newId, now?, pullLimit?, batchSize? })` → `{ rebuildOutbox, push, pull, sync, retryFailed, getStatus }`, todos assíncronos e em série (uma operação por vez). Portas: `local` (`listKeys/getRow/putRow/discard`), `store` (base, fila, conflitos, ajustes, cursor; `commit` atômico), `server` (`apply(ops)`, `pull(since, limit)`; lança sem rede).
+- `sync()` = envia, recebe, envia de novo (o que a mesclagem gerou). Sem rede devolve `{ ok:false, offline:true }` e a fila fica intacta.
+- Não é instanciado pelo `main.js` nesta etapa: o modo local não carrega o motor nem abre o IndexedDB.
+
 ### xpCompensation.js
 `compensateFailedXp({ repository, previous, notifier, undone })` — regrava o registro anterior quando o XP não foi salvo; se isso também falhar, avisa da inconsistência (Regra #22).
 
