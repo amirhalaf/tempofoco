@@ -523,8 +523,23 @@ window.toggleAcademiaEnabled = (e) => _toggleHabitEnabled(academiaUC, e);
 window.toggleCreatinaEnabled = (e) => _toggleHabitEnabled(creatinhaUC, e);
 
 // Jogador / Classe
-window.openClassPicker  = () => { document.getElementById('class-picker-modal').style.display = 'flex'; };
-window.closeClassPicker = () => { document.getElementById('class-picker-modal').style.display = ''; };
+// F2: na troca de classe dá para desistir (Cancelar, Esc ou clique fora) e a
+// classe atual fica como está. Na primeira escolha (sem classe ainda) o seletor
+// continua obrigatório: sem Cancelar, e Esc/clique fora não fazem nada.
+const _classPickerEl = () => document.getElementById('class-picker-modal');
+const _classPickerOpen = () => _classPickerEl()?.style.display === 'flex';
+const _canCancelClassPicker = () => getState().player.hasChosenClass === true;
+window.openClassPicker  = () => {
+  const cancel = document.getElementById('class-picker-cancel');
+  if (cancel) cancel.hidden = !_canCancelClassPicker();
+  _classPickerEl().style.display = 'flex';
+};
+window.closeClassPicker = () => { _classPickerEl().style.display = ''; };
+const _dismissClassPicker = () => {
+  if (_classPickerOpen() && _canCancelClassPicker()) window.closeClassPicker();
+};
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') _dismissClassPicker(); });
+_classPickerEl()?.addEventListener('click', (e) => { if (e.target === e.currentTarget) _dismissClassPicker(); });
 // Se a classe não for gravada (AUD-06), nada muda na tela e o aviso de erro
 // aparece. O seletor fecha mesmo assim: ele não tem botão de fechar, e com o
 // armazenamento bloqueado (AUD-07) prenderia a pessoa. Sem classe gravada, ele

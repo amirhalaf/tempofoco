@@ -69,6 +69,7 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 - Look: gold body, dark-brown outline and one detail in the class color. That color and the label come from `PLAYER_CLASSES`, never duplicated. Mago = hat, Guerreiro = sword, Arqueiro = bow. If `hasChosenClass` is false, it shows a neutral shield.
 - Accessible: `role="img"` + `aria-label` ("Classe: Mago"). Each call generates unique gradient ids.
 - `main.js` calls it on boot and in `window.selectClass`.
+- Seletor de classe (F2, em `main.js` + `#class-picker-modal`): na troca (`hasChosenClass` true) aparece "Cancelar", e Esc ou clique no fundo fecham sem mudar a classe. Na primeira escolha nada disso funciona: escolher é obrigatório. Testes: `tests/e2e/class-picker.e2e.mjs`.
 
 ### readingViewController.js
 `createReadingViewController({ bookUC, habitUC, habitConfig, reviewUC, readingHistoryUC })`
