@@ -167,7 +167,7 @@ const workoutProgressUC = makeWorkoutProgressUseCases({ sessionUC: workoutSessio
 // ── Renderers ───────────────────────────────────────────
 
 const sidebarCtrl = createSidebarController();
-const playerRend  = createPlayerRenderer({ getState, useCases: { playerUC } });
+const playerRend  = createPlayerRenderer({ getState, useCases: { playerUC }, onNameChange: () => _renderInicioGreeting() });
 const emblemRend  = createClassEmblemRenderer({ getState });
 // AUD-09: Enter/Espaço nos blocos compostos com role="button" (botões nativos já funcionam).
 installKeyboardActivation(document);

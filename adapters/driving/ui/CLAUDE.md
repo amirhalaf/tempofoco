@@ -24,8 +24,9 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 - `setActive(view)` — marca o item do menu com `.active` e `aria-current="page"`. Toda tela tem item próprio no menu.
 
 ### playerRenderer.js
-`createPlayerRenderer({ getState, useCases: { playerUC } })` → `{ render, showXpFeedback }`
+`createPlayerRenderer({ getState, useCases: { playerUC }, onNameChange })` → `{ render, showXpFeedback }`
 - Desenha `#player-card` no Início (classe, nível, barra de XP) e a edição do nome no próprio cartão.
+- `onNameChange` (F3): chamado depois de salvar um nome novo. `main.js` o liga a `_renderInicioGreeting`, então a saudação muda na hora. Testes: `tests/e2e/player-name.e2e.mjs`.
 
 ### waterRenderer.js
 `createWaterRenderer({ habitUC, config, containerId })` → `{ render, openSettings, closeSettings }`

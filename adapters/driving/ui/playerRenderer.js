@@ -3,9 +3,11 @@ import { XP_CONFIG }                      from '../../../shared/constants.js';
 import { esc }                            from '../../../shared/utils.js';
 
 /**
- * @param {{ getState, useCases: { playerUC } }} ctx
+ * @param {{ getState, useCases: { playerUC }, onNameChange?: () => void }} ctx
+ *   onNameChange (F3): chamado depois de salvar um nome novo, para quem mostra
+ *   o nome fora do cartão (a saudação do Início) atualizar na hora.
  */
-export function createPlayerRenderer({ getState, useCases: { playerUC } }) {
+export function createPlayerRenderer({ getState, useCases: { playerUC }, onNameChange }) {
 
   function render() {
     const el = document.getElementById('player-card');
@@ -71,6 +73,7 @@ export function createPlayerRenderer({ getState, useCases: { playerUC } }) {
         const val = input.value.trim() || current;
         playerUC.setName(val);
         nameEl.textContent = getState().player.name;
+        onNameChange?.();
       }
       nameEl.addEventListener('click', _startNameEdit);
     });
