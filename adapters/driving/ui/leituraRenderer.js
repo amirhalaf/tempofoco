@@ -80,7 +80,7 @@ export function createLeituraRenderer({ habitUC, config, bookUC, containerId = '
       </div>
       <div class="wh-custom-row">
         <input type="number" id="leitura-custom-amt" class="wh-custom-input"
-          min="1" max="2000" placeholder="ex: 15"
+          min="1" max="${config.manualMax}" step="1" inputmode="numeric" placeholder="ex: 15"
           onkeydown="if(event.key==='Enter'){event.preventDefault();leituraAddManual()}"/>
         <span class="wh-custom-unit">${config.unit}</span>
         <button class="btn btn-primary btn-sm wh-custom-btn" onclick="leituraAddManual()">+</button>

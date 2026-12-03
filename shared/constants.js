@@ -17,6 +17,9 @@ export const XP_CONFIG = {
  * Configuração de cada hábito rastreado.
  * Novos hábitos adicionam uma entrada aqui — sem restructurar o storage.
  *
+ * manualMax / manualUnit (só Água e Leitura, F4): teto de um registro digitado
+ * à mão e a unidade usada nas mensagens (validateManualAmount).
+ *
  * --- Bônus de conclusão de missão (responsabilidade de claimReward) ---
  * xpBase  — XP base ao atingir a meta diária (1ª vez)
  * xpStep  — XP adicional a cada 3 dias de streak
@@ -36,6 +39,8 @@ export const HABIT_CONFIGS = {
     mode:       'amount',
     goalAmount: 2000,
     presets:    [250, 500, 1000],
+    manualMax:  5000,   // F4: teto de cada registro digitado à mão
+    manualUnit: 'ml',   // como a unidade aparece nas mensagens de validação
     storageKey: 'habit_water_v1',
     xpBase:     15,
     xpStep:     5,
@@ -52,6 +57,8 @@ export const HABIT_CONFIGS = {
     mode:       'amount',
     goalAmount: 20,
     presets:    [5, 10, 20],
+    manualMax:  2000,   // F4: teto de cada registro digitado à mão (Início e Biblioteca)
+    manualUnit: 'páginas',
     storageKey: 'habit_leitura_v1',
     xpBase:     15,
     xpStep:     5,

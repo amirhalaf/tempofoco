@@ -5299,6 +5299,55 @@ const asyncTests = [];
   });
 }
 
+// ── F4: validação do registro manual (água e leitura) ─────────────────────────
+{
+  console.log('\n[F4 — validateManualAmount]');
+  const { validateManualAmount } = await import('../domain/services/manualAmountValidator.js');
+  const WATER = { max: HABIT_CONFIGS.water.manualMax, unit: HABIT_CONFIGS.water.manualUnit };
+  const PAGES = { max: HABIT_CONFIGS.leitura.manualMax, unit: HABIT_CONFIGS.leitura.manualUnit };
+
+  test('F4: limites configurados — água 5.000 ml, leitura 2.000 páginas', () => {
+    assert.equal(WATER.max, 5000);
+    assert.equal(PAGES.max, 2000);
+  });
+
+  test('F4: inteiros dentro do limite são aceitos, inclusive o próprio limite', () => {
+    assert.deepEqual(validateManualAmount('1', WATER), { ok: true, value: 1 });
+    assert.deepEqual(validateManualAmount(' 300 ', WATER), { ok: true, value: 300 });
+    assert.deepEqual(validateManualAmount('5000', WATER), { ok: true, value: 5000 });
+    assert.deepEqual(validateManualAmount('2000', PAGES), { ok: true, value: 2000 });
+  });
+
+  test('F4: cada recusa tem o motivo e uma mensagem clara', () => {
+    const reason = (raw, o = WATER, extra = {}) => validateManualAmount(raw, { ...o, ...extra });
+    assert.equal(reason('').reason, 'empty');
+    assert.equal(reason('   ').reason, 'empty');
+    assert.equal(reason(null).reason, 'empty');
+    assert.equal(reason('', WATER, { badInput: true }).reason, 'format', 'campo com texto que não é número');
+    assert.equal(reason('abc').reason, 'format');
+    assert.equal(reason('2.5').reason, 'decimal');
+    assert.equal(reason('2,5').reason, 'decimal', 'vírgula conta como decimal, não vira 25');
+    assert.equal(reason('0').reason, 'min');
+    assert.equal(reason('-50').reason, 'min');
+    assert.equal(reason('-0.5').reason, 'decimal');
+    assert.equal(reason('5001').reason, 'max');
+    assert.equal(reason('2001', PAGES).reason, 'max');
+    assert.match(reason('5001').message, /5\.000 ml/);
+    assert.match(reason('2001', PAGES).message, /2\.000 páginas/);
+    assert.match(reason('2.5', PAGES).message, /inteiro de páginas/);
+    assert.match(reason('').message, /ml/);
+    for (const raw of ['', 'abc', '2.5', '0', '5001']) assert.equal(reason(raw).ok, false);
+  });
+
+  test('F4: decimal nunca é truncado em silêncio (nem quando arredondaria para um valor válido)', () => {
+    for (const raw of ['300.4', '300.9', '1.0001']) {
+      const r = validateManualAmount(raw, WATER);
+      assert.equal(r.ok, false, raw);
+      assert.equal('value' in r, false);
+    }
+  });
+}
+
 // ── Testes assíncronos (backup, Etapa 3), em sequência, no mesmo placar ─────
 console.log('\n[Etapa 3 — backup local (buildBackup / verifyBackup / exportador)]');
 for (const [name, fn] of asyncTests) {

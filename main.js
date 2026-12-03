@@ -5,6 +5,7 @@
 import { fmtD, raiseUidFloor, esc, newId } from './shared/index.js';
 import { calcTodayAmount, sessionHabitDate } from './domain/services/habitStreakCalculator.js';
 import { calcPagesToApply }              from './domain/services/bookProgressCalculator.js';
+import { validateManualAmount }          from './domain/services/manualAmountValidator.js';
 import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
 import { createPlayer, PLAYER_CLASSES } from './domain/index.js';
 import { resolveScope, scopedKey }      from './domain/services/storageScope.js';
@@ -658,12 +659,28 @@ window.habitAddManual = (habitId) => {
   if (input) input.value = '';
 };
 
+// F4: registro digitado à mão (água e leitura). Valor inválido → aviso, nada
+// é gravado nem redesenhado, e o que foi digitado fica no campo para corrigir.
+function _readManualAmount(input, cfg) {
+  const r = validateManualAmount(input?.value ?? '', {
+    max: cfg.manualMax, unit: cfg.manualUnit, badInput: input?.validity?.badInput === true,
+  });
+  if (!r.ok) {
+    notifier.notify(r.message, 'err');
+    input?.setAttribute('aria-invalid', 'true');
+    input?.focus();
+    return null;
+  }
+  input?.removeAttribute('aria-invalid');
+  return r.value;
+}
+
 // ── Ofensiva da Água ──────────────────────────────────────────────────────────
 window.waterAdd = (amount) => { waterUC.addAmount(amount); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
 window.waterAddManual = (inputId) => {
   const input = document.getElementById(inputId);
-  const amount = parseInt(input?.value, 10);
-  if (!amount || amount <= 0) return;
+  const amount = _readManualAmount(input, HABIT_CONFIGS.water);
+  if (amount === null) return;
   waterUC.addAmount(amount);
   if (input) input.value = '';
   _renderSaudeIfActive();
@@ -687,8 +704,8 @@ window.leituraAdd = (amount) => {
 };
 window.leituraAddManual = () => {
   const input  = document.getElementById('leitura-custom-amt');
-  const amount = parseInt(input?.value, 10);
-  if (!amount || amount <= 0) return;
+  const amount = _readManualAmount(input, HABIT_CONFIGS.leitura);
+  if (amount === null) return;
   leituraUC.addAmount(amount);
   if (input) input.value = '';
   _renderInicioHabitsIfActive();
@@ -828,8 +845,8 @@ window.bibSetRating = (bookId, stars) => {
 };
 window.bibAddPagesManual = (bookId) => {
   const input = document.getElementById(`bib-pages-${bookId}`);
-  const pages = parseInt(input?.value, 10);
-  if (!pages || pages <= 0) return;
+  const pages = _readManualAmount(input, HABIT_CONFIGS.leitura);
+  if (pages === null) return;
   window.bibAddPages(bookId, pages);
   if (input) input.value = '';
 };

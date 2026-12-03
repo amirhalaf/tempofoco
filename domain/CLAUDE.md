@@ -124,6 +124,12 @@ Puro, só leitura — deriva tudo de sessões `finalizado` já persistidas (nenh
 - Sessão `em_andamento` (inclusive reaberta pra correção) não entra em nenhuma estatística — `workoutProgressUseCases.getExerciseStats` sinaliza isso via `hasActiveEdit`, sem esconder o motivo.
 - Exercício arquivado ou excluído do catálogo continua navegável no histórico — a lista de exercícios com histórico (`getExercisesWithHistory`, no use case) é derivada das PRÓPRIAS sessões, não do catálogo ativo.
 
+**Registro manual de água e leitura (F4)** (`manualAmountValidator.js`)
+- `validateManualAmount(raw, { max, unit, badInput })` → `{ ok:true, value }` ou `{ ok:false, reason, message }`. Motivos: `empty`, `format`, `decimal`, `min` (zero ou negativo), `max`.
+- Decimal é recusado, nunca truncado (`"2.5"` e `"2,5"` não viram 2 nem 25).
+- Tetos por registro em `HABIT_CONFIGS` (`manualMax`/`manualUnit`): água 5.000 ml, leitura 2.000 páginas (campo do Início e do livro na Biblioteca). Os botões de valor pronto não passam por aqui.
+- Em `main.js` (`_readManualAmount`): recusa → aviso de erro, `aria-invalid`, nada gravado nem redesenhado, o valor digitado fica no campo. Testes: `tests/e2e/manual-limits.e2e.mjs`.
+
 **Regra #25 — Ofensiva calculada a partir dos dias concluídos (Etapa 6, D4)** (`domain/services/habitStreakCalculator.js` / `application/useCases/habitUseCases.js`)
 - **Fonte de verdade:** `completedDates` de cada hábito (o registro de cada resgate: `claimReward` grava hoje, `claimForDate` grava o dia da sessão da Academia). Contam só datas com evidência (`evidencedDays`): data de calendário real `YYYY-MM-DD`, até hoje; repetidas contam uma vez; futuras e inválidas ficam fora. Nunca se inventa um dia concluído.
 - **Fórmula** (`deriveStreak(data, today)`, pura; `today` = `fmtD` local, Regra #20):

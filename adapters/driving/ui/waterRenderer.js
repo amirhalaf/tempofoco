@@ -148,7 +148,7 @@ export function createWaterRenderer({ habitUC, config, containerId = 'water-card
       </div>
       <div class="wh-custom-row">
         <input type="number" id="${customInputId}" class="wh-custom-input"
-          min="1" max="99999" placeholder="ex: 300"
+          min="1" max="${config.manualMax}" step="1" inputmode="numeric" placeholder="ex: 300"
           onkeydown="if(event.key==='Enter'){event.preventDefault();waterAddManual('${jsArg(customInputId)}')}"/>
         <span class="wh-custom-unit">${config.unit}</span>
         <button class="btn btn-primary btn-sm wh-custom-btn" onclick="waterAddManual('${jsArg(customInputId)}')">Adicionar</button>

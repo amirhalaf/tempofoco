@@ -671,7 +671,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
         </div>
         <div class="wh-custom-row">
           <input type="number" id="bib-pages-${esc(book.id)}" class="wh-custom-input"
-            min="1" placeholder="ex: 15"
+            min="1" max="${habitConfig.manualMax}" step="1" inputmode="numeric" placeholder="ex: 15"
             onkeydown="if(event.key==='Enter'){bibAddPagesManual('${jsArg(book.id)}');event.preventDefault()}"/>
           <span class="wh-custom-unit">pág</span>
           <button class="btn btn-primary btn-sm" onclick="bibAddPagesManual('${jsArg(book.id)}')">Adicionar</button>
