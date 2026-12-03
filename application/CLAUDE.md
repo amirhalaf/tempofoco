@@ -29,8 +29,9 @@ uc.doSomething(params); // carrega do repositório, aplica o domínio e grava
 
 ### xpLedgerUseCases.js (Etapa 5, Regra #24)
 `makeXpLedgerUseCases({ ledgerRepository, stateRepository, readStateText, getState, setState, readPaidSources, notifier, now?, newId })` → `{ boot, refresh, isActive, getStatus, grant, preview, confirm }`
-- `boot()` no `init()`: decide o modo (`pending` `initial`/`reconcile`, `active`, `blocked`); ativo → nível/XP do estado vêm do livro-razão, e uma cópia atrasada é regravada (única gravação possível no boot).
-- `preview()` só lê: proposta (D14), marcadores novos, diferença e `fingerprint`. `confirm({ fingerprint, choice: 'adopt'|'keep', acknowledged })` → `{ ok:true, result }` | `{ ok:false, reason: 'not_pending'|'changed'|'invalid_choice'|'ack'|'save', inconsistent? }`.
+- `boot()` no `init()`: decide o modo (`pending` `initial`/`reconcile`, `active`, `blocked`); ativo → nível/XP do estado vêm do livro-razão, e uma cópia atrasada é regravada.
+- F5 (opção A): `pending`/`initial` sem nada a migrar (total 0, nenhuma mudança que peça revisão, nenhum marcador) → o boot cria o livro-razão pelo próprio `confirm` (`migration:initial` = 0, registro com `auto:true`), sem prévia. Só grava `xp_ledger_v1`; `sched_v2` não é tocado. Gravação recusada → segue `pending`. Qualquer outro caso continua pedindo a prévia.
+- `preview()` só lê: proposta (D14), marcadores novos, diferença e `fingerprint`. `confirm({ fingerprint, choice: 'adopt'|'keep', acknowledged, auto? })` → `{ ok:true, result }` | `{ ok:false, reason: 'not_pending'|'changed'|'invalid_choice'|'ack'|'save', inconsistent? }`.
 - `grant(entries)` relê o livro-razão a cada chamada; ordem livro-razão → cópia, com volta do livro-razão se a cópia falhar.
 - `readStateText` lê o texto bruto de `sched_v2` (para distinguir ausente de ilegível); `readPaidSources` devolve `{ habits: [{id, data}], books }`, lido só na prévia.
 

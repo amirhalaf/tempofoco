@@ -1,6 +1,7 @@
 // Etapa 5 (contas e sincronização) — livro-razão local de XP (Regra #24).
-// Nada migra sozinho: o boot não grava, a prévia mostra atual × proposto e
-// só a confirmação cria `xp_ledger_v1`. Depois disso cada recompensa vira um
+// Com dados antigos, nada migra sozinho: o boot não grava, a prévia mostra
+// atual × proposto e só a confirmação cria `xp_ledger_v1`. Sem nada a migrar
+// (perfil novo, F5) ele nasce zerado no boot. Depois cada recompensa vira um
 // evento com chave — a mesma chave nunca paga duas vezes — e
 // sched_v2.player continua gravado como cópia calculada.
 import assert from 'node:assert/strict';
@@ -286,6 +287,109 @@ await test('livro-razão ilegível: fica como está, Configurações explica e o
   await page.click('#inicio-water-card .wh-claim-btn');
   assert.ok(totalXp((await readLs(page, 'sched_v2')).player) > xp, 'XP concedido no modo antigo');
   assert.equal(await page.evaluate(() => localStorage.getItem('xp_ledger_v1')), '{quebrado', 'nunca regravado');
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
+// ── F5 (opção A): sem nada para migrar, o livro-razão nasce no boot, sem prévia ──
+const NEW_PLAYER = { name: 'Ana', playerClass: 'mago', level: 1, xp: 0, hasChosenClass: true };
+const assertAutoLedger = (led) => {
+  assert.deepEqual(led.events.map(e => [e.key, e.amount, e.source]), [['migration:initial', 0, 'migration']]);
+  assert.equal(led.migrations.length, 1);
+  assert.deepEqual([led.migrations[0].kind, led.migrations[0].auto, led.migrations[0].markers], ['initial', true, 0]);
+};
+
+await test('F5 — perfil novo: livro-razão criado no boot, sem aviso nem prévia; XP ganho vira evento, uma vez só', async () => {
+  const o = await openApp({ theme: 'dark' }); const { page } = o;
+  assertAutoLedger(await ledgerOf(page));
+  assert.equal(await page.evaluate(() => localStorage.getItem('sched_v2')), null, 'jogador não é gravado pelo livro-razão');
+  await page.click('#class-picker-modal .class-option:has-text("Guerreiro")');
+  assert.equal(await page.isVisible('#inicio-xpmig-banner'), false, 'sem aviso de revisão no Início');
+
+  await fillWater(page);
+  await page.click('#inicio-water-card .wh-claim-btn');
+  const led = await ledgerOf(page);
+  const player = (await readLs(page, 'sched_v2')).player;
+  assert.ok(sum(led) > 0, 'XP ganho entra no livro-razão');
+  assert.equal(sum(led), totalXp(player), 'cópia em sched_v2 bate com o livro-razão');
+  assert.equal(new Set(led.events.map(e => e.key)).size, led.events.length, 'nenhuma chave repetida');
+  assert.equal(led.events.filter(e => e.source === 'migration').length, 1);
+
+  const after = await snapshot(page);
+  await reload(page);
+  assert.deepEqual(await snapshot(page), after, 'recarregar não grava nem migra de novo');
+  assert.equal(await page.isVisible('#inicio-xpmig-banner'), false);
+  await nav(page, 'config');
+  assert.equal(await page.isVisible('[data-xpmig-status="active"]'), true);
+  assert.equal(await page.locator('#xpmig-box button:has-text("Revisar migração")').count(), 0);
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
+await test('F5 — jogador nível 1 sem XP e sem recompensa paga: livro-razão automático, sched_v2 byte a byte igual', async () => {
+  const o = await openApp({ theme: 'dark', sched_v2: { player: NEW_PLAYER } }); const { page } = o;
+  assertAutoLedger(await ledgerOf(page));
+  assert.equal(await page.evaluate(() => localStorage.getItem('sched_v2')), JSON.stringify({ player: NEW_PLAYER }));
+  assert.equal(await page.isVisible('#inicio-xpmig-banner'), false);
+  assert.match(await xpLabel(page), /^0\s*\/\s*100/);
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
+for (const [name, storage] of [
+  ['com XP', { sched_v2: { player: { ...NEW_PLAYER, xp: 40 } } }],
+  ['em nível acima de 1', { sched_v2: { player: { ...NEW_PLAYER, level: 2 } } }],
+  ['com dado a corrigir (XP negativo)', { sched_v2: { player: { ...NEW_PLAYER, xp: -5 } } }],
+  ['sem XP mas com missão já resgatada', {
+    sched_v2: { player: NEW_PLAYER },
+    habit_water_v1: { logs: [], streak: 1, bestStreak: 1, lastCompletedDate: '2026-11-15', claimedDate: '2026-11-15', completedDates: ['2026-11-15'] },
+  }],
+]) {
+  await test(`F5 — jogador ${name}: continua pedindo revisão; nada é gravado no boot`, async () => {
+    const o = await openApp({ theme: 'dark', ...storage }); const { page } = o;
+    const before = await snapshot(page);
+    assert.equal(before.xp_ledger_v1, undefined, 'livro-razão não é criado sozinho');
+    assert.equal(before.sched_v2, JSON.stringify(storage.sched_v2), 'jogador intacto');
+    assert.equal(await page.isVisible('#inicio-xpmig-banner'), true);
+    await nav(page, 'config');
+    assert.equal(await page.isVisible('[data-xpmig-status="pending"]'), true);
+    assert.deepEqual(o.errors, []);
+    await o.ctx.close();
+  });
+}
+
+await test('F5 — jogador com XP: a migração confirmada preserva o total exato, com um único evento de migração', async () => {
+  const player = { ...NEW_PLAYER, level: 3, xp: 120 };
+  const o = await openApp({ theme: 'dark', sched_v2: { player } }); const { page } = o;
+  await migrate(page);
+  const led = await ledgerOf(page);
+  assert.equal(sum(led), totalXp(player));
+  assert.deepEqual(led.events.map(e => [e.key, e.amount]), [['migration:initial', totalXp(player)]]);
+  assert.equal(led.migrations[0].auto, undefined, 'confirmada pelo usuário, não automática');
+  assert.equal(await page.evaluate(() => localStorage.getItem('sched_v2')), JSON.stringify({ player }), 'nível e XP intactos');
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
+await test('F5 — perfil novo com o livro-razão recusado pelo navegador: segue no modo antigo, sem erro; com XP ganho, depois pede revisão', async () => {
+  const o = await openApp({ theme: 'dark' }, { initScript: () => {
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (k === 'xp_ledger_v1' && !sessionStorage.getItem('__ledgerOk')) throw new DOMException('cheio', 'QuotaExceededError');
+      return orig.call(this, k, v);
+    };
+  } });
+  const { page } = o;
+  assert.equal(await page.evaluate(() => localStorage.getItem('xp_ledger_v1')), null);
+  await page.click('#class-picker-modal .class-option:has-text("Mago")');
+  await page.locator('#inicio-water-card .wh-preset-btn').nth(0).click();
+  const xp = totalXp((await readLs(page, 'sched_v2')).player);
+  assert.ok(xp > 0, 'XP concedido no modo antigo');
+  await page.evaluate(() => sessionStorage.setItem('__ledgerOk', '1'));
+  await reload(page);
+  const led = await ledgerOf(page);
+  assert.equal(await page.isVisible('#inicio-xpmig-banner'), true, 'agora há XP a migrar: pede revisão');
+  assert.equal(led, null, 'com XP já ganho, não cria sozinho');
   assert.deepEqual(o.errors, []);
   await o.ctx.close();
 });

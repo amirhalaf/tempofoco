@@ -10,7 +10,9 @@ import {
  *  - 'pending' — ainda não migrado (`initial`), ou a cópia em sched_v2 mudou
  *    por fora depois da migração (`reconcile`). O XP continua funcionando
  *    EXATAMENTE como antes (direto em sched_v2.player) até o usuário revisar
- *    a prévia e confirmar. Nada é migrado sozinho.
+ *    a prévia e confirmar. Nada com XP, nível, correção ou recompensa paga é
+ *    migrado sozinho; só um perfil sem nada a migrar (F5) ganha o
+ *    livro-razão zerado no boot.
  *  - 'active'  — o XP é a soma do livro-razão; sched_v2.player.level/xp
  *    continua gravado como CÓPIA calculada (a versão anterior do app segue
  *    abrindo os mesmos dados).
@@ -77,14 +79,34 @@ export function makeXpLedgerUseCases({
    * corrigida (só nesse caso há gravação no boot).
    */
   function boot() {
-    const { status } = _compute();
+    let { status } = _compute();
     _status = status;
+    status = _autoMigrateIfNothingToMigrate(status);
     if (status.mode !== 'active') return status;
     const s = getState();
     const next = { ...s, player: { ...s.player, level: status.derived.level, xp: status.derived.xp } };
     if (status.copyBehind) stateRepository.save(next);   // falhou → corrige na próxima gravação
     setState(next);
     return status;
+  }
+
+  /**
+   * F5 (opção A): sem nada de antigo para migrar, o livro-razão é criado no
+   * boot, sem prévia. "Nada a migrar" = migração inicial pendente, total 0
+   * (nível 1, 0 XP, inclusive perfil sem jogador gravado), nenhuma mudança que
+   * peça revisão e nenhum marcador de recompensa já paga. Qualquer outra coisa
+   * — XP, nível > 1, dado a corrigir, recompensa paga — continua pedindo a
+   * prévia e a confirmação, como antes.
+   * Usa o mesmo caminho da confirmação (mesmo evento `migration:initial`, com
+   * valor 0, e registro em `migrations[]` com `auto:true`). Gravação recusada
+   * → segue pendente, como se nada tivesse acontecido (sched_v2 não é tocado).
+   */
+  function _autoMigrateIfNothingToMigrate(status) {
+    if (status.mode !== 'pending' || status.kind !== 'initial') return status;
+    const plan = preview();
+    if (!plan || plan.requiresAck || plan.proposal.target.total !== 0 || plan.markers.length > 0) return _status;
+    const r = confirm({ fingerprint: plan.fingerprint, choice: 'adopt', auto: true });
+    return r.ok ? _status : status;
   }
 
   function isActive() { return _status.mode === 'active'; }
@@ -177,7 +199,7 @@ export function makeXpLedgerUseCases({
    *   keep  — só na reconciliação: mantém o livro-razão e regrava a cópia a partir dele
    * @returns {{ ok:true, result:{level:number, xp:number} } | { ok:false, reason:string, inconsistent?:boolean }}
    */
-  function confirm({ fingerprint, choice = 'adopt', acknowledged = false } = {}) {
+  function confirm({ fingerprint, choice = 'adopt', acknowledged = false, auto = false } = {}) {
     const plan = preview();
     if (!plan) return { ok: false, reason: 'not_pending' };
     if (plan.fingerprint !== fingerprint) return { ok: false, reason: 'changed' };
@@ -211,6 +233,7 @@ export function makeXpLedgerUseCases({
       changes: choice === 'keep' ? [] : plan.proposal.changes,
       markers: plan.markers.length,
       acknowledged: !!acknowledged,
+      ...(auto ? { auto: true } : {}),   // F5: criado no boot, sem prévia (nada a migrar)
     };
     const next = { ...appended.ledger, migrations: [...base.migrations, record] };
     if (ledgerRepository.save(next) === false) { refresh(); return { ok: false, reason: 'save' }; }

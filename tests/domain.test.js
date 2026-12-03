@@ -4122,6 +4122,65 @@ console.log('\n[Etapa 5 — livro-razão de XP: conversão, eventos, migração,
     assert.equal(e.ledgerSaves, 0);
   });
 
+  // F5 (opção A): sem nada a migrar, o livro-razão nasce no boot, sem prévia.
+  test('F5: perfil sem jogador gravado → livro-razão zerado no boot, ativo; sched_v2 continua ausente', () => {
+    const e = env({ sched: null });
+    const st = e.ledgerUC.boot();
+    assert.equal(st.mode, 'active');
+    assert.deepEqual(e.ledger().events.map((x) => [x.key, x.amount, x.source]), [[L.MIGRATION_KEY, 0, 'migration']]);
+    assert.deepEqual([e.ledger().migrations[0].kind, e.ledger().migrations[0].auto, e.ledger().migrations[0].original], ['initial', true, null]);
+    assert.equal(e.stateSaves, 0);
+    assert.equal(e.schedData, null);
+    assert.equal(e.ledgerUC.preview(), null, 'nada pendente');
+    const r = e.playerUC.addXp(15, claim('water', '2026-11-16'));
+    assert.equal(r.gained, 15);
+    assert.equal(L.ledgerTotal(e.ledger()), 15);
+    assert.equal(e.playerUC.addXp(15, claim('water', '2026-11-16')).duplicate, true, 'a mesma chave não paga duas vezes');
+    assert.equal(L.ledgerTotal(e.ledger()), 15);
+  });
+
+  test('F5: jogador nível 1 com 0 XP, sem marcadores → automático; sched_v2 não é regravado', () => {
+    const e = env({ player: { ...ANA, level: 1, xp: 0 } });
+    const before = JSON.stringify(e.schedData);
+    assert.equal(e.ledgerUC.boot().mode, 'active');
+    assert.equal(e.stateSaves, 0);
+    assert.equal(JSON.stringify(e.schedData), before);
+    assert.equal(e.ledgerSaves, 1);
+    assert.equal(e.reboot().mode, 'active');
+    assert.equal(e.ledgerSaves, 1, 'reiniciar não migra de novo');
+    assert.equal(e.ledger().events.length, 1);
+  });
+
+  test('F5: XP, nível > 1, dado a corrigir ou recompensa paga → continua pendente, nada gravado', () => {
+    const paidDay = { habits: [{ id: 'water', data: { completedDates: ['2026-11-15'] } }], books: [] };
+    const paidBook = { habits: [], books: [{ id: '9', xpBonusClaimed: true }] };
+    for (const [name, opts] of [
+      ['XP', { player: { ...ANA, level: 1, xp: 10 } }],
+      ['nível', { player: { ...ANA, level: 2, xp: 0 } }],
+      ['XP negativo', { player: { ...ANA, level: 1, xp: -5 } }],
+      ['nível em texto', { player: { ...ANA, level: '1', xp: 0 } }],
+      ['missão paga', { player: { ...ANA, level: 1, xp: 0 }, paid: paidDay }],
+      ['livro pago', { player: { ...ANA, level: 1, xp: 0 }, paid: paidBook }],
+      ['jogador padrão (Etapa 5)', {}],
+    ]) {
+      const e = env(opts);
+      assert.deepEqual(e.ledgerUC.boot(), { mode: 'pending', kind: 'initial' }, name);
+      assert.equal(e.ledgerSaves + e.stateSaves, 0, name);
+      assert.equal(e.ledgerText, null, name);
+    }
+  });
+
+  test('F5: livro-razão recusado no boot → segue pendente (modo antigo), sched_v2 intacto, tenta de novo depois', () => {
+    const e = env({ player: { ...ANA, level: 1, xp: 0 } });
+    e.ledgerFailAll = true;
+    const before = JSON.stringify(e.schedData);
+    assert.deepEqual(e.ledgerUC.boot(), { mode: 'pending', kind: 'initial' });
+    assert.equal(e.ledgerText, null);
+    assert.equal(JSON.stringify(e.schedData), before);
+    e.ledgerFailAll = false;
+    assert.equal(e.reboot().mode, 'active');
+  });
+
   test('prévia é só leitura: não grava livro-razão nem sched_v2', () => {
     const e = env({ player: { ...ANA, xp: -30 } });
     e.ledgerUC.boot();

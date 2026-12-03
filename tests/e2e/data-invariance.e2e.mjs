@@ -5,7 +5,7 @@
 // corrompidos. As próximas etapas (UUID, livro-razão de XP, espaços de nomes,
 // sincronização) não podem quebrar isto sem uma mudança planejada.
 import assert from 'node:assert/strict';
-import { open, test, waitForApp } from './harness.mjs';
+import { open, readLs, test, waitForApp } from './harness.mjs';
 import { CLOCK, fullProfile, inMemoryOnlyRepairs, CORRUPT_VARIANTS } from './fixtures/profiles.mjs';
 
 const RUNTIME_KEYS = ['tf_owner'];   // gravada no boot pela trava de aba (Regra #23)
@@ -127,10 +127,15 @@ await test('correções só em memória (ofensiva vencida, data UTC antiga) não
   assert.deepEqual(errors, []);
 });
 
-await test('perfil vazio (primeiro acesso) não cria chave nenhuma além da trava de aba', async () => {
+// F5 (opção A): sem nada para migrar, o livro-razão de XP nasce zerado no
+// primeiro acesso. É a única chave criada além da trava de aba.
+await test('perfil vazio (primeiro acesso) só cria o livro-razão de XP zerado, além da trava de aba', async () => {
   const { ctx, page } = await open({ clock: CLOCK });
   const keys = Object.keys(await snapshot(page)).filter(k => !RUNTIME_KEYS.includes(k));
-  assert.deepEqual(keys, []);
+  assert.deepEqual(keys, ['xp_ledger_v1']);
+  const ledger = await readLs(page, 'xp_ledger_v1');
+  assert.deepEqual(ledger.events.map(e => [e.key, e.amount]), [['migration:initial', 0]]);
+  assert.equal(ledger.migrations[0].auto, true);
   await ctx.close();
 });
 

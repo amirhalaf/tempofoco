@@ -154,7 +154,8 @@ await test('conta nova: começa vazia, sem copiar nada do modo local (sem migra�
   assert.equal(created.player.level, 1);
   assert.deepEqual(Object.keys(created), ['player'], 'nenhum campo acadêmico antigo foi levado para a conta');
   assert.deepEqual(pick(after, isLocal), pick(before, isLocal), 'sched_v2 local (com os campos acadêmicos) e demais chaves byte a byte');
-  assert.deepEqual(Object.keys(pick(after, k => k.startsWith('acct:'))), ['acct:novo:sched_v2']);
+  // F5: o livro-razão zerado nasce dentro da conta (nada a migrar), nunca no modo local.
+  assert.deepEqual(Object.keys(pick(after, k => k.startsWith('acct:'))).sort(), ['acct:novo:sched_v2', 'acct:novo:xp_ledger_v1']);
   await assertOnlyAccount(o.page, 'novo');
   assert.deepEqual(o.errors, []);
   await o.ctx.close();
