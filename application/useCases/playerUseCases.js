@@ -54,9 +54,16 @@ export function makePlayerUseCases({ getState, setState, repository, notifier, x
     return _commit({ ...s, player: { ...s.player, name: trimmed } });
   }
 
+  /**
+   * Só as chaves próprias de PLAYER_CLASSES. `PLAYER_CLASSES[x]` sozinho
+   * aceitaria nomes herdados do Object (constructor, __proto__, toString…),
+   * que gravariam uma classe que o app não sabe mostrar.
+   */
+  const _isPlayerClass = (v) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(PLAYER_CLASSES, v);
+
   /** @returns {boolean} true se a classe foi gravada */
   function setClass(playerClass) {
-    if (!PLAYER_CLASSES[playerClass]) return false;
+    if (!_isPlayerClass(playerClass)) return false;
     const s = getState();
     return _commit({ ...s, player: { ...s.player, playerClass, hasChosenClass: true } });
   }
@@ -80,7 +87,7 @@ export function makePlayerUseCases({ getState, setState, repository, notifier, x
    */
   function completeOnboarding({ path, playerClass } = {}) {
     if (!isDevelopmentPath(path)) return false;
-    if (typeof playerClass !== 'string' || !Object.prototype.hasOwnProperty.call(PLAYER_CLASSES, playerClass)) return false;
+    if (!_isPlayerClass(playerClass)) return false;
     const s = getState();
     return _commit({ ...s, player: { ...s.player, focusPath: path, playerClass, hasChosenClass: true } });
   }

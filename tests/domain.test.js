@@ -3109,6 +3109,28 @@ console.log('\n[AUD-06 falhas de gravação / integridade do XP]');
     assert.equal(p.sched.data.player.name, 'Beatriz');
   });
 
+  test('setClass: recusa nomes herdados do Object e valores que não são classe, sem gravar nada', () => {
+    const p = playerCtx();
+    const before = clone(p.sched.data);
+    const bad = ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf', 'isPrototypeOf',
+      '', 'Mago', 'ladino', undefined, null, 1, true, {}, ['mago']];
+    for (const v of bad) assert.equal(p.playerUC.setClass(v), false, String(v));
+    assert.equal(p.sched.calls, 0, 'nenhuma tentativa de gravar');
+    assert.deepEqual(p.sched.data, before, 'gravado intacto');
+    assert.deepEqual(p.state().player, before.player, 'nada aplicado em memória');
+  });
+
+  test('setClass: as três classes continuam aceitas; só classe e hasChosenClass mudam', () => {
+    for (const cls of ['guerreiro', 'mago', 'arqueiro']) {
+      const p = playerCtx();
+      const before = clone(p.sched.data.player);
+      assert.equal(p.playerUC.setClass(cls), true, cls);
+      assert.equal(p.sched.calls, 1, `${cls}: uma gravação`);
+      assert.deepEqual(p.sched.data.player, { ...before, playerClass: cls, hasChosenClass: true }, cls);
+      assert.deepEqual(p.state().player, p.sched.data.player, `${cls}: memória igual ao gravado`);
+    }
+  });
+
   // ── Hábitos: adicionar quantidade ──────────────────────────────────────────
   test('addAmount: falha ao gravar o hábito não concede XP nem anuncia "+XP"', () => {
     const p = playerCtx();
