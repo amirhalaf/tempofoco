@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { open, test } from './harness.mjs';
+import { finishOnboarding, open, test } from './harness.mjs';
 import { CLOCK, fullProfile, LEGACY_ACADEMIC } from './fixtures/profiles.mjs';
 
 const ACTIVE = ['sched_v2', 'habit_water_v1', 'habit_leitura_v1', 'habit_academia_v1', 'habit_creatina_v1',
@@ -18,7 +18,7 @@ const snapshot = page => page.evaluate(() => Object.fromEntries(Array.from({ len
 async function openConfig(storage, opts = {}) {
   const o = await open({ storage, clock: CLOCK, ...opts });
   o.page.setDefaultTimeout(5000);
-  if (opts.chooseClass) await o.page.click('.class-option:has-text("Mago")');   // primeiro acesso: o seletor cobre a tela
+  if (opts.chooseClass) await finishOnboarding(o.page);   // primeiro acesso: o onboarding (O2) cobre a tela
   if (opts.viewport?.width < 769) await o.page.click('#menu-toggle');
   await o.page.click('#sidebar .nav-item[data-view="config"]');
   return o;

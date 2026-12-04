@@ -1,7 +1,7 @@
 // O sistema acadêmico saiu da interface: nada leva a ele, e quem tinha dados dele
 // abre o app normalmente, com esses dados intactos.
 import assert from 'node:assert/strict';
-import { open, readLs, test, waitForApp } from './harness.mjs';
+import { finishOnboarding, open, readLs, test, waitForApp } from './harness.mjs';
 
 const PLAYER = { name: 'Ana', playerClass: 'mago', level: 7, xp: 42, hasChosenClass: true };
 const VIEWS = {
@@ -48,7 +48,7 @@ await test('perfil novo: nada acadêmico é criado nem mostrado', async () => {
 
 await test('perfil sem nada salvo: escolher a classe grava só o jogador', async () => {
   const { ctx, page, errors } = await open();
-  await page.click('.class-option:has-text("Arqueiro")');
+  await finishOnboarding(page, { playerClass: 'arqueiro' });   // O2: primeiro acesso = onboarding
   await page.reload();
   await waitForApp(page, 'ready');
   const saved = await readLs(page, 'sched_v2');

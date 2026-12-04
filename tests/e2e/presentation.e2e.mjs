@@ -2,6 +2,7 @@
 // Perfil novo e isolado (contexto de navegador próprio, armazenamento vazio,
 // relógio fixo na noite da apresentação). Nada vem da internet. Cada passo
 // tem nome: se algo falhar, a mensagem diz em que ponto do roteiro.
+// Abertura (O2): onboarding — introdução, caminho e classe.
 //
 //  1. concluir um livro → +100 XP        5. resgatar uma missão → XP
 //  2. Estante da Meta Anual              6. trocar de classe
@@ -35,14 +36,19 @@ await test('roteiro da apresentação: livro, meta anual, ficha, treino, missão
     assert.equal(await page.isVisible('#inicio-xpmig-banner'), false);
   });
 
-  await step('F2 — primeira escolha de classe é obrigatória', async () => {
-    assert.ok(await page.isVisible('#class-picker-modal'));
-    assert.equal(await page.isVisible('#class-picker-cancel'), false);
+  await step('O2 — onboarding obrigatório: introdução, caminho da Inteligência e classe Mago (sugerida)', async () => {
+    assert.ok(await page.isVisible('#onboarding-modal'));
+    assert.equal(await page.isVisible('#class-picker-modal'), false, 'o seletor antigo não abre');
     await page.keyboard.press('Escape');
-    assert.ok(await page.isVisible('#class-picker-modal'), 'Esc não fecha na primeira escolha');
-    await page.click('#class-picker-modal .class-option:has-text("Mago")');
-    assert.equal(await page.isVisible('#class-picker-modal'), false);
-    assert.equal((await player()).playerClass, 'mago');
+    assert.ok(await page.isVisible('#onboarding-modal'), 'Esc não fecha na primeira escolha');
+    await page.click('#onboarding-modal .onb-start');
+    assert.match(await page.textContent('#onboarding-modal .onb-note'), /Todas as áreas do TempoFoco continuam liberadas/);
+    await page.click('#onboarding-modal .onb-path[data-path="inteligencia"]');
+    assert.equal(await page.getAttribute('#onboarding-modal .onb-class.is-suggested', 'data-class'), 'mago');
+    await page.click('#onboarding-modal .onb-class[data-class="mago"]');
+    assert.equal(await page.isVisible('#onboarding-modal'), false);
+    const p = await player();
+    assert.deepEqual([p.playerClass, p.focusPath, p.level, p.xp], ['mago', 'inteligencia', 1, 0]);
   });
 
   // ── 1. Livro concluído → +100 XP ───────────────────────────────────────────
@@ -192,6 +198,8 @@ await test('roteiro da apresentação: livro, meta anual, ficha, treino, missão
     assert.deepEqual([p.name, p.playerClass, p.level, p.xp], [before.name, 'guerreiro', before.level, before.xp]);
     assert.match(await page.locator('#inicio-greeting').innerText(), /, Ana Souza$/);
     assert.equal(await page.isVisible('#class-picker-modal'), false);
+    assert.equal(await page.isVisible('#onboarding-modal'), false, 'onboarding não volta');
+    assert.equal(p.focusPath, 'inteligencia', 'caminho mantido depois de trocar a classe');
     assert.equal(await page.isVisible('#inicio-xpmig-banner'), false);
     const led = await ledger();
     assert.equal(ledgerSum(led), totalXp(p), 'XP do personagem = soma do livro-razão');

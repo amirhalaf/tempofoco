@@ -269,6 +269,19 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .class-option-icon{font-size:1.7rem;line-height:1;flex-shrink:0}
 .class-option-name{font-weight:700;font-size:.9rem;display:block;margin-bottom:3px}
 .class-option-motto{font-size:.74rem;color:var(--muted);display:block}
+/* Onboarding RPG (O2): reaproveita .class-option para caminhos e classes */
+.onboarding{max-width:500px;max-height:calc(100vh - 28px);overflow-y:auto}
+.onboarding h3{margin:0 0 6px;font-size:1.15rem}
+.onboarding p{font-size:.84rem;margin-bottom:14px}
+.onb-crest{font-size:2.4rem;line-height:1;margin-bottom:10px}
+.onb-kicker{font-size:.7rem!important;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--primary)!important;margin-bottom:6px!important}
+.onb-start{width:100%;margin-top:4px}
+.onb-paths,.onb-classes{margin-bottom:14px}
+.onb-path[aria-pressed="true"],.onb-class.is-suggested{border-color:var(--opt-color,var(--primary));background:rgba(255,255,255,.07)}
+.onb-hint{display:block;margin-top:4px;font-size:.7rem;font-weight:600;color:var(--opt-color,var(--primary))}
+.onb-badge{margin-left:auto;flex-shrink:0;font-size:.68rem;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--opt-color,var(--primary));color:#fff;white-space:nowrap}
+.onb-note{background:rgba(39,174,96,.1);border:1px solid rgba(39,174,96,.32);border-radius:var(--r-sm);padding:10px 12px;color:var(--text)!important;font-size:.78rem!important}
+.onb-actions{display:flex;justify-content:flex-start;gap:8px}
 
 /* ── Modal ── */
 .overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);backdrop-filter:blur(6px);z-index:100;align-items:center;justify-content:center;padding:14px}

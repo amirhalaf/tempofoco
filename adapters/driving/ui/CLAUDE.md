@@ -70,7 +70,16 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 - Look: gold body, dark-brown outline and one detail in the class color. That color and the label come from `PLAYER_CLASSES`, never duplicated. Mago = hat, Guerreiro = sword, Arqueiro = bow. If `hasChosenClass` is false, it shows a neutral shield.
 - Accessible: `role="img"` + `aria-label` ("Classe: Mago"). Each call generates unique gradient ids.
 - `main.js` calls it on boot and in `window.selectClass`.
-- Seletor de classe (F2, em `main.js` + `#class-picker-modal`): na troca (`hasChosenClass` true) aparece "Cancelar", e Esc ou clique no fundo fecham sem mudar a classe. Na primeira escolha nada disso funciona: escolher é obrigatório. Testes: `tests/e2e/class-picker.e2e.mjs`.
+- Seletor de classe (F2, em `main.js` + `#class-picker-modal`): na troca (`hasChosenClass` true) aparece "Cancelar", e Esc ou clique no fundo fecham sem mudar a classe. Desde a O2 o `init()` não o abre mais: a primeira escolha é feita no onboarding (abaixo). Se for aberto sem classe escolhida, continua sem Cancelar. Testes: `tests/e2e/class-picker.e2e.mjs`.
+
+### onboardingRenderer.js (O2 — Onboarding RPG)
+`createOnboardingRenderer({ useCases: { playerUC }, onComplete? })` → `{ open, close, isOpen, start, choosePath, back, chooseClass }`
+- Modal `#onboarding-modal` / `#onboarding-body` (`role="dialog"`), aberto pelo `init()` só quando `hasChosenClass` é false. Quem já tem classe nunca o vê, e ele nem é desenhado.
+- Três telas (`data-step`): `intro` → `path` (os três `DEVELOPMENT_PATHS`, com o aviso de que nada fica bloqueado) → `class` (as três classes, com a `suggestedClass` do caminho destacada e o selo "Sugerida"; qualquer uma pode ser escolhida). "Voltar" anda uma tela para trás e mantém o caminho marcado (`aria-pressed`).
+- Obrigatório: sem fechar; Esc e clique fora não fazem nada. O foco vai para o botão útil de cada tela (a sugerida, na de classe).
+- Nada é gravado até a classe: `chooseClass` chama `playerUC.completeOnboarding({ path, playerClass })` (uma gravação só). Falha de gravação ou armazenamento bloqueado: aviso central, nada aplicado, o modal fecha (não prende) e volta no próximo carregamento.
+- Handlers em `main.js`: `onbStart`, `onbChoosePath`, `onbBack`, `onbChooseClass`. Reaproveita o visual de `.class-option`; cores dos caminhos só na apresentação (`PATH_COLORS`).
+- Testes: `tests/e2e/onboarding.e2e.mjs`; nos testes que começam num perfil sem classe, `finishOnboarding(page, { path, playerClass })` do `harness.mjs`.
 
 ### readingViewController.js
 `createReadingViewController({ bookUC, habitUC, habitConfig, reviewUC, readingHistoryUC })`

@@ -9,7 +9,7 @@
 //  - sessão ilegível: o app não abre e nada é gravado;
 //  - zero rede nos dois modos.
 import assert from 'node:assert/strict';
-import { open, test, waitForApp } from './harness.mjs';
+import { finishOnboarding, open, test, waitForApp } from './harness.mjs';
 import { CLOCK, fullProfile } from './fixtures/profiles.mjs';
 
 const A = '3f2a9c1e-0b7d-4e55-9a1f-2c4d6e8f0a1b';
@@ -146,8 +146,8 @@ await test('modo conta (simulado): lê e grava só acct:<id>:*; nenhuma chave lo
 await test('conta nova: começa vazia, sem copiar nada do modo local (sem migração automática); dados antigos intactos', async () => {
   const o = await boot(fullProfile(), { session: { accountId: 'novo' } });
   const before = await allStorage(o.page);
-  assert.ok(await o.page.locator('#class-picker-modal').isVisible(), 'conta sem jogador escolhe a classe');
-  await o.page.click('.class-option:has-text("Guerreiro")');
+  assert.ok(await o.page.locator('#onboarding-modal').isVisible(), 'conta sem jogador passa pelo onboarding (O2)');
+  await finishOnboarding(o.page, { playerClass: 'guerreiro' });
   const after = await allStorage(o.page);
   const created = JSON.parse(after['acct:novo:sched_v2']);
   assert.equal(created.player.playerClass, 'guerreiro');

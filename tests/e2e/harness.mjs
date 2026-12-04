@@ -115,6 +115,16 @@ export async function waitForApp(page, state) {
   );
 }
 
+/**
+ * O2 — percorre o onboarding do primeiro acesso pela interface: introdução →
+ * caminho → classe. Usado pelos testes que começam num perfil sem classe.
+ */
+export async function finishOnboarding(page, { path = 'equilibrio', playerClass = 'mago' } = {}) {
+  await page.click('#onboarding-modal .onb-start');
+  await page.click(`#onboarding-modal .onb-path[data-path="${path}"]`);
+  await page.click(`#onboarding-modal .onb-class[data-class="${playerClass}"]`);
+}
+
 /** Lê e desserializa uma chave do localStorage da página. */
 export const readLs = (page, key) => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? 'null'), key);
 

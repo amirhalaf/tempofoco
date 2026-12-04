@@ -1,7 +1,8 @@
 // F2 — Seletor de classe: na troca dá para desistir (Cancelar, Esc, clique fora)
-// sem mudar a classe; na primeira escolha ele continua obrigatório.
+// sem mudar a classe. A primeira escolha, obrigatória, passou para o
+// onboarding (O2, tests/e2e/onboarding.e2e.mjs).
 import assert from 'node:assert/strict';
-import { open, readLs, test } from './harness.mjs';
+import { finishOnboarding, open, readLs, test } from './harness.mjs';
 
 const PLAYER = { sched_v2: { player: { name: 'Ana', playerClass: 'mago', level: 1, xp: 0, hasChosenClass: true } } };
 const MODAL = '#class-picker-modal';
@@ -14,16 +15,20 @@ const clickOutside = async (page) => {
   await page.mouse.click(vp.width - 5, vp.height - 5);
 };
 
-await test('primeira escolha: sem Cancelar; Esc e clique fora não fecham', async () => {
+// O2: a primeira escolha agora é feita no onboarding (introdução → caminho →
+// classe), que continua obrigatório; este seletor fica só para a troca.
+await test('primeira escolha: vem pelo onboarding obrigatório (Esc e clique fora não fecham); o seletor não abre', async () => {
   const { ctx, page, errors } = await open({ storage: { theme: 'dark' } });
   const modal = page.locator(MODAL);
-  assert.ok(await modal.isVisible(), 'abre sozinho para quem não tem classe');
-  assert.equal(await page.locator(CANCEL).isVisible(), false, 'sem botão Cancelar');
+  const onboarding = page.locator('#onboarding-modal');
+  assert.equal(await modal.isVisible(), false, 'o seletor não abre no primeiro acesso');
+  assert.ok(await onboarding.isVisible(), 'o onboarding abre sozinho para quem não tem classe');
   await page.keyboard.press('Escape');
-  assert.ok(await modal.isVisible(), 'Esc não fecha');
+  assert.ok(await onboarding.isVisible(), 'Esc não fecha');
   await clickOutside(page);
-  assert.ok(await modal.isVisible(), 'clique fora não fecha');
-  await page.click(`${MODAL} .class-option:has-text("Guerreiro")`);
+  assert.ok(await onboarding.isVisible(), 'clique fora não fecha');
+  await finishOnboarding(page, { playerClass: 'guerreiro' });
+  assert.equal(await onboarding.isVisible(), false);
   assert.equal(await modal.isVisible(), false);
   assert.equal((await readLs(page, 'sched_v2')).player.playerClass, 'guerreiro');
   assert.deepEqual(errors, []);
@@ -65,7 +70,7 @@ await test('troca de classe: Cancelar, Esc e clique fora fecham sem mudar a clas
 
 await test('depois da primeira escolha, a troca já oferece Cancelar', async () => {
   const { ctx, page, errors } = await open({ storage: { theme: 'dark' } });
-  await page.click(`${MODAL} .class-option:has-text("Mago")`);
+  await finishOnboarding(page, { playerClass: 'mago' });
   await page.getByRole('button', { name: /Trocar classe/ }).first().click();
   assert.ok(await page.locator(CANCEL).isVisible(), 'Cancelar aparece na troca');
   await page.keyboard.press('Escape');

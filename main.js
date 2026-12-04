@@ -44,6 +44,7 @@ import {
   createSidebarController,
   createPlayerRenderer,
   createClassEmblemRenderer,
+  createOnboardingRenderer,
   installKeyboardActivation,
   createDiaryRenderer,
   createCalendarRenderer,
@@ -550,6 +551,19 @@ window.selectClass      = (cls) => {
   playerRend.render(); emblemRend.render();
   window.closeClassPicker();
 };
+
+// Onboarding RPG (O2): primeiro acesso = introdução → caminho → classe. Grava
+// caminho e classe juntos (completeOnboarding). Obrigatório: sem fechar, e Esc
+// ou clique fora não fazem nada. Se a gravação falhar, o aviso de erro aparece,
+// nada é aplicado e o modal fecha (não prende); ele volta no próximo carregamento.
+const onboardingRend = createOnboardingRenderer({
+  useCases:   { playerUC },
+  onComplete: () => { playerRend.render(); emblemRend.render(); },
+});
+window.onbStart       = ()    => onboardingRend.start();
+window.onbChoosePath  = (id)  => onboardingRend.choosePath(id);
+window.onbBack        = ()    => onboardingRend.back();
+window.onbChooseClass = (cls) => onboardingRend.chooseClass(cls);
 
 // Anotações
 window.diaryAdd        = () => { const ta = document.getElementById('diary-input'); diaryRend.addEntry(ta?.value || ''); if (ta) ta.value = ''; };
@@ -1255,7 +1269,9 @@ function init() {
   // Início é sempre a tela de pouso.
   emblemRend.render();
   window.navTo('dashboard');
-  if (!getState().player.hasChosenClass) window.openClassPicker();
+  // O2: quem ainda não escolheu classe passa pelo onboarding (caminho + classe);
+  // quem já escolheu nunca o vê. O seletor de classe fica só para a troca.
+  if (!getState().player.hasChosenClass) onboardingRend.open();
 }
 
 // ── Controle de aba (AUD-05) ─────────────────────────────────────────────────

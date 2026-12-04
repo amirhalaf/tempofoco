@@ -5,7 +5,7 @@
 // evento com chave — a mesma chave nunca paga duas vezes — e
 // sched_v2.player continua gravado como cópia calculada.
 import assert from 'node:assert/strict';
-import { open, readLs, test, totalXp, waitForApp } from './harness.mjs';
+import { finishOnboarding, open, readLs, test, totalXp, waitForApp } from './harness.mjs';
 import { CLOCK, TODAY, fullProfile, LEGACY_ACADEMIC } from './fixtures/profiles.mjs';
 
 const snapshot = page => page.evaluate(() => Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter(k => k !== 'tf_owner').map(k => [k, localStorage.getItem(k)])));
@@ -303,7 +303,7 @@ await test('F5 — perfil novo: livro-razão criado no boot, sem aviso nem prév
   const o = await openApp({ theme: 'dark' }); const { page } = o;
   assertAutoLedger(await ledgerOf(page));
   assert.equal(await page.evaluate(() => localStorage.getItem('sched_v2')), null, 'jogador não é gravado pelo livro-razão');
-  await page.click('#class-picker-modal .class-option:has-text("Guerreiro")');
+  await finishOnboarding(page, { playerClass: 'guerreiro' });   // O2
   assert.equal(await page.isVisible('#inicio-xpmig-banner'), false, 'sem aviso de revisão no Início');
 
   await fillWater(page);
@@ -381,7 +381,7 @@ await test('F5 — perfil novo com o livro-razão recusado pelo navegador: segue
   } });
   const { page } = o;
   assert.equal(await page.evaluate(() => localStorage.getItem('xp_ledger_v1')), null);
-  await page.click('#class-picker-modal .class-option:has-text("Mago")');
+  await finishOnboarding(page, { playerClass: 'mago' });   // O2
   await page.locator('#inicio-water-card .wh-preset-btn').nth(0).click();
   const xp = totalXp((await readLs(page, 'sched_v2')).player);
   assert.ok(xp > 0, 'XP concedido no modo antigo');

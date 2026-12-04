@@ -4,7 +4,7 @@
 // que a pessoa tinha digitado. Agora a unidade vem preenchida de verdade e uma
 // recusa por valor digitado mantém os campos.
 import assert from 'node:assert/strict';
-import { open, readLs, test } from './harness.mjs';
+import { finishOnboarding, open, readLs, test } from './harness.mjs';
 
 const PLAN_LB = {
   musculacao_fichas_v1: {
@@ -18,7 +18,7 @@ const PLAN_LB = {
 async function startFreeWorkout(storage) {
   const o = await open({ storage: { theme: 'dark', ...storage } });
   const { page } = o;
-  await page.getByRole('button', { name: /Guerreiro/ }).click();
+  await finishOnboarding(page, { playerClass: 'guerreiro' });   // O2: primeiro acesso = onboarding
   await page.click('#sidebar .nav-item[data-view="musculacao"]');
   await page.getByRole('button', { name: /Treino$/ }).click();
   return o;
