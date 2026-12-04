@@ -1,5 +1,6 @@
 import { PLAYER_CLASSES } from '../../domain/entities/player.js';
 import { applyXp }        from '../../domain/services/xpCalculator.js';
+import { isDevelopmentPath } from '../../domain/services/focusPath.js';
 import { newId }          from '../../shared/utils.js';
 
 /**
@@ -60,5 +61,29 @@ export function makePlayerUseCases({ getState, setState, repository, notifier, x
     return _commit({ ...s, player: { ...s.player, playerClass, hasChosenClass: true } });
   }
 
-  return { addXp, setName, setClass };
+  /**
+   * Caminho de desenvolvimento (O1). Só grava `focusPath`: XP, nível, classe,
+   * nome e o livro-razão ficam como estão.
+   * @returns {boolean} true se o caminho foi gravado
+   */
+  function setPath(path) {
+    if (!isDevelopmentPath(path)) return false;
+    const s = getState();
+    return _commit({ ...s, player: { ...s.player, focusPath: path } });
+  }
+
+  /**
+   * Fim do onboarding (O1): caminho e classe numa única gravação — nunca fica
+   * uma escolha pela metade. Só muda `focusPath`, `playerClass` e
+   * `hasChosenClass`; XP, nível, nome e o livro-razão ficam como estão.
+   * @returns {boolean} true se os dois foram gravados
+   */
+  function completeOnboarding({ path, playerClass } = {}) {
+    if (!isDevelopmentPath(path)) return false;
+    if (typeof playerClass !== 'string' || !Object.prototype.hasOwnProperty.call(PLAYER_CLASSES, playerClass)) return false;
+    const s = getState();
+    return _commit({ ...s, player: { ...s.player, focusPath: path, playerClass, hasChosenClass: true } });
+  }
+
+  return { addXp, setName, setClass, setPath, completeOnboarding };
 }

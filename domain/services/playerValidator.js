@@ -1,5 +1,6 @@
 import { PLAYER_CLASSES } from '../entities/player.js';
 import { XP_CONFIG }      from '../../shared/constants.js';
+import { isDevelopmentPath } from './focusPath.js';
 
 /**
  * Etapa 2c (contas e sincronização) — validação PURA do jogador gravado em
@@ -16,9 +17,13 @@ import { XP_CONFIG }      from '../../shared/constants.js';
  *    que o applyXp concatena; classe herdada do Object, que quebra o título).
  *  - 'info': campo ausente — jogador antigo; o app usa o padrão de
  *    createPlayer(). Não torna o jogador inválido.
+ *  - 'warning': valor estranho num campo opcional que o app sabe ignorar
+ *    (O1: `focusPath` desconhecido vale "não escolhido"). Não torna o jogador
+ *    inválido — nunca atrapalha backup nem migração do XP.
+ * `focusPath` ausente não gera aviso nenhum: é opcional (jogador antigo).
  * Campos desconhecidos (de versões antigas) são ignorados.
  *
- * @typedef {{ field: string, code: string, severity: 'error'|'info', value: * }} PlayerIssue
+ * @typedef {{ field: string, code: string, severity: 'error'|'warning'|'info', value: * }} PlayerIssue
  * @param {*} player  sched_v2.player como foi lido
  * @returns {{ valid: boolean, issues: PlayerIssue[] }}
  */
@@ -67,6 +72,11 @@ export function validatePlayer(player) {
   // ── escolha de classe ──
   if (!has('hasChosenClass')) add('hasChosenClass', 'missing', undefined, 'info');
   else if (typeof player.hasChosenClass !== 'boolean') add('hasChosenClass', 'not_boolean', player.hasChosenClass);
+
+  // ── caminho de desenvolvimento (O1): opcional; valor estranho só avisa ──
+  if (has('focusPath') && !isDevelopmentPath(player.focusPath)) {
+    add('focusPath', 'unknown_path', player.focusPath, 'warning');
+  }
 
   return { valid: !issues.some((i) => i.severity === 'error'), issues };
 }

@@ -4181,6 +4181,27 @@ console.log('\n[Etapa 5 — livro-razão de XP: conversão, eventos, migração,
     assert.equal(e.reboot().mode, 'active');
   });
 
+  // O1 (Onboarding RPG): caminho e onboarding nunca passam pelo livro-razão.
+  test('O1: setPath/completeOnboarding com livro-razão ativo não gravam no livro-razão nem mudam XP/nível', () => {
+    for (const [label, opts, migrate] of [['perfil novo (F5)', { sched: null }, false], ['jogador migrado nível 7', {}, true]]) {
+      const e = env(opts);
+      e.ledgerUC.boot();
+      if (migrate) assert.equal(e.migrate().ok, true, label);
+      assert.equal(e.ledgerUC.isActive(), true, label);
+      const ledgerBefore = e.ledgerText, ledgerSaves = e.ledgerSaves, shown = e.shown();
+      assert.equal(e.playerUC.setPath('saude'), true, label);
+      assert.equal(e.playerUC.completeOnboarding({ path: 'inteligencia', playerClass: 'guerreiro' }), true, label);
+      assert.equal(e.ledgerText, ledgerBefore, `${label}: livro-razão intacto`);
+      assert.equal(e.ledgerSaves, ledgerSaves, `${label}: nenhuma gravação no livro-razão`);
+      assert.deepEqual(e.shown(), shown, `${label}: nível/XP na tela`);
+      assert.deepEqual([e.schedData.player.level, e.schedData.player.xp], [shown.level, shown.xp], `${label}: cópia em sched_v2`);
+      assert.deepEqual([e.schedData.player.focusPath, e.schedData.player.playerClass, e.schedData.player.hasChosenClass], ['inteligencia', 'guerreiro', true], label);
+      assert.equal(e.reboot().mode, 'active', `${label}: recarregar`);
+      assert.deepEqual(e.shown(), shown, `${label}: nível/XP depois de recarregar`);
+      assert.equal(e.state.player.focusPath, 'inteligencia', `${label}: caminho depois de recarregar`);
+    }
+  });
+
   test('prévia é só leitura: não grava livro-razão nem sched_v2', () => {
     const e = env({ player: { ...ANA, xp: -30 } });
     e.ledgerUC.boot();
@@ -5419,6 +5440,205 @@ for (const [name, fn] of asyncTests) {
     console.error(`    ${err.message}`);
     failed++;
   }
+}
+
+// ── O1: Onboarding RPG — caminho de desenvolvimento (domínio e casos de uso) ─
+{
+  console.log('\n[O1 — caminho de desenvolvimento]');
+  const { DEVELOPMENT_PATHS, PLAYER_CLASSES } = await import('../domain/entities/player.js');
+  const { isDevelopmentPath, resolveFocusPath, orderByPath } = await import('../domain/services/focusPath.js');
+  const { makePlayerUseCases } = await import('../application/useCases/playerUseCases.js');
+
+  const PATHS = ['saude', 'inteligencia', 'equilibrio'];
+  const OLD = { name: 'Ana', playerClass: 'mago', level: 7, xp: 340, hasChosenClass: true };   // sem focusPath
+  const ids = (list) => list.map((x) => x.id);
+  // Ordem atual do app: cartões do Início, cartões laterais e missões diárias.
+  const NAV   = [{ id: 'biblioteca' }, { id: 'musculacao' }, { id: 'missoes' }, { id: 'saude' }];
+  const HABIT = [{ id: 'water' }, { id: 'leitura' }, { id: 'academia' }, { id: 'creatina' }];
+
+  /** sched_v2 falso: guarda o texto gravado; failAll faz toda gravação falhar. */
+  function ctx(player = OLD, { failAll = false } = {}) {
+    const c = { saves: 0, notes: [], failAll };
+    c.text = JSON.stringify({ player });
+    let state = { player: { ...createPlayer(), ...player } };      // como o init() carrega
+    const repository = { save: (s) => { c.saves++; if (c.failAll) return false; c.text = JSON.stringify(s); return true; } };
+    c.uc = makePlayerUseCases({ getState: () => state, setState: (n) => { state = n; }, repository, notifier: { notify: (m, t) => c.notes.push({ m, t }) } });
+    c.state = () => state;
+    c.saved = () => JSON.parse(c.text).player;
+    c.reload = () => { state = { player: { ...createPlayer(), ...c.saved() } }; };
+    return c;
+  }
+
+  test('DEVELOPMENT_PATHS: exatamente saude, inteligencia e equilibrio, congelados, com classe sugerida existente', () => {
+    assert.deepEqual(Object.keys(DEVELOPMENT_PATHS), PATHS);
+    assert.ok(Object.isFrozen(DEVELOPMENT_PATHS));
+    for (const id of PATHS) {
+      const p = DEVELOPMENT_PATHS[id];
+      assert.equal(p.id, id);
+      assert.ok(Object.isFrozen(p) && Object.isFrozen(p.priorities), id);
+      assert.ok(p.label && p.icon && p.description, id);
+      assert.ok(Object.prototype.hasOwnProperty.call(PLAYER_CLASSES, p.suggestedClass), id);
+    }
+    assert.deepEqual(DEVELOPMENT_PATHS.equilibrio.priorities, []);
+  });
+
+  test('isDevelopmentPath: aceita os três; recusa o resto, inclusive chaves herdadas', () => {
+    for (const id of PATHS) assert.equal(isDevelopmentPath(id), true, id);
+    for (const bad of [undefined, null, '', 'Saude', 'saúde', 'forca', 'constructor', 'toString', '__proto__', 1, true, {}, ['saude']]) {
+      assert.equal(isDevelopmentPath(bad), false, String(bad));
+    }
+  });
+
+  test('resolveFocusPath: gravado e válido → ele; ausente, inválido ou sem jogador → null', () => {
+    for (const id of PATHS) assert.equal(resolveFocusPath({ ...OLD, focusPath: id }), id);
+    for (const p of [OLD, createPlayer(), { ...OLD, focusPath: 'forca' }, { ...OLD, focusPath: null }, null, undefined, 'saude']) {
+      assert.equal(resolveFocusPath(p), null, JSON.stringify(p));
+    }
+  });
+
+  test('orderByPath: saude e inteligencia sobem as prioridades; equilibrio mantém a ordem atual', () => {
+    assert.deepEqual(ids(orderByPath(NAV, 'saude')), ['musculacao', 'saude', 'biblioteca', 'missoes']);
+    assert.deepEqual(ids(orderByPath(HABIT, 'saude')), ['water', 'academia', 'creatina', 'leitura']);
+    assert.deepEqual(ids(orderByPath(NAV, 'inteligencia')), ['biblioteca', 'musculacao', 'missoes', 'saude']);
+    assert.deepEqual(ids(orderByPath(HABIT, 'inteligencia')), ['leitura', 'water', 'academia', 'creatina']);
+    assert.deepEqual(ids(orderByPath(NAV, 'equilibrio')), ids(NAV));
+    assert.deepEqual(ids(orderByPath(HABIT, 'equilibrio')), ids(HABIT));
+  });
+
+  test('orderByPath: nunca tira, repete nem acrescenta itens; não altera a lista recebida', () => {
+    const extra = [{ id: 'leitura' }, { id: 'x' }, { id: 'water' }, { id: 'leitura', dup: 2 }, { id: undefined }, null];
+    for (const list of [NAV, HABIT, extra, []]) {
+      const before = JSON.stringify(list);
+      for (const path of [...PATHS, null, 'forca']) {
+        const out = orderByPath(list, path);
+        assert.notEqual(out, list, 'sempre uma lista nova');
+        assert.equal(out.length, list.length, `${path}: mesmo tamanho`);
+        for (const item of list) assert.equal(out.filter((o) => o === item).length, 1, `${path}: cada item uma vez`);
+      }
+      assert.equal(JSON.stringify(list), before, 'lista original intacta');
+    }
+    // Itens sem prioridade mantêm a ordem relativa (estável), inclusive repetidos.
+    assert.deepEqual(orderByPath(extra, 'inteligencia').map((x) => x?.dup ?? x?.id ?? null), ['leitura', 2, 'x', 'water', null, null]);
+  });
+
+  test('orderByPath: caminho ausente ou inválido → ordem atual; entrada que não é lista → []; chave customizada', () => {
+    for (const path of [undefined, null, '', 'forca', 'constructor', 42]) assert.deepEqual(ids(orderByPath(NAV, path)), ids(NAV), String(path));
+    for (const bad of [undefined, null, 'abc', { length: 2 }]) assert.deepEqual(orderByPath(bad, 'saude'), []);
+    assert.deepEqual(orderByPath(['leitura', 'water', 'saude'], 'saude', (k) => k), ['saude', 'water', 'leitura']);
+  });
+
+  test('validatePlayer: os três caminhos são válidos e sem avisos', () => {
+    for (const id of PATHS) assert.deepEqual(validatePlayer({ ...OLD, focusPath: id }), { valid: true, issues: [] }, id);
+  });
+
+  test('validatePlayer: jogador antigo sem focusPath continua válido e sem aviso nenhum', () => {
+    assert.deepEqual(validatePlayer(OLD), { valid: true, issues: [] });
+    assert.deepEqual(validatePlayer({ ...OLD, focusPath: undefined }), { valid: true, issues: [] });
+    assert.equal('focusPath' in createPlayer(), false, 'createPlayer não inventa caminho');
+  });
+
+  test('validatePlayer: caminho inválido só avisa (warning), nunca invalida o jogador', () => {
+    for (const bad of ['forca', 'Saude', '', null, 3, true, {}, ['saude'], 'constructor', '__proto__']) {
+      const r = validatePlayer({ ...OLD, focusPath: bad });
+      assert.equal(r.valid, true, JSON.stringify(bad));
+      assert.deepEqual(r.issues.map((i) => [i.field, i.code, i.severity]), [['focusPath', 'unknown_path', 'warning']], JSON.stringify(bad));
+    }
+    // Junto de um erro de verdade, o jogador é inválido pelo erro, não pelo caminho.
+    const r = validatePlayer({ ...OLD, xp: -1, focusPath: 'forca' });
+    assert.equal(r.valid, false);
+    assert.deepEqual(r.issues.filter((i) => i.severity === 'error').map((i) => i.field), ['xp']);
+  });
+
+  test('setPath: os três caminhos gravam focusPath e persistem depois de recarregar', () => {
+    for (const id of PATHS) {
+      const c = ctx();
+      assert.equal(c.uc.setPath(id), true, id);
+      assert.equal(c.state().player.focusPath, id);
+      assert.equal(c.saved().focusPath, id, 'gravado em sched_v2');
+      c.reload();
+      assert.equal(c.state().player.focusPath, id, 'depois de recarregar');
+    }
+  });
+
+  test('setPath: só muda focusPath — XP, nível, classe, nome e hasChosenClass intactos', () => {
+    const c = ctx();
+    c.uc.setPath('saude');
+    c.uc.setPath('equilibrio');
+    assert.deepEqual(c.saved(), { ...OLD, focusPath: 'equilibrio' });
+    assert.deepEqual(c.state().player, { ...OLD, focusPath: 'equilibrio' });
+    assert.equal(c.notes.length, 0, 'sem avisos');
+  });
+
+  test('setPath: caminho inválido devolve false e não grava nada', () => {
+    const c = ctx({ ...OLD, focusPath: 'saude' });
+    const before = c.text;
+    for (const bad of [undefined, null, '', 'forca', 'constructor', 1, {}]) {
+      assert.equal(c.uc.setPath(bad), false, String(bad));
+    }
+    assert.equal(c.saves, 0);
+    assert.equal(c.text, before);
+    assert.equal(c.state().player.focusPath, 'saude');
+  });
+
+  test('setPath: falha ao gravar devolve false e não aplica o caminho em memória', () => {
+    const c = ctx(OLD, { failAll: true });
+    assert.equal(c.uc.setPath('inteligencia'), false);
+    assert.equal(c.saves, 1, 'tentou gravar');
+    assert.equal('focusPath' in c.state().player, false, 'nada aplicado');
+    assert.deepEqual(c.saved(), OLD, 'gravado intacto');
+  });
+
+  test('completeOnboarding: grava caminho, classe e hasChosenClass numa única gravação', () => {
+    for (const id of PATHS) {
+      for (const cls of Object.keys(PLAYER_CLASSES)) {
+        const c = ctx(createPlayer());
+        assert.equal(c.uc.completeOnboarding({ path: id, playerClass: cls }), true, `${id}/${cls}`);
+        assert.equal(c.saves, 1, 'uma gravação só');
+        const want = { ...createPlayer(), focusPath: id, playerClass: cls, hasChosenClass: true };
+        assert.deepEqual(c.saved(), want);
+        c.reload();
+        assert.deepEqual(c.state().player, want, 'depois de recarregar');
+      }
+    }
+  });
+
+  test('completeOnboarding: XP, nível e nome intactos (inclusive de quem já tem progresso)', () => {
+    const c = ctx({ ...OLD, hasChosenClass: false });
+    assert.equal(c.uc.completeOnboarding({ path: 'saude', playerClass: 'guerreiro' }), true);
+    assert.deepEqual(c.saved(), { ...OLD, playerClass: 'guerreiro', hasChosenClass: true, focusPath: 'saude' });
+  });
+
+  test('completeOnboarding: caminho ou classe inválidos → false, nada gravado nem aplicado', () => {
+    const c = ctx(createPlayer());
+    const before = c.text;
+    const cases = [
+      undefined, {}, { path: 'saude' }, { playerClass: 'mago' },
+      { path: 'forca', playerClass: 'mago' }, { path: 'saude', playerClass: 'ladino' },
+      { path: 'constructor', playerClass: 'mago' }, { path: 'saude', playerClass: 'constructor' },
+      { path: 'saude', playerClass: 'toString' }, { path: null, playerClass: null },
+    ];
+    for (const args of cases) assert.equal(c.uc.completeOnboarding(args), false, JSON.stringify(args));
+    assert.equal(c.saves, 0);
+    assert.equal(c.text, before);
+    assert.deepEqual(c.state().player, createPlayer());
+  });
+
+  test('completeOnboarding: falha ao gravar → false; nem caminho nem classe aplicados', () => {
+    const c = ctx(createPlayer(), { failAll: true });
+    assert.equal(c.uc.completeOnboarding({ path: 'inteligencia', playerClass: 'arqueiro' }), false);
+    assert.equal(c.saves, 1);
+    assert.deepEqual(c.state().player, createPlayer(), 'sem escolha pela metade');
+    assert.deepEqual(c.saved(), createPlayer(), 'gravado intacto');
+  });
+
+  test('jogador antigo sem focusPath: setName/setClass/addXp não gravam focusPath', () => {
+    const c = ctx();
+    assert.equal(c.uc.setName('Beatriz'), true);
+    assert.equal(c.uc.setClass('arqueiro'), true);
+    assert.equal(c.uc.addXp(15).saved, true);
+    assert.equal('focusPath' in c.saved(), false);
+    assert.equal(resolveFocusPath(c.saved()), null, 'continua "não escolhido"');
+  });
 }
 
 // ── Etapa 8: motor de mesclagem e fila (Regra #27), assíncronos, no mesmo placar ─
