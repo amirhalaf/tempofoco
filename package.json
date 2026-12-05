@@ -8,6 +8,8 @@
   },
   "scripts": {
     "serve": "npx serve .",
+    "serve:local": "node scripts/static-server.mjs",
+    "demo": "node scripts/demo.mjs",
     "test": "node tests/domain.test.js",
     "test:e2e": "node tests/e2e/run.mjs"
   },
