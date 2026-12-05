@@ -41,8 +41,9 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 - Cartão genérico de hábito (Academia e Creatina na Saúde), adaptado a `config.mode` (`boolean` ou `amount`).
 
 ### missionsRenderer.js
-`createMissionsRenderer({ habitSources, annualSources })` → `{ render, showView }`
+`createMissionsRenderer({ habitSources, annualSources, isPriority? })` → `{ render, showView }`
 - Tela de Missões: missões diárias de hábito (com resgate) e metas anuais (sem resgate).
+- O4: a ordem de `habitSources` é a ordem dentro de cada seção (`main.js` entrega já ordenada com `orderByPath`). `isPriority(habitId)` marca a missão com `.msn-card--path` e a etiqueta "🧭 Seu caminho". Cada cartão diário tem `data-habit`.
 
 ### diaryRenderer.js
 `createDiaryRenderer({ canWrite })` → `{ render, addEntry, deleteEntry, startEdit, saveEdit }`
@@ -87,8 +88,17 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 - `choose(id)` (handler `window.choosePathSetting`) chama `playerUC.setPath` — grava só `player.focusPath`; classe, nome, XP, nível, hábitos e livro-razão não mudam. Clicar no caminho atual não grava nada.
 - A seção é sempre redesenhada a partir do estado: falha de gravação ou armazenamento bloqueado → aviso central, a seleção anterior continua marcada, sem mensagem de sucesso. Sucesso → "Caminho alterado para …" (`role="status"`) e o foco fica no botão escolhido.
 - Jogador antigo sem caminho: nada marcado e o texto "Você ainda não escolheu um caminho"; abrir a tela não grava nada.
-- Só a escolha e o destaque: a reordenação do Início e das Missões é a O4.
+- Só a escolha e o destaque; a reordenação do Início e das Missões é feita pelo `pathPersonalizer` (O4), no próximo desenho de cada tela.
 - Testes: `tests/e2e/path-settings.e2e.mjs`.
+
+### pathPersonalizer.js (O4 — Personalização do Início e das Missões)
+`createPathPersonalizer({ getState })` → `{ applyInicio, priorities }`
+- Só apresentação: nada é gravado, nada some, nenhum hábito liga/desliga. Usa as `priorities` da O1 via `orderByPath`; Equilíbrio, sem caminho ou caminho inválido → ordem original do HTML.
+- `applyInicio()` (chamado ao fim de `_renderInicioHabits` e no `onComplete` do onboarding): reordena **no DOM** (não com `order` do CSS, para o Tab e o leitor de tela seguirem a ordem da tela) os filhos `[data-path-key]` de cada `[data-path-order]` do Início — os cartões de navegação (`biblioteca`, `musculacao`, `missoes`, `saude`) e os cartões de hábito da lateral (`water`, `leitura`; o cartão do jogador fica antes). A ordem original fica em `data-path-index`. Só mexe no DOM se a ordem mudou.
+- Destaque: `.is-path-priority` + etiqueta "🧭 Seu caminho" (texto). Nos cartões de hábito (`data-path-tag="css"`, redesenhados por innerHTML) a etiqueta vem do CSS (`::before`).
+- `#inicio-path`: com caminho, o selo "❤️ Caminho da Saúde" + "Trocar"; jogador antigo (com classe, sem caminho), um convite discreto e opcional ("Escolher caminho"); os dois levam a Configurações. Sem classe (onboarding pendente) → oculto. Some/troca no próximo desenho do Início.
+- `priorities()`: lista do caminho atual, usada no `isPriority` das Missões.
+- Testes: `tests/e2e/path-personalization.e2e.mjs`.
 
 ### readingViewController.js
 `createReadingViewController({ bookUC, habitUC, habitConfig, reviewUC, readingHistoryUC })`

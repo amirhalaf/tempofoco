@@ -4,11 +4,15 @@ import { calcXpReward }   from '../../../domain/services/xpCalculator.js';
 
 /**
  * Renderer da tela de Missões.
- * habitSources  — () => Array<{ config, habitUC }>  (missões diárias de hábito)
+ * habitSources  — () => Array<{ config, habitUC }>  (missões diárias de hábito;
+ *                 a ordem da lista é a ordem dentro de cada seção — O4: main.js
+ *                 já entrega ordenada pelo caminho de desenvolvimento)
  * annualSources — () => Array<AnnualStats>           (missões anuais sem claim)
  *   AnnualStats: { goal, completed, year }
+ * isPriority    — (habitId) => boolean (O4, opcional): missão priorizada pelo
+ *                 caminho ganha .msn-card--path e a etiqueta "🧭 Seu caminho".
  */
-export function createMissionsRenderer({ habitSources, annualSources = null }) {
+export function createMissionsRenderer({ habitSources, annualSources = null, isPriority = () => false }) {
 
   function _classify(config, habitUC) {
     const today     = fmtD(new Date());
@@ -26,6 +30,7 @@ export function createMissionsRenderer({ habitSources, annualSources = null }) {
 
   function _dailyCardHTML(config, st) {
     const { todayAmt, goalMet, claimed, pct, xpReward, remaining, streak, goal } = st;
+    const prio     = isPriority(config.id) === true;
     const barColor = claimed ? 'var(--success)' : goalMet ? 'var(--yellow)' : 'var(--primary)';
 
     let statusHTML;
@@ -43,10 +48,10 @@ export function createMissionsRenderer({ habitSources, annualSources = null }) {
     }
 
     return `
-      <div class="msn-card${claimed ? ' msn-card--done' : ''}">
+      <div class="msn-card${claimed ? ' msn-card--done' : ''}${prio ? ' msn-card--path' : ''}" data-habit="${esc(config.id)}">
         <div class="msn-card-head">
           <span class="msn-card-icon">${config.icon}</span>
-          <span class="msn-card-label">${config.label}</span>
+          <span class="msn-card-label">${config.label}</span>${prio ? '<span class="path-tag">🧭 Seu caminho</span>' : ''}
           <span class="msn-card-prog">${esc(todayAmt.toLocaleString('pt-BR'))} / ${esc(goal.toLocaleString('pt-BR'))} ${config.unit}</span>
         </div>
         <div class="msn-bar-track">

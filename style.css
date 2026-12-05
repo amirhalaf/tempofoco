@@ -166,6 +166,23 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 .inicio-aside .wh-progress-wrap{ margin-bottom:9px; }
 .inicio-aside .wh-settings-form{ padding:10px; margin-bottom:8px; }
 
+/* O4 — caminho de desenvolvimento no Início: selo do caminho (ou convite
+   discreto para jogador antigo sem caminho) e destaque dos priorizados.
+   Só apresentação; a ordem é feita no DOM (pathPersonalizer.js). */
+.inicio-path{ position:relative; z-index:1; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 12px; margin:12px 20px 0; padding:8px 14px; border:1px solid var(--border); border-radius:var(--r-sm); background:var(--card); font-size:.84rem; color:var(--text); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); }
+.inicio-path[hidden]{ display:none; }
+.inicio-path--badge{ border-color:rgba(var(--gold-rgb),.45); }
+.inicio-path-chip{ font-weight:700; }
+.inicio-path-text{ flex:1 1 240px; min-width:0; color:var(--muted); }
+.inicio-path-link{ background:none; border:0; padding:2px 0; font:inherit; font-weight:600; color:var(--primary); text-decoration:underline; cursor:pointer; }
+.path-tag,
+.inicio-aside .tool-card.is-path-priority::before{ display:inline-block; font-size:.66rem; font-weight:700; letter-spacing:.02em; padding:2px 8px; border-radius:999px; background:rgba(var(--gold-rgb),.16); border:1px solid rgba(var(--gold-rgb),.45); color:var(--text); white-space:nowrap; }
+.inicio-nav-card.is-path-priority{ border-color:rgba(var(--gold-rgb),.75); box-shadow:0 0 0 1px rgba(var(--gold-rgb),.35) inset, 0 0 14px rgba(var(--gold-rgb),.12); }
+.inicio-nav-card .path-tag{ position:absolute; top:12px; right:12px; }
+/* Cartões de hábito: conteúdo redesenhado por innerHTML, então a etiqueta vem daqui */
+.inicio-aside .tool-card.is-path-priority{ border-color:rgba(var(--gold-rgb),.6); border-top-color:rgb(var(--gold-rgb)); }
+.inicio-aside .tool-card.is-path-priority::before{ content:'🧭 Seu caminho'; margin-bottom:8px; }
+
 /* Larguras intermediárias (~860-1200px): .inicio-main ainda divide espaço
    com a aside de 300px fixos nesta faixa, então 4 colunas de estatística
    ficam apertadas antes do layout colapsar pra 1 coluna — reorganiza em
@@ -823,6 +840,9 @@ select.calv-form-input option{background:var(--card-solid);color:var(--text)}
   transition:border-color .3s;
 }
 .msn-card--done { border-color:rgba(67,233,123,.3); background:rgba(67,233,123,.03); }
+/* O4 — missão priorizada pelo caminho de desenvolvimento (etiqueta "🧭 Seu caminho" no cabeçalho) */
+.msn-card--path { border-left:3px solid rgb(var(--gold-rgb)); }
+.msn-card--path .msn-card-head { flex-wrap:wrap; }
 .msn-card-head {
   display:flex; align-items:center; gap:8px; margin-bottom:10px;
 }

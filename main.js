@@ -9,6 +9,7 @@ import { validateManualAmount }          from './domain/services/manualAmountVal
 import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
 import { createPlayer, PLAYER_CLASSES } from './domain/index.js';
 import { resolveScope, scopedKey }      from './domain/services/storageScope.js';
+import { orderByPath, resolveFocusPath } from './domain/services/focusPath.js';
 
 import {
   createLocalStorageRepository,
@@ -46,6 +47,7 @@ import {
   createClassEmblemRenderer,
   createOnboardingRenderer,
   createPathSettingsRenderer,
+  createPathPersonalizer,
   installKeyboardActivation,
   createDiaryRenderer,
   createCalendarRenderer,
@@ -205,16 +207,21 @@ const workoutProgressVC = createWorkoutProgressController({
 });
 workoutPlanVC = createWorkoutPlanController({ planUC, exerciseUC, sessionVC: workoutSessionVC, progressVC: workoutProgressVC });
 
+// O4 — personalização visual pelo caminho de desenvolvimento (só ordem e
+// destaque; nada é gravado nem escondido). Equilíbrio/sem caminho = ordem atual.
+const pathPersonalizer = createPathPersonalizer({ getState });
+
 const missionsRend = createMissionsRenderer({
-  habitSources: () => [
+  habitSources: () => orderByPath([
     { config: HABIT_CONFIGS.water,    habitUC: waterUC    },
     { config: HABIT_CONFIGS.leitura,  habitUC: leituraUC  },
     { config: HABIT_CONFIGS.academia, habitUC: academiaUC },
     { config: HABIT_CONFIGS.creatina, habitUC: creatinhaUC },
-  ].filter(({ habitUC }) => habitUC.getData().enabled),
+  ].filter(({ habitUC }) => habitUC.getData().enabled), resolveFocusPath(getState().player), (s) => s.config.id),
   annualSources: () => [
     bookUC.getAnnualStats(),
   ],
+  isPriority: (habitId) => pathPersonalizer.priorities().includes(habitId),
 });
 
 const diaryRend = createDiaryRenderer({ canWrite, keyFor });
@@ -271,6 +278,7 @@ function _renderInicioHabits() {
     if (card) card.style.display = enabled ? '' : 'none';
     if (enabled) rend.render();
   });
+  pathPersonalizer.applyInicio();   // O4: ordem/destaque pelo caminho e selo/convite
 }
 /**
  * Estatísticas do hub — 4 números reais, sem inventar métricas novas:
@@ -560,9 +568,9 @@ window.selectClass      = (cls) => {
 // nada é aplicado e o modal fecha (não prende); ele volta no próximo carregamento.
 const onboardingRend = createOnboardingRenderer({
   useCases:   { playerUC },
-  onComplete: () => { playerRend.render(); emblemRend.render(); },
+  onComplete: () => { playerRend.render(); emblemRend.render(); pathPersonalizer.applyInicio(); },
 });
-window.onbStart       = ()    => onboardingRend.start();
+window.onbStart      = ()    => onboardingRend.start();
 window.onbChoosePath  = (id)  => onboardingRend.choosePath(id);
 window.onbBack        = ()    => onboardingRend.back();
 window.onbChooseClass = (cls) => onboardingRend.chooseClass(cls);

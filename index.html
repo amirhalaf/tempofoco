@@ -35,36 +35,37 @@
     <div class="inicio-greeting" id="inicio-greeting">Bem-vindo(a)</div>
   </div>
   <div class="xpmig-banner" id="inicio-xpmig-banner" role="status" hidden></div>
+  <div class="inicio-path" id="inicio-path" hidden></div>
   <div class="inicio-layout">
     <div class="inicio-main">
       <div class="inicio-stats-row" id="inicio-stats-row"></div>
-      <div class="inicio-nav-grid">
-        <button type="button" class="inicio-nav-card" onclick="navTo('biblioteca')">
+      <div class="inicio-nav-grid" data-path-order>
+        <button type="button" class="inicio-nav-card" data-path-key="biblioteca" onclick="navTo('biblioteca')">
           <span class="inicio-nav-card-badge" aria-hidden="true">📖</span>
           <span class="inicio-nav-card-title">Biblioteca</span>
           <span class="inicio-nav-card-sub">Registre suas leituras →</span>
         </button>
-        <button type="button" class="inicio-nav-card" onclick="navTo('musculacao')">
+        <button type="button" class="inicio-nav-card" data-path-key="musculacao" onclick="navTo('musculacao')">
           <span class="inicio-nav-card-badge" aria-hidden="true">🏋</span>
           <span class="inicio-nav-card-title">Musculação</span>
           <span class="inicio-nav-card-sub">Acompanhe seus treinos →</span>
         </button>
-        <button type="button" class="inicio-nav-card" onclick="navTo('missoes')">
+        <button type="button" class="inicio-nav-card" data-path-key="missoes" onclick="navTo('missoes')">
           <span class="inicio-nav-card-badge" aria-hidden="true">⚔️</span>
           <span class="inicio-nav-card-title">Missões</span>
           <span class="inicio-nav-card-sub">Complete seus objetivos →</span>
         </button>
-        <button type="button" class="inicio-nav-card" onclick="navTo('saude')">
+        <button type="button" class="inicio-nav-card" data-path-key="saude" onclick="navTo('saude')">
           <span class="inicio-nav-card-badge" aria-hidden="true">❤️</span>
           <span class="inicio-nav-card-title">Saúde</span>
           <span class="inicio-nav-card-sub">Cuide do seu bem-estar →</span>
         </button>
       </div>
     </div>
-    <aside class="inicio-aside">
+    <aside class="inicio-aside" data-path-order>
       <div id="player-card" class="player-card"></div>
-      <div class="tool-card" id="inicio-water-card"></div>
-      <div class="tool-card" id="inicio-leitura-card"></div>
+      <div class="tool-card" id="inicio-water-card" data-path-key="water" data-path-tag="css"></div>
+      <div class="tool-card" id="inicio-leitura-card" data-path-key="leitura" data-path-tag="css"></div>
     </aside>
   </div>
 </div>

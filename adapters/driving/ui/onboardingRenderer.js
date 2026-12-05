@@ -6,7 +6,7 @@ import { esc, jsArg }                        from '../../../shared/utils.js';
 // Também usada pela seção de Configurações (pathSettingsRenderer, O3).
 export const PATH_COLORS = { saude: '#e74c3c', inteligencia: '#4facfe', equilibrio: '#f1c40f' };
 // "Caminho da Saúde", "da Inteligência", "do Equilíbrio".
-const PATH_OF = { saude: 'da Saúde', inteligencia: 'da Inteligência', equilibrio: 'do Equilíbrio' };
+export const PATH_OF = { saude: 'da Saúde', inteligencia: 'da Inteligência', equilibrio: 'do Equilíbrio' };
 
 /**
  * Onboarding RPG (O2) — modal do primeiro acesso, em três telas:
