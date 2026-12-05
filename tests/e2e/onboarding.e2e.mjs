@@ -251,6 +251,56 @@ await test('seletor de classe continua o mesmo na troca, e trocar a classe mant�
   await ctx.close();
 });
 
+// Qual elemento recebe o clique num ponto: algo dentro do onboarding (fundo ou cartão)?
+const coveredAt = (page, x, y) => page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest('#onboarding-modal'), [x, y]);
+
+await test('desktop: o fundo escurecido cobre a barra lateral enquanto o onboarding está aberto; depois o menu volta', async () => {
+  const { ctx, page, errors } = await openNew();
+  const box = await page.locator('#sidebar .nav-item[data-view="config"]').boundingBox();
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  assert.ok(await coveredAt(page, x, y), 'menu lateral fica sob o fundo do modal');
+  assert.ok(await coveredAt(page, 5, 5), 'logo da barra lateral também');
+  await page.mouse.click(x, y);
+  assert.ok(await shown(page), 'clicar onde fica o menu não fecha nem troca de tela');
+  assert.ok(await page.isVisible('#inicio-view'));
+  await page.click(`${MODAL} .onb-start`);
+  await page.click(`${MODAL} .onb-path[data-path="saude"]`);
+  await page.click(`${MODAL} .onb-class[data-class="guerreiro"]`);
+  assert.equal(await coveredAt(page, x, y), false, 'concluído, o menu fica livre');
+  await page.click('#sidebar .nav-item[data-view="config"]');
+  assert.ok(await page.isVisible('#config-view'), 'navegação normal depois');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('celular: o botão ☰ fica sob o fundo escurecido, sem sobrepor o modal; depois volta a abrir o menu', async () => {
+  const { ctx, page, errors } = await openNew({ viewport: { width: 375, height: 667 } });
+  const box = await page.locator('#menu-toggle').boundingBox();
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  assert.ok(await coveredAt(page, x, y), '☰ coberto pelo onboarding');
+  await page.click(`${MODAL} .onb-start`);
+  assert.ok(await coveredAt(page, x, y), '☰ coberto também na tela do caminho');
+  await page.click(`${MODAL} .onb-path[data-path="inteligencia"]`);
+  await page.click(`${MODAL} .onb-class[data-class="mago"]`);
+  assert.equal(await coveredAt(page, x, y), false, 'concluído, o ☰ volta');
+  await page.click('#menu-toggle');
+  await page.click('#sidebar .nav-item[data-view="config"]');
+  assert.ok(await page.isVisible('#config-view'), 'menu do celular funciona');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await test('camadas: onboarding acima da barra lateral e do ☰, abaixo do aviso e do bloqueio de aba', async () => {
+  const { ctx, page, errors } = await openNew();
+  const z = await page.evaluate(() => Object.fromEntries(['onboarding-modal', 'sidebar', 'menu-toggle', 'toast', 'tab-lock']
+    .map(id => [id, Number(getComputedStyle(document.getElementById(id)).zIndex)])));
+  assert.ok(z['onboarding-modal'] > z.sidebar && z['onboarding-modal'] > z['menu-toggle'], JSON.stringify(z));
+  assert.ok(z['menu-toggle'] > z.sidebar, '☰ continua acima da barra lateral aberta');
+  assert.ok(z.toast > z['onboarding-modal'] && z['tab-lock'] > z['onboarding-modal'], JSON.stringify(z));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 await test('celular: o onboarding cabe na tela e funciona', async () => {
   const { ctx, page, errors } = await openNew({ viewport: { width: 375, height: 667 } });
   const fits = () => page.evaluate(() => {
