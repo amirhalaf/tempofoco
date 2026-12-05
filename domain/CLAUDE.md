@@ -10,7 +10,7 @@ Factories que criam objetos de domínio com valores padrão e validação:
 
 | Arquivo | Factory | Campos principais |
 |---------|---------|-------------------|
-| `player.js` | `createPlayer(fields)` | `name, playerClass, level, xp, hasChosenClass` — também exporta `PLAYER_CLASSES` (guerreiro, mago, arqueiro), `getPlayerTitle(player)` e `DEVELOPMENT_PATHS` (O1). `focusPath` é opcional e fica fora de `createPlayer()`. |
+| `player.js` | `createPlayer(fields)` | `name, playerClass, level, xp, hasChosenClass` — também exporta `PLAYER_CLASSES` (guerreiro, mago, arqueiro), `getPlayerTitle(player)` e `DEVELOPMENT_PATHS` (O1, Regra #28). `focusPath` é opcional e fica fora de `createPlayer()`. |
 | `calendarEvent.js` | `createCalendarEvent(fields)` | Evento do Calendário; `type` é `prova\|trabalho\|entrega\|meta` (tipos genéricos, não fazem parte do sistema acadêmico removido). |
 | `book.js` | `createBook(fields)` | `id, title, author, totalPages, pagesRead, status, coverUrl, rating, addedAt, completedAt, xpBonusClaimed` — também exporta `BOOK_STATUSES` (`quero_ler\|reading\|done\|abandonado`). Normaliza livros antigos (v1) com defaults seguros para os campos novos. |
 | `review.js` | `createReview(fields)` | `id, bookId, text, page, createdAt, updatedAt` — `page` null = resenha geral; valores inválidos (≤0, decimal) viram `null` na criação. |
@@ -124,12 +124,22 @@ Puro, só leitura — deriva tudo de sessões `finalizado` já persistidas (nenh
 - Sessão `em_andamento` (inclusive reaberta pra correção) não entra em nenhuma estatística — `workoutProgressUseCases.getExerciseStats` sinaliza isso via `hasActiveEdit`, sem esconder o motivo.
 - Exercício arquivado ou excluído do catálogo continua navegável no histórico — a lista de exercícios com histórico (`getExercisesWithHistory`, no use case) é derivada das PRÓPRIAS sessões, não do catálogo ativo.
 
-**Caminho de desenvolvimento — Onboarding RPG (O1)** (`entities/player.js` / `services/focusPath.js`)
-- `DEVELOPMENT_PATHS` (congelado): `saude`, `inteligencia`, `equilibrio`, cada um com `label`, `icon`, `description`, `suggestedClass` (guerreiro, mago, arqueiro) e `priorities` (ids de tela do `navTo` e de hábito do `HABIT_CONFIGS`; equilíbrio = lista vazia).
-- O caminho é independente da classe: o mesmo personagem, com prioridades diferentes. Só muda ordem e destaque; nunca esconde, bloqueia nem mexe em XP, níveis, títulos ou hábitos.
-- `sched_v2.player.focusPath` é opcional: ausente = "não escolhido" (jogador antigo). Só é gravado por uma escolha (`playerUC.setPath`/`completeOnboarding`); `createPlayer()` não o inventa.
-- `isDevelopmentPath(v)` (só chaves próprias), `resolveFocusPath(player)` (válido → ele; senão `null`), `orderByPath(items, path, keyOf = item.id)`: as prioridades sobem na ordem do caminho e o resto fica na ordem original (estável); nunca tira, repete nem acrescenta itens e não altera a lista recebida; caminho ausente ou inválido → ordem original.
-- Ainda não é usado pela interface (onboarding, Configurações e personalização vêm nas etapas O2–O4).
+**Regra #28 — Caminho de desenvolvimento (Onboarding RPG, O1–O5)** (`entities/player.js` / `services/focusPath.js` / `application/useCases/playerUseCases.js` / `adapters/driving/ui/onboardingRenderer.js`, `pathSettingsRenderer.js`, `pathPersonalizer.js`)
+- **Os três caminhos** (`DEVELOPMENT_PATHS`, congelado; cada um com `label`, `icon`, `description`, `suggestedClass` e `priorities`):
+
+  | id | Caminho | Classe sugerida | `priorities` (ids de tela do `navTo` e de hábito do `HABIT_CONFIGS`) |
+  |---|---|---|---|
+  | `saude` | ❤️ Saúde | Guerreiro | `musculacao`, `saude`, `water`, `academia`, `creatina` |
+  | `inteligencia` | 📘 Inteligência | Mago | `biblioteca`, `leitura` |
+  | `equilibrio` | ⚖️ Equilíbrio | Arqueiro | nenhuma (ordem atual) |
+- **Caminho × classe:** a classe é a identidade do personagem (ícone, cor, títulos, emblema); o caminho é só o que aparece primeiro. São independentes: a sugestão de classe é só uma sugestão (qualquer classe pode ser escolhida), trocar a classe mantém o caminho e trocar o caminho mantém a classe. Nenhum dos dois mexe em XP, níveis, recompensas, títulos, hábitos ou livro-razão.
+- **Armazenamento:** campo opcional `sched_v2.player.focusPath` (nenhuma chave nova; entra no backup junto com o player). Ausente = "não escolhido". Só é gravado por uma escolha (`playerUC.setPath` em Configurações, `playerUC.completeOnboarding` no onboarding, que grava caminho e classe numa única gravação); `createPlayer()` não o inventa. Valor inválido no armazenamento → `resolveFocusPath` devolve `null` (tratado como sem caminho) e `validatePlayer` só dá `warning`/`unknown_path`, nunca deixa o player inválido. Gravar primeiro, aplicar depois (Regra #22): falha → aviso central e nada muda na tela.
+- **Jogador novo** (`hasChosenClass` false): onboarding obrigatório no primeiro acesso — introdução → caminho → classe (com a sugerida destacada). Sem fechar; Esc e clique fora não fazem nada. Não pergunta o nome. Se a gravação falhar, o modal fecha (não prende) e volta no próximo carregamento.
+- **Jogador antigo** (com classe, sem caminho): nunca vê o onboarding e não é obrigado a escolher; nada é gravado automaticamente. O Início mostra um convite discreto e opcional que leva a Configurações; ele some depois da escolha.
+- **Configurações** ("🧭 Caminho de desenvolvimento"): troca livre e sem custo a qualquer momento; o atual fica com `aria-pressed="true"` e o selo "✓ Atual".
+- **Personalização (só visual):** `orderByPath(items, path, keyOf)` sobe as prioridades na ordem do caminho e mantém o resto na ordem original (estável); nunca tira, repete nem acrescenta itens; caminho ausente/inválido ou Equilíbrio → ordem original. Aplicada a: cartões de navegação do Início, cartões de hábito da lateral do Início (Água/Leitura; o cartão do jogador fica antes) e missões diárias (dentro de cada seção). Os priorizados ganham a etiqueta "🧭 Seu caminho". A reordenação é feita no DOM (não com `order` do CSS), para o Tab e o leitor de tela seguirem a ordem da tela. Nada some, nada é bloqueado e nenhum hábito liga ou desliga: hábito desligado continua desligado e fora das missões, como antes. O Início mostra o selo do caminho ("❤️ Caminho da Saúde" + Trocar).
+- `isDevelopmentPath(v)` aceita só chaves próprias (nunca `constructor`, `__proto__`…); `resolveFocusPath(player)` → id válido ou `null`.
+- Testes: `tests/domain.test.js` (bloco O1), `tests/e2e/onboarding.e2e.mjs`, `path-settings.e2e.mjs`, `path-personalization.e2e.mjs` e o roteiro `presentation.e2e.mjs`.
 
 **Registro manual de água e leitura (F4)** (`manualAmountValidator.js`)
 - `validateManualAmount(raw, { max, unit, badInput })` → `{ ok:true, value }` ou `{ ok:false, reason, message }`. Motivos: `empty`, `format`, `decimal`, `min` (zero ou negativo), `max`.

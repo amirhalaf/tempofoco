@@ -72,15 +72,15 @@ Each module has a `CLAUDE.md` with its own rules and responsibilities:
 
 | Route | Element | Content |
 |-------|---------|---------|
-| `dashboard` | `#inicio-view` | Início hub (landing screen) |
+| `dashboard` | `#inicio-view` | Início hub (landing screen); path badge or old-player invite, order by path (Rule #28) |
 | `calendario` | `#calendar-view` | Visual calendar |
-| `missoes` | `#missions-view` | Daily habit missions + annual reading goal |
+| `missoes` | `#missions-view` | Daily habit missions (ordered by path, Rule #28) + annual reading goal |
 | `saude` | `#saude-view` | Water, Academia, Creatina |
 | `biblioteca` | `#biblioteca-view` | Books, reviews, annual shelf, reader's diary |
 | `musculacao` | `#musculacao-view` | Workout plans, sessions, evolution |
 | `perfil` | `#perfil-view` | Player summary, streaks |
 | `anotacoes` | `#notes-view` | Free notes (`diaryRenderer`, `diary_v1`) |
-| `config` | `#config-view` | Theme and habit toggles |
+| `config` | `#config-view` | Theme, development path (Rule #28), backup, XP ledger status, habit toggles |
 
 The `.wrap > header` element only shows in Configurações (`_setHeaderVisible`).
 
@@ -98,7 +98,7 @@ const setState = (next) => { _state = next; };
 
 | Key | Content | Written by |
 |-----|---------|------------|
-| `sched_v2` | Player + legacy academic fields | `localStorageRepository.js` |
+| `sched_v2` | Player (incl. optional `focusPath`, Rule #28) + legacy academic fields | `localStorageRepository.js` |
 | `habit_water_v1`, `habit_leitura_v1`, `habit_academia_v1`, `habit_creatina_v1` | Habit data | `habitRepository.js` (keys in `HABIT_CONFIGS`) |
 | `biblioteca_v1` | Books, annual goal, annual shelf | `bookRepository.js` |
 | `biblioteca_resenhas_v1` | Reviews | `reviewRepository.js` |
@@ -162,3 +162,4 @@ All `onclick="..."` attributes in `index.html` call `window.*` functions. **All*
 | 26 | Storage namespaces (Etapa 7): each page has one scope, fixed until reload — `local` (today's keys, no auth, no network) or `account` (`acct:<id>:` + key, only when a session provider is present: in this stage only the test flag `globalThis.__TEMPOFOCO_TEST_AUTH__`). Account ids are `[A-Za-z0-9_-]{1,64}`. An account never reads or writes local keys or another account's keys; an unreadable session is `blocked` (app doesn't open, nothing read or written, never falls back to local). Signing in, out or switching reloads the page; signing out deletes nothing (D7 pending). No automatic migration between scopes | `storageScope.js` / `authSession.js` / `main.js` |
 | 27 | Sync engine (Etapa 8, not wired into the app yet — Etapa 11): 3-way field-by-field merge against the last known server version (base); same field changed on both sides → the local pending edit wins and the other value goes to the conflict list (D20), free text keeps a full conflict copy (D15); delete beats edit but the content stays in the logical delete and the edit is recorded (D16); workout sets merge by id. Server `version` only, never clocks; stale versions ignored. Outbox = one op per row derived from `local ≠ base` (same content keeps the same `op_id`, so resends are idempotent); an op leaves only on server confirmation; received rows never re-enqueue. Write order: conflict → local row → base. Base/outbox in IndexedDB `tempofoco-sync:<accountId>` (D17), never opened in local mode | `syncMerge.js` / `syncSchema.js` / `syncUseCases.js` / `indexedDbSyncStore.js` |
 | 23 | One tab writes at a time: Web Locks (`tempofoco-app`) + synchronous owner fence (`localStorage.tf_owner`) checked by `canWrite()` on every write (repositories, notes, theme); `init()` (load, Academia recovery) runs only after acquiring control; takeover reloads to read fresh state; losing control pauses the tab. Not an atomic transaction (see domain/CLAUDE.md #23) | `tabOwnership.js` / `main.js` (`start`) |
+| 28 | Development path (Onboarding RPG, O1–O5): optional `sched_v2.player.focusPath` = `saude` / `inteligencia` / `equilibrio` (no new key; absent = not chosen; written only by a choice — `setPath` or `completeOnboarding`). Independent of the class: class = character identity, path = what shows first; the suggested class is only a suggestion, and changing one never changes the other. New player: mandatory onboarding (intro → path → class, saved together). Old player (class, no path): never forced, nothing written; discreet optional invite on Início → Configurações. Personalization is visual only: `orderByPath` (O1 `priorities`) reorders Início nav cards, Início habit cards and daily missions in the DOM (Tab order = screen order), plus a "🧭 Seu caminho" tag and the path badge; Equilíbrio/no path = current order. Never hides, blocks, toggles habits or touches XP, levels, rewards or the ledger | `focusPath.js` / `playerUseCases.js` / `onboardingRenderer.js` / `pathSettingsRenderer.js` / `pathPersonalizer.js` |

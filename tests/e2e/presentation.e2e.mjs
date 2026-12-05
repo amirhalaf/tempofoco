@@ -2,14 +2,23 @@
 // Perfil novo e isolado (contexto de navegador próprio, armazenamento vazio,
 // relógio fixo na noite da apresentação). Nada vem da internet. Cada passo
 // tem nome: se algo falhar, a mensagem diz em que ponto do roteiro.
-// Abertura (O2): onboarding — introdução, caminho e classe.
+// Abertura (O2–O4, Regra #28): onboarding — introdução, caminho da
+// Inteligência e classe Mago (sugerida); o caminho persiste ao recarregar e
+// personaliza o Início e as Missões.
 //
 //  1. concluir um livro → +100 XP        5. resgatar uma missão → XP
-//  2. Estante da Meta Anual              6. trocar de classe
+//  2. Estante da Meta Anual              6. trocar de classe (caminho fica)
 //  3. criar uma ficha de musculação      7. editar o nome → saudação
-//  4. séries com carga → Evolução        8. F1–F5 conferidos no caminho
+//  4. séries com carga → Evolução        8. Configurações: trocar o caminho
+//  F1–F5 conferidos no caminho; XP, nível e livro-razão intactos pelo caminho.
 import assert from 'node:assert/strict';
 import { open, readLs, test, totalXp, waitForApp } from './harness.mjs';
+
+// Ordem e destaque esperados pela O1 (Regra #28)
+const NAV_ORDER = {
+  inteligencia: ['biblioteca', 'musculacao', 'missoes', 'saude'],
+  saude:        ['musculacao', 'saude', 'biblioteca', 'missoes'],
+};
 
 const CLOCK = '2026-12-08T19:30:00-03:00';   // terça, noite da apresentação
 const TODAY = '2026-12-08';
@@ -18,7 +27,7 @@ async function step(name, fn) {
   try { await fn(); } catch (err) { err.message = `[${name}] ${err.message}`; throw err; }
 }
 
-await test('roteiro da apresentação: livro, meta anual, ficha, treino, missão, classe e nome (com F1–F5)', async () => {
+await test('roteiro da apresentação: onboarding e caminho, livro, meta anual, ficha, treino, missão, classe, nome e troca de caminho (com F1–F5)', async () => {
   const { ctx, page, errors, externalRequests } = await open({ storage: { theme: 'dark' }, clock: CLOCK });
   page.setDefaultTimeout(5000);
   const nav = view => page.click(`#sidebar .nav-item[data-view="${view}"]`);
@@ -28,6 +37,13 @@ await test('roteiro da apresentação: livro, meta anual, ficha, treino, missão
   const toastText = () => page.textContent('#toast');
   const clearToast = () => page.evaluate(() => { document.getElementById('toast').textContent = ''; });
   const waitToast = re => page.waitForFunction(src => new RegExp(src).test(document.getElementById('toast').textContent), re.source);
+  const navOrder  = () => page.locator('#inicio-view .inicio-nav-grid > .inicio-nav-card').evaluateAll(els => els.map(e => e.dataset.pathKey));
+  const navPrio   = () => page.locator('#inicio-view .inicio-nav-card.is-path-priority').evaluateAll(els => els.map(e => e.dataset.pathKey));
+  const asideIds  = () => page.locator('#inicio-view .inicio-aside > *').evaluateAll(els => els.map(e => e.id));
+  const msnOrder  = () => page.locator('#missions-content .msn-card[data-habit]').evaluateAll(els => els.map(e => e.dataset.habit));
+  const msnPrio   = () => page.locator('#missions-content .msn-card--path').evaluateAll(els => els.map(e => e.dataset.habit));
+  /** XP, nível e livro-razão num retrato só, para conferir que o caminho não mexe neles. */
+  const progress  = async () => { const p = await player(); return { level: p.level, xp: p.xp, ledger: await page.evaluate(() => localStorage.getItem('xp_ledger_v1')) }; };
 
   await step('F5 — perfil novo já abre com o livro-razão, sem revisão', async () => {
     const led = await ledger();
@@ -43,12 +59,29 @@ await test('roteiro da apresentação: livro, meta anual, ficha, treino, missão
     assert.ok(await page.isVisible('#onboarding-modal'), 'Esc não fecha na primeira escolha');
     await page.click('#onboarding-modal .onb-start');
     assert.match(await page.textContent('#onboarding-modal .onb-note'), /Todas as áreas do TempoFoco continuam liberadas/);
+    assert.match(await page.textContent('#onboarding-modal .onb-note'), /trocar de caminho depois, em Configurações/, 'O3: avisa que dá para trocar');
     await page.click('#onboarding-modal .onb-path[data-path="inteligencia"]');
     assert.equal(await page.getAttribute('#onboarding-modal .onb-class.is-suggested', 'data-class'), 'mago');
     await page.click('#onboarding-modal .onb-class[data-class="mago"]');
     assert.equal(await page.isVisible('#onboarding-modal'), false);
     const p = await player();
     assert.deepEqual([p.playerClass, p.focusPath, p.level, p.xp], ['mago', 'inteligencia', 1, 0]);
+  });
+
+  await step('O4 — caminho persiste ao recarregar e personaliza o Início e as Missões (só visual)', async () => {
+    const before = await progress();
+    await page.reload();
+    await waitForApp(page, 'ready');
+    assert.equal(await page.isVisible('#onboarding-modal'), false, 'onboarding não volta');
+    assert.equal((await player()).focusPath, 'inteligencia', 'caminho persistido');
+    assert.match(await page.textContent('#inicio-path'), /Caminho da Inteligência/, 'selo do caminho');
+    assert.deepEqual(await navOrder(), NAV_ORDER.inteligencia, 'Biblioteca primeiro');
+    assert.deepEqual(await navPrio(), ['biblioteca']);
+    assert.deepEqual(await asideIds(), ['player-card', 'inicio-leitura-card', 'inicio-water-card'], 'Leitura antes da Água');
+    await nav('missoes');
+    assert.deepEqual(await msnOrder(), ['leitura', 'water', 'academia', 'creatina'], 'Leitura primeiro, nenhuma missão some');
+    assert.deepEqual(await msnPrio(), ['leitura']);
+    assert.deepEqual(await progress(), before, 'XP, nível e livro-razão intactos');
   });
 
   // ── 1. Livro concluído → +100 XP ───────────────────────────────────────────
@@ -179,6 +212,9 @@ await test('roteiro da apresentação: livro, meta anual, ficha, treino, missão
     await page.click('#class-picker-modal .class-option:has-text("Guerreiro")');
     assert.equal((await player()).playerClass, 'guerreiro');
     assert.equal(await page.locator('#sidebar .class-emblem').first().getAttribute('aria-label'), 'Classe: Guerreiro');
+    assert.equal((await player()).focusPath, 'inteligencia', 'trocar a classe não muda o caminho');
+    assert.match(await page.textContent('#inicio-path'), /Caminho da Inteligência/);
+    assert.deepEqual(await navOrder(), NAV_ORDER.inteligencia);
   });
 
   // ── 7. Nome e saudação (F3) ────────────────────────────────────────────────
@@ -187,6 +223,31 @@ await test('roteiro da apresentação: livro, meta anual, ficha, treino, missão
     await page.fill('#player-card .player-name-input', 'Ana Souza');
     await page.press('#player-card .player-name-input', 'Enter');
     assert.match(await page.locator('#inicio-greeting').innerText(), /^Boa noite, Ana Souza$/);
+  });
+
+  // ── 8. Configurações: trocar o caminho (O3) ────────────────────────────────
+  await step('8 — Configurações: trocar o caminho para Saúde muda o Início e as Missões, não a classe nem o XP', async () => {
+    const before = await progress();
+    await nav('config');
+    assert.equal(await page.getAttribute('#path-box .path-opt[aria-pressed="true"]', 'data-path'), 'inteligencia', 'atual em destaque');
+    await page.click('#path-box .path-opt[data-path="saude"]');
+    assert.equal(await page.getAttribute('#path-box .path-opt[aria-pressed="true"]', 'data-path'), 'saude');
+    assert.match(await page.textContent('#path-box .path-status'), /Caminho alterado para Saúde/);
+    const p = await player();
+    assert.deepEqual([p.focusPath, p.playerClass, p.name], ['saude', 'guerreiro', 'Ana Souza'], 'só o caminho muda');
+    await nav('dashboard');
+    assert.match(await page.textContent('#inicio-path'), /Caminho da Saúde/);
+    assert.deepEqual(await navOrder(), NAV_ORDER.saude, 'Musculação e Saúde primeiro');
+    assert.deepEqual(await navPrio(), ['musculacao', 'saude']);
+    assert.deepEqual(await asideIds(), ['player-card', 'inicio-water-card', 'inicio-leitura-card']);
+    await nav('missoes');
+    // A ordem do caminho vale dentro de cada seção: a Leitura já bateu a meta no passo 1
+    // (livro de 96 páginas) e está em "prontas para concluir", que vem antes; Água
+    // (passo 5) e Academia (treino do passo 4) já estão concluídas e ficam depois da
+    // Creatina pendente, entre si na ordem do caminho (Água, Academia).
+    assert.deepEqual(await msnOrder(), ['leitura', 'creatina', 'water', 'academia'], 'nenhuma missão some');
+    assert.deepEqual(await msnPrio(), ['creatina', 'water', 'academia'], 'as três de Saúde destacadas');
+    assert.deepEqual(await progress(), before, 'XP, nível e livro-razão intactos');
   });
 
   // ── Fechamento: tudo continua depois de recarregar; XP consistente ─────────
@@ -199,7 +260,8 @@ await test('roteiro da apresentação: livro, meta anual, ficha, treino, missão
     assert.match(await page.locator('#inicio-greeting').innerText(), /, Ana Souza$/);
     assert.equal(await page.isVisible('#class-picker-modal'), false);
     assert.equal(await page.isVisible('#onboarding-modal'), false, 'onboarding não volta');
-    assert.equal(p.focusPath, 'inteligencia', 'caminho mantido depois de trocar a classe');
+    assert.equal(p.focusPath, 'saude', 'caminho escolhido em Configurações persistido');
+    assert.deepEqual(await navOrder(), NAV_ORDER.saude, 'Início personalizado depois de recarregar');
     assert.equal(await page.isVisible('#inicio-xpmig-banner'), false);
     const led = await ledger();
     assert.equal(ledgerSum(led), totalXp(p), 'XP do personagem = soma do livro-razão');
@@ -213,13 +275,18 @@ await test('roteiro da apresentação: livro, meta anual, ficha, treino, missão
   await ctx.close();
 });
 
-await test('F5, o outro lado: jogador que já tem XP continua com a revisão e nada muda no boot', async () => {
+await test('F5 e Regra #28, o outro lado: jogador que já tem XP continua com a revisão, sem onboarding, e nada muda no boot', async () => {
   const PLAYER = { name: 'Ana', playerClass: 'mago', level: 4, xp: 150, hasChosenClass: true };
   const { ctx, page, errors, externalRequests } = await open({ storage: { theme: 'dark', sched_v2: { player: PLAYER } }, clock: CLOCK });
   assert.equal(await page.evaluate(() => localStorage.getItem('xp_ledger_v1')), null, 'livro-razão não criado sozinho');
   assert.equal(await page.evaluate(() => localStorage.getItem('sched_v2')), JSON.stringify({ player: PLAYER }), 'XP intacto');
   assert.ok(await page.isVisible('#inicio-xpmig-banner'), 'aviso de revisão no Início');
   assert.match(await page.locator('#player-card').innerText(), /Nv\.\s*4/);
+  // Regra #28: jogador antigo não é obrigado a escolher caminho; convite discreto, ordem atual
+  assert.equal(await page.isVisible('#onboarding-modal'), false, 'sem onboarding');
+  assert.ok(await page.isVisible('#inicio-path.inicio-path--invite'), 'convite para escolher o caminho');
+  assert.deepEqual(await page.locator('#inicio-view .inicio-nav-grid > .inicio-nav-card').evaluateAll(els => els.map(e => e.dataset.pathKey)), ['biblioteca', 'musculacao', 'missoes', 'saude']);
+  assert.equal(await page.evaluate(() => localStorage.getItem('sched_v2')), JSON.stringify({ player: PLAYER }), 'convite não grava nada');
   assert.deepEqual(errors, []);
   assert.deepEqual(externalRequests(), []);
   await ctx.close();

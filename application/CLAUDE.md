@@ -26,7 +26,7 @@ uc.doSomething(params); // carrega do repositório, aplica o domínio e grava
 `makePlayerUseCases({ getState, setState, repository, notifier, xpLedger? })` → `{ addXp, setName, setClass, setPath, completeOnboarding }`
 - Grava primeiro e só então aplica em memória (Regra #22): com falha de gravação, a tela nunca mostra XP, nome ou classe que não foram salvos.
 - `addXp(amount, entries?)` — `entries` são os eventos do livro-razão que compõem `amount` (`{ key, amount, source, date?, ref? }`, chaves de `xpKeys`). Com `xpLedger.isActive()` delega a `xpLedger.grant(entries)` (chave repetida não paga, `duplicate:true`); senão, o caminho antigo, idêntico ao de antes.
-- `setPath(path)` (O1) — grava só `focusPath`; caminho inválido → `false` sem gravar. `completeOnboarding({ path, playerClass })` (O1) — `focusPath`, `playerClass` e `hasChosenClass: true` numa única gravação; caminho ou classe inválidos (inclusive chaves herdadas) → `false` sem gravar. Os dois devolvem boolean, nunca passam pelo livro-razão e não mudam XP, nível nem nome.
+- `setPath(path)` (O1, Regra #28) — grava só `focusPath`; caminho inválido → `false` sem gravar. `completeOnboarding({ path, playerClass })` (O1) — `focusPath`, `playerClass` e `hasChosenClass: true` numa única gravação; caminho ou classe inválidos (inclusive chaves herdadas) → `false` sem gravar. Os dois devolvem boolean, nunca passam pelo livro-razão e não mudam XP, nível nem nome.
 
 ### xpLedgerUseCases.js (Etapa 5, Regra #24)
 `makeXpLedgerUseCases({ ledgerRepository, stateRepository, readStateText, getState, setState, readPaidSources, notifier, now?, newId })` → `{ boot, refresh, isActive, getStatus, grant, preview, confirm }`

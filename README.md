@@ -8,17 +8,36 @@ Roda no navegador, sem conta e sem servidor de dados: tudo fica salvo no `localS
 
 | Tela | O que faz |
 |------|-----------|
-| **Início** | Saudação, resumo do dia, cartão do personagem e atalhos para Água e Leitura |
+| **Início** | Saudação, selo do caminho de desenvolvimento, resumo do dia, cartão do personagem e atalhos para Água e Leitura, na ordem do caminho escolhido |
 | **Calendário** | Eventos por dia (prova, trabalho, entrega ou meta), com os hábitos cumpridos e o resumo de cada dia |
-| **Missões** | Missões diárias dos hábitos, com resgate de XP, e a meta anual de leitura |
+| **Missões** | Missões diárias dos hábitos, com resgate de XP e na ordem do caminho escolhido, e a meta anual de leitura |
 | **Saúde** | Água, Academia e Creatina, com meta diária e ofensiva |
 | **Biblioteca** | Estante de livros, progresso por páginas, resenhas, Estante da Meta Anual e Diário do Leitor |
 | **Musculação** | Catálogo de exercícios, fichas de treino, registro de séries e evolução por exercício |
 | **Perfil** | Classe, nível, XP, ofensivas e recordes, livros concluídos no ano |
 | **Anotações** | Até 100 anotações livres: criar, editar e excluir |
-| **Configurações** | Tema escuro ou claro; ligar e desligar cada hábito; baixar um backup local em JSON |
+| **Configurações** | Tema escuro ou claro; caminho de desenvolvimento; ligar e desligar cada hábito; baixar um backup local em JSON |
 
 **Personagem:** há três classes (Guerreiro, Mago e Arqueiro). O XP vem do progresso diário nos hábitos, do resgate das missões diárias e de um bônus único de 100 XP por livro concluído. Subir do nível N para o seguinte exige N × 100 XP.
+
+**Primeiro acesso e caminho de desenvolvimento:** no primeiro acesso, um onboarding em estilo RPG apresenta o app e pede duas escolhas, gravadas juntas:
+
+1. **Caminho de desenvolvimento**, o que você quer desenvolver primeiro:
+   - ❤️ **Saúde**: musculação, saúde, água, academia e creatina.
+   - 📘 **Inteligência**: biblioteca e leitura.
+   - ⚖️ **Equilíbrio**: as duas coisas ao mesmo tempo. Mantém a ordem padrão.
+2. **Classe** do personagem. O caminho sugere uma (Saúde → Guerreiro, Inteligência → Mago, Equilíbrio → Arqueiro), mas qualquer uma pode ser escolhida.
+
+Caminho e classe são independentes. A classe é a identidade do personagem (ícone, cor, títulos). O caminho só decide o que aparece primeiro:
+
+- No Início, os atalhos e os cartões de hábito do caminho sobem e ganham a etiqueta "🧭 Seu caminho". Um selo mostra o caminho atual.
+- Nas Missões, as missões diárias do caminho vêm primeiro.
+
+Nada fica escondido ou bloqueado, e o caminho não mexe em XP, níveis, recompensas nem hábitos. Dá para trocar de caminho a qualquer momento em **Configurações**, sem custo. Trocar a classe mantém o caminho, e trocar o caminho mantém a classe.
+
+Quem já usava o app antes do onboarding não é obrigado a escolher nem perde nada. O Início mostra um convite discreto para escolher um caminho em Configurações, e ele some depois da escolha.
+
+O caminho fica no campo `focusPath` do personagem, dentro da chave `sched_v2`. Não há chave nova, e o backup já o inclui. Detalhes na Regra #28.
 
 ## Requisitos
 
@@ -89,6 +108,7 @@ A numeração é estável e o código a cita (por exemplo, "Regra #13"). As regr
 | 20 | Datas sempre locais; reparo de datas UTC antigas só com evidência | `shared/utils.js`, `domain/services/habitDateRepair.js` |
 | 22 | Gravação explícita: falha sempre avisa, e o XP só vale depois de salvo | `adapters/driven/storageFailureAlert.js`, `application/useCases/xpCompensation.js` |
 | 23 | Só uma aba grava por vez | `adapters/driven/tabOwnership.js` |
+| 28 | Caminho de desenvolvimento (Saúde, Inteligência, Equilíbrio): independente da classe, só muda ordem e destaque; obrigatório no primeiro acesso, opcional para quem já usava | `domain/services/focusPath.js`, `adapters/driving/ui/pathPersonalizer.js` |
 
 O detalhe de cada regra está em [domain/CLAUDE.md](domain/CLAUDE.md).
 
@@ -113,7 +133,7 @@ Os dados de quem já usava continuam guardados: tarefas, cronograma, notas e dem
 
 **Interface e acessibilidade**
 - A saudação do Início só atualiza ao voltar para a tela depois de mudar o nome.
-- O seletor de classe não tem `role="dialog"`, foco inicial nem fechamento com Esc, e o menu móvel não tem `aria-expanded`.
+- O seletor de classe, usado só para trocar a classe (a primeira escolha é feita no onboarding), não tem `role="dialog"` nem foco inicial, e no desktop a barra lateral fica por cima do fundo escurecido dele. O menu móvel não tem `aria-expanded`.
 - A busca e os filtros da Biblioteca não têm rótulo associado.
 - A página de uma resenha digitada como "2.5" vira 2 sem aviso.
 
