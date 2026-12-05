@@ -16,3 +16,4 @@ export { createWorkoutProgressController } from './workoutProgressController.js'
 export { createBackupExporter }         from './backupExporter.js';
 export { createXpMigrationRenderer }    from './xpMigrationRenderer.js';
 export { createOnboardingRenderer }     from './onboardingRenderer.js';
+export { createPathSettingsRenderer }   from './pathSettingsRenderer.js';

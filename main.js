@@ -45,6 +45,7 @@ import {
   createPlayerRenderer,
   createClassEmblemRenderer,
   createOnboardingRenderer,
+  createPathSettingsRenderer,
   installKeyboardActivation,
   createDiaryRenderer,
   createCalendarRenderer,
@@ -497,6 +498,7 @@ window.navTo = (view) => {
       _setHeaderVisible(true);
       document.getElementById('config-view').style.display = 'block';
       _syncHabitToggles();   // o hábito pode ter sido ligado/desligado em outra tela
+      pathSettingsRend.open();
       xpMigrationRend.renderBox();
       break;
   }
@@ -564,6 +566,12 @@ window.onbStart       = ()    => onboardingRend.start();
 window.onbChoosePath  = (id)  => onboardingRend.choosePath(id);
 window.onbBack        = ()    => onboardingRend.back();
 window.onbChooseClass = (cls) => onboardingRend.chooseClass(cls);
+
+// Caminho de desenvolvimento em Configurações (O3): troca livre via setPath;
+// só muda player.focusPath. Falha ao gravar → aviso de erro e a seleção antiga
+// continua marcada (a seção é redesenhada a partir do estado).
+const pathSettingsRend = createPathSettingsRenderer({ getState, useCases: { playerUC } });
+window.choosePathSetting = (id) => pathSettingsRend.choose(id);
 
 // Anotações
 window.diaryAdd        = () => { const ta = document.getElementById('diary-input'); diaryRend.addEntry(ta?.value || ''); if (ta) ta.value = ''; };

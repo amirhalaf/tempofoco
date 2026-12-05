@@ -75,11 +75,20 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 ### onboardingRenderer.js (O2 — Onboarding RPG)
 `createOnboardingRenderer({ useCases: { playerUC }, onComplete? })` → `{ open, close, isOpen, start, choosePath, back, chooseClass }`
 - Modal `#onboarding-modal` / `#onboarding-body` (`role="dialog"`), aberto pelo `init()` só quando `hasChosenClass` é false. Quem já tem classe nunca o vê, e ele nem é desenhado.
-- Três telas (`data-step`): `intro` → `path` (os três `DEVELOPMENT_PATHS`, com o aviso de que nada fica bloqueado) → `class` (as três classes, com a `suggestedClass` do caminho destacada e o selo "Sugerida"; qualquer uma pode ser escolhida). "Voltar" anda uma tela para trás e mantém o caminho marcado (`aria-pressed`).
+- Três telas (`data-step`): `intro` → `path` (os três `DEVELOPMENT_PATHS`, com o aviso de que nada fica bloqueado e de que dá para trocar depois em Configurações) → `class` (as três classes, com a `suggestedClass` do caminho destacada e o selo "Sugerida"; qualquer uma pode ser escolhida). "Voltar" anda uma tela para trás e mantém o caminho marcado (`aria-pressed`).
 - Obrigatório: sem fechar; Esc e clique fora não fazem nada. O foco vai para o botão útil de cada tela (a sugerida, na de classe).
 - Nada é gravado até a classe: `chooseClass` chama `playerUC.completeOnboarding({ path, playerClass })` (uma gravação só). Falha de gravação ou armazenamento bloqueado: aviso central, nada aplicado, o modal fecha (não prende) e volta no próximo carregamento.
 - Handlers em `main.js`: `onbStart`, `onbChoosePath`, `onbBack`, `onbChooseClass`. Reaproveita o visual de `.class-option`; cores dos caminhos só na apresentação (`PATH_COLORS`).
 - Testes: `tests/e2e/onboarding.e2e.mjs`; nos testes que começam num perfil sem classe, `finishOnboarding(page, { path, playerClass })` do `harness.mjs`.
+
+### pathSettingsRenderer.js (O3 — Caminho de desenvolvimento em Configurações)
+`createPathSettingsRenderer({ getState, useCases: { playerUC } })` → `{ render, open, choose }`
+- Desenha `#path-box` (seção de Configurações): os três caminhos como `.class-option.path-opt[data-path]`; o atual tem `aria-pressed="true"` e o selo "✓ Atual". `open()` é chamado pelo `navTo('config')`.
+- `choose(id)` (handler `window.choosePathSetting`) chama `playerUC.setPath` — grava só `player.focusPath`; classe, nome, XP, nível, hábitos e livro-razão não mudam. Clicar no caminho atual não grava nada.
+- A seção é sempre redesenhada a partir do estado: falha de gravação ou armazenamento bloqueado → aviso central, a seleção anterior continua marcada, sem mensagem de sucesso. Sucesso → "Caminho alterado para …" (`role="status"`) e o foco fica no botão escolhido.
+- Jogador antigo sem caminho: nada marcado e o texto "Você ainda não escolheu um caminho"; abrir a tela não grava nada.
+- Só a escolha e o destaque: a reordenação do Início e das Missões é a O4.
+- Testes: `tests/e2e/path-settings.e2e.mjs`.
 
 ### readingViewController.js
 `createReadingViewController({ bookUC, habitUC, habitConfig, reviewUC, readingHistoryUC })`

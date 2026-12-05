@@ -3,7 +3,8 @@ import { isDevelopmentPath }                 from '../../../domain/services/focu
 import { esc, jsArg }                        from '../../../shared/utils.js';
 
 // Cor de destaque de cada caminho: só apresentação (o domínio não guarda cor).
-const PATH_COLORS = { saude: '#e74c3c', inteligencia: '#4facfe', equilibrio: '#f1c40f' };
+// Também usada pela seção de Configurações (pathSettingsRenderer, O3).
+export const PATH_COLORS = { saude: '#e74c3c', inteligencia: '#4facfe', equilibrio: '#f1c40f' };
 // "Caminho da Saúde", "da Inteligência", "do Equilíbrio".
 const PATH_OF = { saude: 'da Saúde', inteligencia: 'da Inteligência', equilibrio: 'do Equilíbrio' };
 
@@ -109,7 +110,7 @@ export function createOnboardingRenderer({ useCases: { playerUC }, onComplete })
       <h3 id="onboarding-title">Escolha seu caminho</h3>
       <p>Qual lado do seu personagem você quer desenvolver primeiro?</p>
       <div class="class-options onb-paths">${cards}</div>
-      <p class="onb-note" role="note">🔓 Todas as áreas do TempoFoco continuam liberadas. O caminho só muda o que aparece primeiro para você.</p>
+      <p class="onb-note" role="note">🔓 Todas as áreas do TempoFoco continuam liberadas. O caminho só muda o que aparece primeiro para você.<br/>🧭 Você pode trocar de caminho depois, em <strong>Configurações</strong>.</p>
       <div class="onb-actions">
         <button type="button" class="btn btn-ghost onb-back" onclick="onbBack()">← Voltar</button>
       </div>`;
