@@ -7,6 +7,7 @@ export { createReviewRepository }       from './reviewRepository.js';
 export { createExerciseRepository }     from './exerciseRepository.js';
 export { createWorkoutPlanRepository }  from './workoutPlanRepository.js';
 export { createWorkoutSessionRepository } from './workoutSessionRepository.js';
+export { createCardioRepository }       from './cardioRepository.js';
 export { createStorageFailureAlert }  from './storageFailureAlert.js';
 export { createTabOwnership }         from './tabOwnership.js';
 export { readStorageSnapshot }        from './localStorageSnapshot.js';

@@ -11,7 +11,9 @@ import { CLOCK, fullProfile, LEGACY_ACADEMIC } from './fixtures/profiles.mjs';
 
 const ACTIVE = ['sched_v2', 'habit_water_v1', 'habit_leitura_v1', 'habit_academia_v1', 'habit_creatina_v1',
   'biblioteca_v1', 'biblioteca_resenhas_v1', 'musculacao_exercicios_v1', 'musculacao_fichas_v1', 'musculacao_sessoes_v1',
-  'calendar_v1', 'diary_v1', 'theme', 'xp_ledger_v1'];
+  'calendar_v1', 'diary_v1', 'theme', 'xp_ledger_v1', 'cardio_v1'];
+// Cardio V1 (C2): o perfil completo de teste não tem cardio; aqui ele entra com um registro.
+const CARDIO = { version: 1, activities: [{ id: 'c1', type: 'corrida', date: '2026-11-14', distanceM: 5250, durationS: 1650, notes: 'parque', createdAt: '2026-11-14T10:00:00.000Z', updatedAt: '2026-11-14T10:00:00.000Z' }] };
 const sha = t => createHash('sha256').update(t, 'utf8').digest('hex');
 const snapshot = page => page.evaluate(() => Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).map(k => [k, localStorage.getItem(k)])));
 
@@ -39,8 +41,8 @@ async function noDownload(page) {
 const toast = async page => ({ text: (await page.textContent('#toast')) ?? '', cls: (await page.getAttribute('#toast', 'class')) ?? '' });
 
 await test('backup: o arquivo traz cada chave ativa igual byte a byte e sched_v2 só com o jogador', async () => {
-  const o = await openConfig(fullProfile());
-  // Etapa 5: com o livro-razão de XP criado (migração confirmada pela prévia), todas as 14 chaves existem.
+  const o = await openConfig({ ...fullProfile(), cardio_v1: CARDIO });
+  // Etapa 5: com o livro-razão de XP criado (migração confirmada pela prévia), todas as 15 chaves existem.
   await o.page.click('#xpmig-box button:has-text("Revisar migração")');
   await o.page.click('#xpmig-box button:has-text("Confirmar migração")');
   await o.page.waitForSelector('[data-xpmig-status="active"]');
@@ -101,7 +103,7 @@ await test('backup: perfil sem alguns dados lista as chaves ausentes, sem invent
   const o = await openConfig({ sched_v2: { player: fullProfile().sched_v2.player }, diary_v1: [{ id: 'a', text: 'só isto', createdAt: '2026-11-15T12:00:00.000Z' }] });
   const b = JSON.parse((await download(o.page)).text);
   assert.ok('sched_v2' in b.keys && 'diary_v1' in b.keys);
-  assert.ok(b.missing.includes('calendar_v1') && b.missing.includes('musculacao_sessoes_v1'));
+  assert.ok(b.missing.includes('calendar_v1') && b.missing.includes('musculacao_sessoes_v1') && b.missing.includes('cardio_v1'));
   for (const k of b.missing) assert.ok(!(k in b.keys), k);
   await o.ctx.close();
 });

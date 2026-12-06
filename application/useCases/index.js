@@ -8,3 +8,4 @@ export { makeWorkoutPlanUseCases }    from './workoutPlanUseCases.js';
 export { makeExerciseUseCases }       from './exerciseUseCases.js';
 export { makeWorkoutSessionUseCases } from './workoutSessionUseCases.js';
 export { makeWorkoutProgressUseCases } from './workoutProgressUseCases.js';
+export { makeCardioUseCases }          from './cardioUseCases.js';

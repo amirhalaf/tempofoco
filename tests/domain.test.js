@@ -3032,6 +3032,7 @@ console.log('\n[AUD-06 falhas de gravação / integridade do XP]');
     ['musculacao_fichas_v1',     o => driven.createWorkoutPlanRepository(o),         { plans: [] }],
     ['musculacao_sessoes_v1',    o => driven.createWorkoutSessionRepository(o),      { sessions: [] }],
     ['calendar_v1',              o => driven.createCalendarRepository(o),            []],
+    ['cardio_v1',                o => driven.createCardioRepository(o),              { version: 1, activities: [] }],
   ];
 
   for (const [key, make, sample] of REPOS) {
@@ -5014,6 +5015,7 @@ console.log('\n[Etapa 7 — espaços de nomes: local × conta (Regra #26)]');
     ['musculacao_fichas_v1',     o => driven.createWorkoutPlanRepository(o),           { plans: [] }],
     ['musculacao_sessoes_v1',    o => driven.createWorkoutSessionRepository(o),        { sessions: [] }],
     ['calendar_v1',              o => driven.createCalendarRepository(o),              [{ id: 'e1' }]],
+    ['cardio_v1',                o => driven.createCardioRepository(o),                { version: 1, activities: [] }],
   ];
 
   for (const [key, make, sample] of REPOS) {
@@ -5140,9 +5142,9 @@ const asyncTests = [];
   const LEGACY_FIELDS = Object.keys(LEGACY_ACADEMIC);
   const EXPECTED_KEYS = ['sched_v2', 'habit_water_v1', 'habit_leitura_v1', 'habit_academia_v1', 'habit_creatina_v1',
     'biblioteca_v1', 'biblioteca_resenhas_v1', 'musculacao_exercicios_v1', 'musculacao_fichas_v1', 'musculacao_sessoes_v1',
-    'calendar_v1', 'diary_v1', 'theme', 'xp_ledger_v1'];
+    'calendar_v1', 'diary_v1', 'theme', 'xp_ledger_v1', 'cardio_v1'];
 
-  atest('BACKUP_KEYS: exatamente as 14 chaves de dados ativos, sem tf_owner', async () => {
+  atest('BACKUP_KEYS: exatamente as 15 chaves de dados ativos, sem tf_owner', async () => {
     assert.deepEqual([...BACKUP_KEYS].sort(), [...EXPECTED_KEYS].sort());
     assert.ok(!BACKUP_KEYS.includes('tf_owner'));
     assert.ok(Object.isFrozen(BACKUP_KEYS));
@@ -5150,7 +5152,7 @@ const asyncTests = [];
 
   atest('perfil completo: toda chave ativa entra igual byte a byte; sched_v2 só com o jogador', async () => {
     // Etapa 5: o perfil completo ainda não tem livro-razão; aqui ele entra como texto qualquer.
-    const raw = { ...rawOf(fullProfile()), xp_ledger_v1: '{"format":"tempofoco-xp-ledger"}' };
+    const raw = { ...rawOf(fullProfile()), xp_ledger_v1: '{"format":"tempofoco-xp-ledger"}', cardio_v1: '{"version":1,"activities":[]}' };
     const r = await buildBackup(raw, { exportedAt: AT, digest: sha });
     assert.equal(r.ok, true);
     for (const k of EXPECTED_KEYS.filter(k => k !== 'sched_v2')) assert.equal(r.backup.keys[k], raw[k], k);
@@ -5172,7 +5174,7 @@ const asyncTests = [];
   atest('chaves de fora da lista (outro projeto na mesma origem, tf_owner) nunca entram', async () => {
     const raw = { ...rawOf(fullProfile()), tf_owner: 'abc', outra_app_token: 'segredo', theme_old: 'x' };
     const r = await buildBackup(raw, { exportedAt: AT, digest: sha });
-    assert.deepEqual(Object.keys(r.backup.keys).sort(), EXPECTED_KEYS.filter(k => k !== 'xp_ledger_v1').sort());   // perfil sem livro-razão
+    assert.deepEqual(Object.keys(r.backup.keys).sort(), EXPECTED_KEYS.filter(k => k !== 'xp_ledger_v1' && k !== 'cardio_v1').sort());   // perfil sem livro-razão nem cardio
     assert.ok(!r.text.includes('segredo'));
   });
 
@@ -5990,6 +5992,329 @@ console.log('\n[Cardio V1 — entidade, validador e analisador]');
         assert.ok(!code.includes(banned), `${f} usa ${banned}`);
       }
     }
+  });
+}
+
+// ── Cardio V1 (C2): repositório cardio_v1 e casos de uso ─────────────────────
+console.log('\n[Cardio V1 — repositório e casos de uso]');
+{
+  const { createCardioRepository, CARDIO_STORAGE_KEY, isCardioDocument } = await import('../adapters/driven/cardioRepository.js');
+  const driven = await import('../adapters/driven/index.js');
+  const { makeCardioUseCases } = await import('../application/useCases/cardioUseCases.js');
+  const appUC = await import('../application/useCases/index.js');
+  const S = await import('../domain/services/storageScope.js');
+  const KEY = 'cardio_v1';
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+  /** localStorage falso com registro de acessos; `throwGet`/`throwSet` simulam armazenamento indisponível ou cheio. */
+  function ls(seed = {}, { throwGet = false, throwSet = false } = {}) {
+    const store = { ...seed }; const log = [];
+    return {
+      store, log,
+      api: {
+        getItem: k => { log.push(['get', k]); if (throwGet) throw new Error('SecurityError'); return k in store ? store[k] : null; },
+        setItem: (k, v) => { log.push(['set', k]); if (throwSet) throw new Error('QuotaExceededError'); store[k] = String(v); },
+        removeItem: k => { log.push(['remove', k]); delete store[k]; },
+      },
+    };
+  }
+  function on(fake, fn) {
+    const original = globalThis.localStorage;
+    globalThis.localStorage = fake.api;
+    try { return fn(); } finally { globalThis.localStorage = original; }
+  }
+  const DOC = (activities = []) => ({ version: 1, activities });
+  const item = (f = {}) => ({ id: 'a1', type: 'corrida', date: '2026-12-01', distanceM: 5000, durationS: 1500, notes: '', createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z', ...f });
+  const UNREADABLE = ['não é json', '{"version":1,"activities":[', '[]', '{}', 'null', '"texto"', '42',
+    '{"version":2,"activities":[]}', '{"version":"1","activities":[]}', '{"version":1,"activities":{}}', '{"activities":[]}'];
+
+  // ── Repositório ──
+  test('cardio repo: chave cardio_v1, exportado pelo índice dos adaptadores', () => {
+    assert.equal(CARDIO_STORAGE_KEY, KEY);
+    assert.equal(driven.createCardioRepository, createCardioRepository);
+  });
+
+  test('cardio repo: chave ausente é "missing" e ler não grava nada', () => {
+    const f = ls();
+    on(f, () => {
+      const r = createCardioRepository();
+      assert.deepEqual(r.read(), { state: 'missing' });
+      assert.equal(r.load(), null);
+    });
+    assert.deepEqual(f.store, {});
+    assert.ok(f.log.every(([op]) => op === 'get'));
+  });
+
+  test('cardio repo: documento válido é "ok" com os dados', () => {
+    const doc = DOC([item(), { qualquer: 'coisa' }]);
+    const f = ls({ [KEY]: JSON.stringify(doc) });
+    on(f, () => {
+      assert.deepEqual(createCardioRepository().read(), { state: 'ok', data: doc });
+      assert.deepEqual(createCardioRepository().load(), doc);
+    });
+  });
+
+  test('cardio repo: JSON quebrado, formato ou versão desconhecidos são "unreadable" (nunca "missing")', () => {
+    for (const raw of UNREADABLE) {
+      on(ls({ [KEY]: raw }), () => {
+        assert.deepEqual(createCardioRepository().read(), { state: 'unreadable' }, raw);
+        assert.equal(createCardioRepository().load(), null, raw);
+      });
+    }
+  });
+
+  test('cardio repo: chave ilegível NUNCA é sobrescrita — save recusa, sem gravar e sem o aviso de armazenamento cheio', () => {
+    for (const raw of UNREADABLE) {
+      const calls = [];
+      const f = ls({ [KEY]: raw });
+      on(f, () => assert.equal(createCardioRepository({ onSaveError: k => calls.push(k) }).save(DOC([item()])), false, raw));
+      assert.equal(f.store[KEY], raw, `${raw}: byte a byte`);
+      assert.ok(!f.log.some(([op]) => op === 'set'), `${raw}: setItem nunca chamado`);
+      assert.deepEqual(calls, [], raw);
+    }
+  });
+
+  test('cardio repo: grava quando ausente e por cima de documento válido; devolve true', () => {
+    const f = ls();
+    on(f, () => {
+      const r = createCardioRepository();
+      assert.equal(r.save(DOC([item()])), true);
+      assert.equal(r.save(DOC([item(), item({ id: 'a2' })])), true);
+    });
+    assert.deepEqual(JSON.parse(f.store[KEY]), DOC([item(), item({ id: 'a2' })]));
+  });
+
+  test('cardio repo: grava itens como recebidos (quem preserva/valida é o caso de uso)', () => {
+    const f = ls();
+    const doc = { version: 1, activities: [item(), null, { id: 7 }], extra: 'campo do documento' };
+    on(f, () => assert.equal(createCardioRepository().save(doc), true));
+    assert.deepEqual(JSON.parse(f.store[KEY]), doc);
+  });
+
+  test('cardio repo: documento fora do formato é recusado sem tocar no armazenamento', () => {
+    for (const bad of [null, undefined, [], {}, { activities: [] }, { version: 2, activities: [] }, { version: 1, activities: 'x' }]) {
+      const f = ls();
+      on(f, () => assert.equal(createCardioRepository().save(bad), false));
+      assert.deepEqual(f.log, [], JSON.stringify(bad));
+    }
+    assert.equal(isCardioDocument(DOC()), true);
+  });
+
+  test('cardio repo: aba sem controle (canWrite false) não lê nem grava', () => {
+    const f = ls({ [KEY]: JSON.stringify(DOC()) });
+    on(f, () => assert.equal(createCardioRepository({ canWrite: () => false }).save(DOC([item()])), false));
+    assert.deepEqual(f.log, []);
+    assert.equal(f.store[KEY], JSON.stringify(DOC()));
+  });
+
+  test('cardio repo: armazenamento inacessível → "unavailable"; save devolve false e avisa uma vez', () => {
+    const calls = [];
+    const f = ls({}, { throwGet: true });
+    on(f, () => {
+      const r = createCardioRepository({ onSaveError: k => calls.push(k) });
+      assert.deepEqual(r.read(), { state: 'unavailable' });
+      assert.equal(r.load(), null);
+      assert.equal(r.save(DOC()), false);
+    });
+    assert.deepEqual(calls, [KEY]);
+    assert.deepEqual(f.store, {});
+  });
+
+  test('cardio repo: conta grava em acct:<id>:cardio_v1 mesmo com a chave local ilegível, que fica intacta', () => {
+    const A = 'conta-a';
+    const keyFor = k => S.scopedKey({ mode: 'account', accountId: A }, k);
+    const f = ls({ [KEY]: 'LOCAL ILEGÍVEL' });
+    on(f, () => {
+      const r = createCardioRepository({ keyFor });
+      assert.deepEqual(r.read(), { state: 'missing' });
+      assert.equal(r.save(DOC([item()])), true);
+      assert.deepEqual(r.read(), { state: 'ok', data: DOC([item()]) });
+    });
+    assert.equal(f.store[KEY], 'LOCAL ILEGÍVEL');
+    assert.ok(f.log.every(([, k]) => k === `acct:${A}:${KEY}`), 'a chave local nunca foi acessada');
+  });
+
+  // ── Casos de uso ──
+  const NOW = new Date(2026, 11, 5, 15, 30);   // 05/12/2026 15:30, hora local
+  const FORM = { type: 'corrida', distance: '5,25', hours: '', minutes: '27', seconds: '30', date: '2026-12-04', notes: ' parque ' };
+  function uc(seed, opts = {}) {
+    const f = ls(seed === undefined ? {} : { [KEY]: typeof seed === 'string' ? seed : JSON.stringify(seed) }, opts);
+    const calls = [];
+    let clock = opts.now ?? NOW;
+    const repo = createCardioRepository({ onSaveError: k => calls.push(k), canWrite: opts.canWrite });
+    const cardio = makeCardioUseCases({ repository: repo, now: () => clock });
+    const run = fn => on(f, () => fn(cardio));
+    const saved = () => JSON.parse(f.store[KEY]);
+    return { f, calls, run, saved, setNow: d => { clock = d; } };
+  }
+
+  test('cardio UC: exportado pelo índice dos casos de uso; não recebe XP, hábitos nem notifier', () => {
+    assert.equal(appUC.makeCardioUseCases, makeCardioUseCases);
+    for (const f of ['../application/useCases/cardioUseCases.js', '../adapters/driven/cardioRepository.js']) {
+      const code = fs.readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      for (const banned of ['playerUC', 'addXp', 'xpLedger', 'habit', 'HABIT_CONFIGS', 'notifier', 'sched_v2', 'fetch(']) {
+        assert.ok(!code.includes(banned), `${f} usa ${banned}`);
+      }
+    }
+  });
+
+  test('cardio UC: list sem chave é vazio e não grava nada', () => {
+    const t = uc();
+    assert.deepEqual(t.run(c => c.list()), { status: 'ok', activities: [], invalidCount: 0 });
+    assert.deepEqual(t.f.store, {});
+  });
+
+  test('cardio UC: list ordena (mais recente primeiro) e conta os ilegíveis', () => {
+    const t = uc(DOC([item({ id: 'old', date: '2026-11-20' }), { id: 'quebrado' }, item({ id: 'new', date: '2026-12-03' }), null]));
+    const r = t.run(c => c.list());
+    assert.equal(r.status, 'ok');
+    assert.deepEqual(r.activities.map(a => a.id), ['new', 'old']);
+    assert.equal(r.invalidCount, 2);
+  });
+
+  test('cardio UC: list com chave ilegível ou indisponível informa o estado', () => {
+    assert.deepEqual(uc('quebrado').run(c => c.list()), { status: 'unreadable', activities: [], invalidCount: 0 });
+    assert.deepEqual(uc(undefined, { throwGet: true }).run(c => c.list()), { status: 'unavailable', activities: [], invalidCount: 0 });
+  });
+
+  test('cardio UC: add válido cria o documento com o registro (UUID, createdAt = agora, valores convertidos)', () => {
+    const t = uc();
+    const r = t.run(c => c.add(FORM));
+    assert.equal(r.ok, true);
+    assert.match(r.activity.id, UUID);
+    assert.deepEqual(t.saved(), DOC([r.activity]));
+    assert.deepEqual({ ...r.activity, id: 'X' }, { id: 'X', type: 'corrida', date: '2026-12-04', distanceM: 5250, durationS: 1650, notes: 'parque', createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() });
+    assert.deepEqual(t.calls, []);
+  });
+
+  test('cardio UC: add inválido devolve os erros e não cria a chave', () => {
+    const t = uc();
+    const r = t.run(c => c.add({ ...FORM, distance: '0', date: '2026-12-06' }));
+    assert.equal(r.ok, false);
+    assert.equal(r.reason, 'invalid');
+    assert.deepEqual(r.errors.map(e => e.field), ['distance', 'date']);
+    assert.deepEqual(t.f.store, {});
+  });
+
+  test('cardio UC: "hoje" vem do relógio local (data de amanhã recusada, de hoje aceita)', () => {
+    const t = uc(undefined, { now: new Date(2026, 11, 5, 23, 50) });   // 23h50 local: em UTC já seria dia 6
+    assert.equal(t.run(c => c.add({ ...FORM, date: '2026-12-06' })).reason, 'invalid');
+    assert.equal(t.run(c => c.add({ ...FORM, date: '2026-12-05' })).ok, true);
+  });
+
+  test('cardio UC: add repetido com o mesmo id (duplo envio) não cria um segundo registro', () => {
+    const t = uc();
+    const id = '11111111-1111-4111-8111-111111111111';
+    const first = t.run(c => c.add(FORM, { id }));
+    const sets = t.f.log.filter(([op]) => op === 'set').length;
+    const again = t.run(c => c.add(FORM, { id }));
+    assert.equal(first.activity.id, id);
+    assert.deepEqual(again, { ok: true, activity: first.activity, duplicate: true });
+    assert.equal(t.f.log.filter(([op]) => op === 'set').length, sets, 'nada gravado na repetição');
+    assert.equal(t.saved().activities.length, 1);
+  });
+
+  test('cardio UC: add preserva registros ilegíveis e campos desconhecidos exatamente como estavam', () => {
+    const seed = { version: 1, extra: { de: 'outra versão' }, activities: [{ id: 'quebrado', distanceM: 'x' }, item({ futuro: [1, 2] }), null] };
+    const t = uc(seed);
+    const r = t.run(c => c.add(FORM));
+    assert.deepEqual(t.saved(), { ...seed, activities: [...seed.activities, r.activity] });
+  });
+
+  test('cardio UC: add lê o armazenamento de novo a cada vez (gravação de fora não se perde)', () => {
+    const t = uc();
+    t.run(c => c.add(FORM));
+    const outside = item({ id: 'de-fora' });
+    t.f.store[KEY] = JSON.stringify(DOC([...t.saved().activities, outside]));
+    t.run(c => c.add({ ...FORM, type: 'caminhada', distance: '3', minutes: '36', seconds: '' }));
+    assert.deepEqual(t.saved().activities.map(a => a.id).includes('de-fora'), true);
+    assert.equal(t.saved().activities.length, 3);
+  });
+
+  test('cardio UC: chave ilegível — add, update e remove recusam e a deixam byte a byte', () => {
+    for (const raw of UNREADABLE) {
+      const t = uc(raw);
+      assert.deepEqual(t.run(c => c.add(FORM)), { ok: false, reason: 'unreadable' }, raw);
+      assert.deepEqual(t.run(c => c.update('a1', FORM)), { ok: false, reason: 'unreadable' }, raw);
+      assert.deepEqual(t.run(c => c.remove('a1')), { ok: false, reason: 'unreadable' }, raw);
+      assert.equal(t.f.store[KEY], raw);
+      assert.ok(!t.f.log.some(([op]) => op === 'set'));
+      assert.deepEqual(t.calls, []);
+    }
+  });
+
+  test('cardio UC: armazenamento indisponível — nada gravado', () => {
+    const t = uc(undefined, { throwGet: true });
+    assert.deepEqual(t.run(c => c.add(FORM)), { ok: false, reason: 'unavailable' });
+    assert.deepEqual(t.run(c => c.remove('a1')), { ok: false, reason: 'unavailable' });
+    assert.deepEqual(t.f.store, {});
+  });
+
+  test('cardio UC: falha do navegador ao gravar → reason "save", aviso central, nada muda', () => {
+    const seed = DOC([item()]);
+    const t = uc(seed, { throwSet: true });
+    assert.deepEqual(t.run(c => c.add(FORM)), { ok: false, reason: 'save' });
+    assert.deepEqual(t.run(c => c.remove('a1')), { ok: false, reason: 'save' });
+    assert.equal(t.f.store[KEY], JSON.stringify(seed));
+    assert.deepEqual(t.calls, [KEY, KEY]);
+  });
+
+  test('cardio UC: aba sem controle → reason "save", nada gravado', () => {
+    const t = uc(DOC([item()]), { canWrite: () => false });
+    assert.deepEqual(t.run(c => c.add(FORM)), { ok: false, reason: 'save' });
+    assert.ok(!t.f.log.some(([op]) => op === 'set'));
+  });
+
+  test('cardio UC: update edita no lugar — mantém id, createdAt, posição e campos desconhecidos; atualiza updatedAt', () => {
+    const seed = DOC([item({ id: 'x' }), item({ id: 'a1', futuro: 'mantido' }), { id: 'quebrado' }]);
+    const t = uc(seed);
+    const later = new Date(2026, 11, 5, 18, 0);
+    t.setNow(later);
+    const r = t.run(c => c.update('a1', { ...FORM, type: 'caminhada', distance: '4', minutes: '40', seconds: '', notes: 'editado' }));
+    assert.equal(r.ok, true);
+    const saved = t.saved();
+    assert.deepEqual(saved.activities[0], seed.activities[0], 'outro registro intacto');
+    assert.deepEqual(saved.activities[2], seed.activities[2], 'ilegível intacto');
+    assert.deepEqual(saved.activities[1], {
+      id: 'a1', type: 'caminhada', date: '2026-12-04', distanceM: 4000, durationS: 2400, notes: 'editado',
+      createdAt: '2026-12-01T10:00:00.000Z', updatedAt: later.toISOString(), futuro: 'mantido',
+    });
+    assert.deepEqual(r.activity, saved.activities[1]);
+  });
+
+  test('cardio UC: update de id inexistente ou de registro ilegível → not_found, nada gravado', () => {
+    const t = uc(DOC([item(), { id: 'quebrado', type: 'corrida' }]));
+    assert.deepEqual(t.run(c => c.update('nao-existe', FORM)), { ok: false, reason: 'not_found' });
+    assert.deepEqual(t.run(c => c.update('quebrado', FORM)), { ok: false, reason: 'not_found' });
+    assert.ok(!t.f.log.some(([op]) => op === 'set'));
+  });
+
+  test('cardio UC: update com entrada inválida devolve os erros e não grava', () => {
+    const seed = DOC([item()]);
+    const t = uc(seed);
+    const r = t.run(c => c.update('a1', { ...FORM, minutes: '1', seconds: '' }));   // 5,25 km em 1 min
+    assert.equal(r.reason, 'invalid');
+    assert.deepEqual(r.errors.map(e => e.field), ['pace']);
+    assert.equal(t.f.store[KEY], JSON.stringify(seed));
+  });
+
+  test('cardio UC: remove exclui só aquele registro; o resto fica como estava', () => {
+    const seed = { version: 1, extra: 1, activities: [item({ id: 'x' }), { id: 'quebrado' }, item({ id: 'a1' }), item({ id: 'z' })] };
+    const t = uc(seed);
+    const r = t.run(c => c.remove('a1'));
+    assert.equal(r.ok, true);
+    assert.equal(r.activity.id, 'a1');
+    assert.deepEqual(t.saved(), { ...seed, activities: [seed.activities[0], seed.activities[1], seed.activities[3]] });
+    assert.deepEqual(t.run(c => c.remove('a1')), { ok: false, reason: 'not_found' }, 'segunda exclusão não acha nada');
+    assert.deepEqual(t.run(c => c.remove('quebrado')), { ok: false, reason: 'not_found' }, 'ilegível nunca é excluído por aqui');
+  });
+
+  test('cardio UC: get devolve o registro válido pelo id, ou null', () => {
+    const t = uc(DOC([item(), { id: 'quebrado' }]));
+    assert.deepEqual(t.run(c => c.get('a1')), item());
+    assert.equal(t.run(c => c.get('quebrado')), null);
+    assert.equal(t.run(c => c.get('nada')), null);
+    assert.equal(uc().run(c => c.get('a1')), null);
   });
 }
 
