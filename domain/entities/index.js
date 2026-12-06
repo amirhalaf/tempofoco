@@ -6,3 +6,4 @@ export { createReview }                                 from './review.js';
 export { createExercise }                               from './exercise.js';
 export { createWorkoutPlan, normalizePlanExercise }      from './workoutPlan.js';
 export { createWorkoutSession, normalizeSessionEntry, normalizeSet, SESSION_STATUSES } from './workoutSession.js';
+export { createCardioActivity, CARDIO_TYPES, CARDIO_TYPE_LABELS } from './cardioActivity.js';

@@ -5663,6 +5663,336 @@ for (const [name, fn] of asyncTests) {
   });
 }
 
+// ── Cardio V1 (C1): entidade, validação e evolução — domínio puro ───────────
+console.log('\n[Cardio V1 — entidade, validador e analisador]');
+{
+  const { createCardioActivity, CARDIO_TYPES, CARDIO_TYPE_LABELS } = await import('../domain/entities/cardioActivity.js');
+  const V = await import('../domain/services/cardioValidator.js');
+  const A = await import('../domain/services/cardioProgressAnalyzer.js');
+  const ENTITIES = await import('../domain/entities/index.js');
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const TODAY = '2026-12-05';   // sábado
+  const act = (fields) => createCardioActivity({ type: 'corrida', date: '2026-12-01', distanceM: 5000, durationS: 1500, createdAt: '2026-12-01T10:00:00.000Z', ...fields });
+  const okVal = (r) => { assert.equal(r.ok, true, r.message); return r.value; };
+  const reason = (r) => { assert.equal(r.ok, false, 'deveria recusar'); return r.reason; };
+
+  // ── Entidade ──
+  test('cardio: tipos são só corrida e caminhada, congelados, com rótulo', () => {
+    assert.deepEqual([...CARDIO_TYPES], ['corrida', 'caminhada']);
+    assert.ok(Object.isFrozen(CARDIO_TYPES) && Object.isFrozen(CARDIO_TYPE_LABELS));
+    assert.deepEqual({ ...CARDIO_TYPE_LABELS }, { corrida: 'Corrida', caminhada: 'Caminhada' });
+    assert.equal(ENTITIES.createCardioActivity, createCardioActivity, 'exportada pelo índice das entidades');
+  });
+
+  test('cardio: createCardioActivity monta o registro com UUID, notes vazia e updatedAt = createdAt', () => {
+    const a = createCardioActivity({ type: 'caminhada', date: '2026-12-04', distanceM: 3500, durationS: 2400 });
+    assert.match(a.id, UUID);
+    assert.equal(a.notes, '');
+    assert.equal(typeof a.createdAt, 'string');
+    assert.equal(a.updatedAt, a.createdAt);
+    assert.deepEqual(Object.keys(a).sort(), ['createdAt', 'date', 'distanceM', 'durationS', 'id', 'notes', 'type', 'updatedAt']);
+    assert.equal(V.isValidStoredActivity(a), true);
+  });
+
+  test('cardio: createCardioActivity mantém id, createdAt e updatedAt informados (edição) e não corrige valores', () => {
+    const a = createCardioActivity({ id: 'x1', type: 'corrida', date: '2026-12-01', distanceM: 5000, durationS: 1500, notes: 'leve', createdAt: 'C', updatedAt: 'U' });
+    assert.deepEqual(a, { id: 'x1', type: 'corrida', date: '2026-12-01', distanceM: 5000, durationS: 1500, notes: 'leve', createdAt: 'C', updatedAt: 'U' });
+    assert.equal(createCardioActivity({ distanceM: '5000' }).distanceM, '5000', 'a fábrica não converte: quem valida é o validador');
+  });
+
+  // ── Distância ──
+  test('cardio: distância em km vira metros inteiros (vírgula ou ponto, sem ponto flutuante)', () => {
+    for (const [raw, m] of [['5', 5000], ['5,25', 5250], ['5.25', 5250], [' 3,5 ', 3500], ['0,01', 10], ['0,1', 100], ['007', 7000], ['42,19', 42190], ['100', 100000], ['100,00', 100000], ['0,07', 70], ['1,10', 1100]]) {
+      assert.equal(okVal(V.parseDistanceKm(raw)), m, raw);
+    }
+  });
+
+  test('cardio: distância inválida é recusada com motivo (nunca arredondada)', () => {
+    for (const [raw, why] of [
+      ['', 'empty'], ['   ', 'empty'], [undefined, 'empty'], [null, 'empty'],
+      ['abc', 'format'], ['-5', 'format'], ['5,', 'format'], [',5', 'format'], ['5e3', 'format'], ['1,2,3', 'format'], ['5 km', 'format'], ['+5', 'format'], ['Infinity', 'format'],
+      ['5,255', 'decimal'], ['1.000', 'decimal'], ['0,001', 'decimal'],
+      ['0', 'min'], ['0,00', 'min'], ['000', 'min'],
+      ['100,01', 'max'], ['101', 'max'], ['999999999999999999999', 'max'],
+    ]) {
+      const r = V.parseDistanceKm(raw);
+      assert.equal(reason(r), why, String(raw));
+      assert.equal(r.field, 'distance');
+      assert.ok(r.message.length > 0);
+    }
+  });
+
+  // ── Duração ──
+  test('cardio: duração em horas, minutos e segundos vira segundos (vazio vale 0)', () => {
+    for (const [raw, s] of [
+      [{ minutes: '25' }, 1500], [{ hours: '1', minutes: '2', seconds: '3' }, 3723], [{ minutes: '1' }, 60],
+      [{ seconds: '0', minutes: '1', hours: '' }, 60], [{ hours: '24' }, 86400], [{ hours: '23', minutes: '59', seconds: '59' }, 86399],
+      [{ minutes: ' 5 ' }, 300], [{ hours: '0', minutes: '59', seconds: '59' }, 3599],
+    ]) assert.equal(okVal(V.parseDuration(raw)), s, JSON.stringify(raw));
+  });
+
+  test('cardio: duração inválida é recusada com motivo', () => {
+    for (const [raw, why] of [
+      [{}, 'empty'], [{ hours: '', minutes: ' ', seconds: '' }, 'empty'], [undefined, 'empty'],
+      [{ minutes: '1,5' }, 'format'], [{ minutes: '-1' }, 'format'], [{ seconds: 'abc' }, 'format'], [{ hours: '1.0' }, 'format'],
+      [{ minutes: '60' }, 'range'], [{ seconds: '60' }, 'range'], [{ minutes: '99999' }, 'range'],
+      [{ seconds: '59' }, 'min'], [{ hours: '0', minutes: '0', seconds: '0' }, 'min'],
+      [{ hours: '24', seconds: '1' }, 'max'], [{ hours: '25' }, 'max'], [{ hours: '99999999' }, 'max'],
+    ]) {
+      const r = V.parseDuration(raw);
+      assert.equal(reason(r), why, JSON.stringify(raw));
+      assert.equal(r.field, 'duration');
+    }
+  });
+
+  // ── Data, tipo e observação ──
+  test('cardio: data real, AAAA-MM-DD, até hoje (comparada como texto local)', () => {
+    assert.equal(okVal(V.validateActivityDate(TODAY, TODAY)), TODAY);
+    assert.equal(okVal(V.validateActivityDate('2026-12-04', TODAY)), '2026-12-04');
+    assert.equal(okVal(V.validateActivityDate('2024-02-29', TODAY)), '2024-02-29', 'ano bissexto');
+    assert.equal(okVal(V.validateActivityDate(' 2026-01-01 ', TODAY)), '2026-01-01');
+    for (const [raw, why] of [['2026-12-06', 'future'], ['2027-01-01', 'future'], ['2026-02-30', 'format'], ['2025-02-29', 'format'],
+      ['2026-1-5', 'format'], ['05/12/2026', 'format'], ['hoje', 'format'], ['', 'empty'], [undefined, 'empty']]) {
+      const r = V.validateActivityDate(raw, TODAY);
+      assert.equal(reason(r), why, String(raw));
+      assert.equal(r.field, 'date');
+    }
+  });
+
+  test('cardio: tipo aceita só corrida e caminhada', () => {
+    assert.equal(okVal(V.validateActivityType('corrida')), 'corrida');
+    assert.equal(okVal(V.validateActivityType('caminhada')), 'caminhada');
+    for (const t of ['ciclismo', 'Corrida', '', undefined, null, '__proto__', 'constructor', 1]) {
+      assert.equal(reason(V.validateActivityType(t)), 'invalid', String(t));
+    }
+  });
+
+  test('cardio: observação opcional, sem espaços nas pontas, até 200 caracteres', () => {
+    assert.equal(okVal(V.validateActivityNotes(undefined)), '');
+    assert.equal(okVal(V.validateActivityNotes('  trote leve  ')), 'trote leve');
+    assert.equal(okVal(V.validateActivityNotes('a'.repeat(200))).length, 200);
+    assert.equal(okVal(V.validateActivityNotes(`  ${'a'.repeat(200)}  `)).length, 200, 'espaços nas pontas não contam');
+    assert.equal(reason(V.validateActivityNotes('a'.repeat(201))), 'max');
+  });
+
+  // ── Ritmo ──
+  test('cardio: limites de ritmo aprovados (D2), inclusive nas pontas', () => {
+    assert.deepEqual(JSON.parse(JSON.stringify(V.CARDIO_LIMITS.pace)), { corrida: { min: 150, max: 1800 }, caminhada: { min: 300, max: 3600 } });
+    assert.equal(V.CARDIO_LIMITS.maxDistanceM, 100000);
+    assert.equal(V.CARDIO_LIMITS.minDurationS, 60);
+    assert.equal(V.CARDIO_LIMITS.maxDurationS, 86400);
+    assert.ok(Object.isFrozen(V.CARDIO_LIMITS) && Object.isFrozen(V.CARDIO_LIMITS.pace.corrida));
+    for (const [type, s, ok] of [['corrida', 150, true], ['corrida', 149, false], ['corrida', 1800, true], ['corrida', 1801, false],
+      ['caminhada', 300, true], ['caminhada', 299, false], ['caminhada', 3600, true], ['caminhada', 3601, false]]) {
+      assert.equal(V.validatePace(type, 1000, s).ok, ok, `${type} 1 km em ${s}s`);
+    }
+  });
+
+  test('cardio: ritmo comparado em inteiros, sem erro de arredondamento (5,25 km)', () => {
+    // 2:30/km × 5,25 km = 787,5 s → 788 s está dentro, 787 s está fora.
+    assert.equal(V.validatePace('corrida', 5250, 788).ok, true);
+    assert.equal(V.validatePace('corrida', 5250, 787).ok, false);
+    const r = V.validatePace('caminhada', 5000, 300);
+    assert.equal(r.field, 'pace');
+    assert.match(r.message, /caminhada/);
+    assert.match(r.message, /5:00 e 60:00/);
+    assert.match(V.validatePace('corrida', 5000, 100).message, /2:30 e 30:00/);
+    assert.equal(V.validatePace('ciclismo', 1000, 300).ok, false);
+  });
+
+  // ── Formulário inteiro ──
+  const FORM = { type: 'corrida', distance: '5,25', hours: '', minutes: '27', seconds: '30', date: '2026-12-04', notes: ' parque ' };
+
+  test('cardio: formulário válido devolve o registro pronto, sem alterar a entrada', () => {
+    const input = { ...FORM };
+    const r = V.validateCardioInput(input, { today: TODAY });
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.value, { type: 'corrida', date: '2026-12-04', distanceM: 5250, durationS: 1650, notes: 'parque' });
+    assert.deepEqual(input, FORM);
+    const a = createCardioActivity(r.value);
+    assert.equal(V.isValidStoredActivity(a), true);
+  });
+
+  test('cardio: formulário devolve todos os erros de campo de uma vez', () => {
+    const r = V.validateCardioInput({ type: 'nado', distance: '', minutes: '61', date: '2026-12-06', notes: 'x'.repeat(201) }, { today: TODAY });
+    assert.equal(r.ok, false);
+    assert.deepEqual(r.errors.map(e => [e.field, e.reason]), [['type', 'invalid'], ['distance', 'empty'], ['duration', 'range'], ['date', 'future'], ['notes', 'max']]);
+    assert.ok(r.errors.every(e => typeof e.message === 'string' && e.message));
+  });
+
+  test('cardio: ritmo só é conferido com tipo, distância e duração válidos', () => {
+    // caminhada de 5 km em 5 min (1:00/km): erro de digitação típico.
+    const typo = V.validateCardioInput({ ...FORM, type: 'caminhada', distance: '5', minutes: '5', seconds: '' }, { today: TODAY });
+    assert.deepEqual(typo.errors.map(e => e.field), ['pace']);
+    // distância inválida: nenhum erro de ritmo inventado por cima.
+    const bad = V.validateCardioInput({ ...FORM, distance: '0', minutes: '1', seconds: '' }, { today: TODAY });
+    assert.deepEqual(bad.errors.map(e => e.field), ['distance']);
+    // data futura não impede a conferência do ritmo (são independentes).
+    const both = V.validateCardioInput({ ...FORM, date: '2026-12-31', minutes: '5', seconds: '' }, { today: TODAY });
+    assert.deepEqual(both.errors.map(e => e.field), ['date', 'pace']);
+  });
+
+  test('cardio: limites aceitos nas pontas pelo formulário (100 km, 24 h, 1 min)', () => {
+    assert.equal(V.validateCardioInput({ ...FORM, type: 'caminhada', distance: '100', hours: '24', minutes: '', seconds: '' }, { today: TODAY }).ok, true, '100 km em 24 h = 14:24/km');
+    assert.equal(V.validateCardioInput({ ...FORM, distance: '0,4', hours: '', minutes: '1', seconds: '' }, { today: TODAY }).ok, true, '400 m em 1 min = 2:30/km');
+  });
+
+  // ── Registro gravado ──
+  test('cardio: isValidStoredActivity recusa formas quebradas', () => {
+    const good = act();
+    assert.equal(V.isValidStoredActivity(good), true);
+    const { notes, ...noNotes } = good;
+    assert.equal(V.isValidStoredActivity(noNotes), true, 'sem observação é válido');
+    for (const [label, bad] of [
+      ['null', null], ['array', [good]], ['texto', 'x'], ['sem id', { ...good, id: '' }], ['id número', { ...good, id: 7 }],
+      ['tipo', { ...good, type: 'ciclismo' }], ['data', { ...good, date: '2026-02-30' }], ['data com hora', { ...good, date: '2026-12-01T00:00' }],
+      ['distância texto', { ...good, distanceM: '5000' }], ['distância decimal', { ...good, distanceM: 5000.5 }], ['distância 0', { ...good, distanceM: 0 }],
+      ['distância > 100 km', { ...good, distanceM: 100001 }], ['duração 59 s', { ...good, durationS: 59 }], ['duração > 24 h', { ...good, durationS: 86401 }],
+      ['duração NaN', { ...good, durationS: NaN }], ['notes número', { ...good, notes: 3 }], ['sem createdAt', { ...good, createdAt: undefined }],
+    ]) assert.equal(V.isValidStoredActivity(bad), false, label);
+  });
+
+  test('cardio: registro gravado com ritmo fora da faixa ou data futura continua válido (nunca some)', () => {
+    assert.equal(V.isValidStoredActivity(act({ distanceM: 5000, durationS: 60 })), true, 'ritmo é regra de entrada');
+    assert.equal(V.isValidStoredActivity(act({ date: '2099-01-01' })), true, 'relógio errado não esconde registro');
+  });
+
+  // ── Analisador ──
+  test('cardio: splitActivities separa válidos e conta os ilegíveis, sem copiar nem alterar', () => {
+    assert.deepEqual(A.splitActivities(undefined), { valid: [], invalidCount: 0 });
+    assert.deepEqual(A.splitActivities({ activities: [] }), { valid: [], invalidCount: 0 });
+    const a = act({ id: 'a' }); const b = act({ id: 'b', type: 'caminhada', durationS: 3000 });
+    const list = [a, null, { id: 'z' }, b, 'x'];
+    const before = JSON.stringify(list);
+    const r = A.splitActivities(list);
+    assert.deepEqual(r.valid, [a, b]);
+    assert.equal(r.valid[0], a, 'mesmo objeto, sem cópia corrigida');
+    assert.equal(r.invalidCount, 3);
+    assert.equal(JSON.stringify(list), before);
+  });
+
+  test('cardio: filterByType (todas, por tipo, desconhecido)', () => {
+    const list = [act({ id: 'a' }), act({ id: 'b', type: 'caminhada', durationS: 3000 })];
+    assert.deepEqual(A.filterByType(list, 'todas').map(x => x.id), ['a', 'b']);
+    assert.deepEqual(A.filterByType(list, undefined).map(x => x.id), ['a', 'b']);
+    assert.deepEqual(A.filterByType(list, 'corrida').map(x => x.id), ['a']);
+    assert.deepEqual(A.filterByType(list, 'caminhada').map(x => x.id), ['b']);
+    assert.deepEqual(A.filterByType(list, 'ciclismo'), []);
+    assert.notEqual(A.filterByType(list, 'todas'), list, 'lista nova');
+  });
+
+  test('cardio: sortHistory — mais recente primeiro, empate por createdAt e depois id, sem alterar a entrada', () => {
+    const list = [
+      act({ id: 'old', date: '2026-11-20' }),
+      act({ id: 'b', date: '2026-12-03', createdAt: '2026-12-03T08:00:00.000Z' }),
+      act({ id: 'c', date: '2026-12-03', createdAt: '2026-12-03T19:00:00.000Z' }),
+      act({ id: 'x2', date: '2026-12-04', createdAt: 'T' }),
+      act({ id: 'x1', date: '2026-12-04', createdAt: 'T' }),
+    ];
+    const ids = list.map(a => a.id);
+    assert.deepEqual(A.sortHistory(list).map(a => a.id), ['x2', 'x1', 'c', 'b', 'old']);
+    assert.deepEqual(list.map(a => a.id), ids);
+  });
+
+  test('cardio: ritmo médio (s/km) e formatação', () => {
+    assert.equal(A.paceSecPerKm(5000, 1500), 300);
+    assert.equal(A.paceSecPerKm(0, 1500), null);
+    assert.equal(A.formatPace(A.paceSecPerKm(5000, 1500)), '5:00');
+    assert.equal(A.formatPace(A.paceSecPerKm(3330, 1200)), '6:00', '360,36 s/km');
+    assert.equal(A.formatPace(A.paceSecPerKm(5250, 1650)), '5:14', '314,29 s/km');
+    assert.equal(A.formatPace(299.6), '5:00');
+    assert.equal(A.formatPace(299.4), '4:59');
+    assert.equal(A.formatPace(59.5), '1:00');
+    assert.equal(A.formatPace(3600), '60:00');
+    assert.equal(A.formatPace(null), '—');
+    assert.equal(A.formatPace(Infinity), '—');
+  });
+
+  test('cardio: formatDuration e formatDistanceKm', () => {
+    assert.equal(A.formatDuration(59), '0:59');
+    assert.equal(A.formatDuration(1500), '25:00');
+    assert.equal(A.formatDuration(3723), '1:02:03');
+    assert.equal(A.formatDuration(86400), '24:00:00');
+    assert.equal(A.formatDistanceKm(5250), '5,25');
+    assert.equal(A.formatDistanceKm(5000), '5,00');
+    assert.equal(A.formatDistanceKm(10), '0,01');
+    assert.equal(A.formatDistanceKm(100000), '100,00');
+    assert.equal(A.formatDistanceKm(5255), '5,26');
+  });
+
+  test('cardio: weekStartOf — segunda-feira, inclusive na virada do ano', () => {
+    assert.equal(A.weekStartOf('2026-12-05'), '2026-11-30', 'sábado');
+    assert.equal(A.weekStartOf('2026-11-30'), '2026-11-30', 'segunda');
+    assert.equal(A.weekStartOf('2026-12-06'), '2026-11-30', 'domingo fecha a semana');
+    assert.equal(A.weekStartOf('2027-01-01'), '2026-12-28');
+    assert.equal(A.weekStartOf('2027-01-03'), '2026-12-28');
+    assert.equal(A.weekStartOf('2024-03-01'), '2024-02-26', 'ano bissexto');
+  });
+
+  test('cardio: weeklyDistance — 8 semanas até a de hoje, vazias com zero, fora da janela ignorado', () => {
+    const list = [
+      act({ id: '1', date: '2026-12-01', distanceM: 5000 }),
+      act({ id: '2', date: '2026-12-05', distanceM: 3000, type: 'caminhada', durationS: 1800 }),
+      act({ id: '3', date: '2026-11-29', distanceM: 2000, durationS: 600 }),
+      act({ id: '4', date: '2026-10-11', distanceM: 9000, durationS: 2700 }),   // antes da janela
+      act({ id: '5', date: '2026-12-06', distanceM: 4000, durationS: 1200 }),   // depois de hoje
+      act({ id: '6', date: '2026-10-12', distanceM: 1000, durationS: 300 }),    // primeiro dia da janela
+    ];
+    const w = A.weeklyDistance(list, TODAY);
+    assert.equal(w.length, 8);
+    assert.deepEqual(w.map(b => b.weekStart), ['2026-10-12', '2026-10-19', '2026-10-26', '2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30']);
+    assert.equal(w[7].weekEnd, '2026-12-06');
+    assert.deepEqual(w.map(b => [b.distanceM, b.count]), [[1000, 1], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [2000, 1], [8000, 2]]);
+    assert.deepEqual(A.weeklyDistance([], TODAY).map(b => b.distanceM), [0, 0, 0, 0, 0, 0, 0, 0]);
+    assert.deepEqual(A.weeklyDistance(list, TODAY, 0), []);
+    assert.equal(A.weeklyDistance(list, TODAY, 2).length, 2);
+  });
+
+  test('cardio: weeklyDistance na virada do ano junta a semana certa', () => {
+    const list = [act({ id: 'a', date: '2026-12-29', distanceM: 4000, durationS: 1200 }), act({ id: 'b', date: '2027-01-01', distanceM: 6000, durationS: 1800 })];
+    const w = A.weeklyDistance(list, '2027-01-02', 2);
+    assert.deepEqual(w.map(b => [b.weekStart, b.weekEnd, b.distanceM, b.count]), [['2026-12-21', '2026-12-27', 0, 0], ['2026-12-28', '2027-01-03', 10000, 2]]);
+  });
+
+  test('cardio: summarize — totais, ritmo médio ponderado, maior distância e melhor ritmo', () => {
+    assert.deepEqual(A.summarize([]), { count: 0, totalDistanceM: 0, totalDurationS: 0, avgPaceSecPerKm: null, longestDistanceM: 0, bestPace: null });
+    const list = [
+      act({ id: 'a', date: '2026-12-01', distanceM: 5000, durationS: 1500 }),    // 5:00
+      act({ id: 'b', date: '2026-12-02', distanceM: 3000, durationS: 1080 }),    // 6:00
+      act({ id: 'c', date: '2026-12-03', distanceM: 10000, durationS: 2900 }),   // 4:50
+    ];
+    const s = A.summarize(list);
+    assert.equal(s.count, 3);
+    assert.equal(s.totalDistanceM, 18000);
+    assert.equal(s.totalDurationS, 5480);
+    assert.equal(A.formatPace(s.avgPaceSecPerKm), '5:04', '5480 s ÷ 18 km = 304,4 s/km');
+    assert.equal(s.longestDistanceM, 10000);
+    assert.deepEqual(s.bestPace, { secPerKm: 290, activityId: 'c' });
+  });
+
+  test('cardio: summarize — empate de melhor ritmo fica com a atividade mais antiga', () => {
+    const s = A.summarize([act({ id: 'novo', date: '2026-12-04' }), act({ id: 'antigo', date: '2026-11-01' })]);
+    assert.equal(s.bestPace.activityId, 'antigo');
+  });
+
+  test('cardio: analisador não altera a lista nem os registros recebidos', () => {
+    const list = [act({ id: 'a' }), act({ id: 'b', date: '2026-11-30', type: 'caminhada', durationS: 3000 })];
+    const before = JSON.stringify(list);
+    A.sortHistory(list); A.summarize(list); A.weeklyDistance(list, TODAY); A.filterByType(list, 'corrida'); A.splitActivities(list);
+    assert.equal(JSON.stringify(list), before);
+  });
+
+  test('cardio: estático — domínio do Cardio é puro e não conhece XP, hábitos nem armazenamento', () => {
+    for (const f of ['entities/cardioActivity.js', 'services/cardioValidator.js', 'services/cardioProgressAnalyzer.js']) {
+      const src = fs.readFileSync(new URL(`../domain/${f}`, import.meta.url), 'utf8');
+      const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      for (const banned of ['localStorage', 'sessionStorage', 'document', 'window', 'xpLedger', 'xpCalculator', 'addXp', 'playerUC', 'habitUseCases', 'HABIT_CONFIGS', 'fetch(']) {
+        assert.ok(!code.includes(banned), `${f} usa ${banned}`);
+      }
+    }
+  });
+}
+
 // ── Etapa 8: motor de mesclagem e fila (Regra #27), assíncronos, no mesmo placar ─
 console.log('\n[Etapa 8 — motor de mesclagem e fila (tests/sync/sync.test.mjs)]');
 {
