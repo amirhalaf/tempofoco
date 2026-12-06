@@ -18,3 +18,4 @@ export { createXpMigrationRenderer }    from './xpMigrationRenderer.js';
 export { createOnboardingRenderer }     from './onboardingRenderer.js';
 export { createPathSettingsRenderer }   from './pathSettingsRenderer.js';
 export { createPathPersonalizer }       from './pathPersonalizer.js';
+export { createCardioRenderer }         from './cardioRenderer.js';

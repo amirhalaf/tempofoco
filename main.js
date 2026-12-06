@@ -26,6 +26,7 @@ import {
   readStorageSnapshot,
   createXpLedgerRepository,
   createAuthSession,
+  createCardioRepository,
 } from './adapters/driven/index.js';
 
 import {
@@ -39,6 +40,7 @@ import {
   makeExerciseUseCases,
   makeWorkoutSessionUseCases,
   makeWorkoutProgressUseCases,
+  makeCardioUseCases,
 } from './application/index.js';
 
 import {
@@ -62,6 +64,7 @@ import {
   createWorkoutProgressController,
   createBackupExporter,
   createXpMigrationRenderer,
+  createCardioRenderer,
 } from './adapters/driving/ui/index.js';
 
 
@@ -119,6 +122,7 @@ const planRepo     = createWorkoutPlanRepository(storage);
 const exerciseRepo = createExerciseRepository(storage);
 const sessionRepo  = createWorkoutSessionRepository(storage);
 const xpLedgerRepo = createXpLedgerRepository(storage);
+const cardioRepo   = createCardioRepository(storage);
 
 
 // ── Use cases ─────────────────────────────────────────────────────────────────
@@ -167,6 +171,9 @@ const workoutSessionUC = makeWorkoutSessionUseCases({ repository: sessionRepo, p
 // Evolução (Regra #19) — só leitura, zero repositório próprio; deriva tudo
 // de workoutSessionUC (sessões finalizadas). Nunca lê/altera XP ou hábitos.
 const workoutProgressUC = makeWorkoutProgressUseCases({ sessionUC: workoutSessionUC, exerciseUC });
+// Cardio V1 — corridas e caminhadas (chave própria cardio_v1). Não recebe
+// playerUC nem hábitos: não concede XP e não marca hábito nenhum.
+const cardioUC = makeCardioUseCases({ repository: cardioRepo });
 
 
 // ── Renderers ───────────────────────────────────────────
@@ -188,6 +195,7 @@ const inicioLeituraRend = createLeituraRenderer({ habitUC: leituraUC, config: HA
 const saudeWaterRend    = createWaterRenderer({ habitUC: waterUC,     config: HABIT_CONFIGS.water,    containerId: 'saude-water-card'    });
 const saudeAcademiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia, containerId: 'saude-academia-card'  });
 const saudeCreatinaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_CONFIGS.creatina, containerId: 'saude-creatina-card'  });
+const saudeCardioRend   = createCardioRenderer({ cardioUC, notifier, containerId: 'saude-cardio' });
 const readingVC    = createReadingViewController({ bookUC, habitUC: leituraUC, habitConfig: HABIT_CONFIGS.leitura, reviewUC, readingHistoryUC });
 
 // workoutPlanVC é dono da casca de abas da Musculação e precisa de
@@ -373,6 +381,9 @@ function _renderSaudeView() {
     if (card) card.style.display = enabled ? '' : 'none';
     if (enabled) rend.render();
   });
+  // Cardio V1: seção própria abaixo dos cards de hábito (não é hábito: não
+  // some quando um hábito é desativado). Só lê; o formulário não é refeito.
+  saudeCardioRend.render();
 }
 
 function _renderSaudeIfActive() {
@@ -704,6 +715,9 @@ function _readManualAmount(input, cfg) {
   input?.removeAttribute('aria-invalid');
   return r.value;
 }
+
+// ── Cardio V1 (Saúde) ─────────────────────────────────────────────────────────
+window.cardioSubmit = () => { saudeCardioRend.submit(); };
 
 // ── Ofensiva da Água ──────────────────────────────────────────────────────────
 window.waterAdd = (amount) => { waterUC.addAmount(amount); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
