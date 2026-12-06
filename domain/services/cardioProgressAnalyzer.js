@@ -108,6 +108,44 @@ export function summarize(activities) {
   };
 }
 
+/**
+ * Cardio V1 (C5) — tudo o que o bloco "Evolução" mostra, de uma vez.
+ * `activities` são os registros válidos (ver splitActivities); `type` é o
+ * filtro ('todas' | 'corrida' | 'caminhada'). Distância total e contagem
+ * respeitam o filtro; o melhor ritmo é SEMPRE separado por tipo (ritmo de
+ * corrida e de caminhada não se comparam) — com filtro, só o tipo filtrado.
+ * @returns {{ type:string, count:number, totalDistanceM:number,
+ *             weeks:{ weekStart:string, weekEnd:string, distanceM:number, count:number }[],
+ *             weeksDistanceM:number,
+ *             bestPace: Record<string, { secPerKm:number, activityId:string, date:string } | null> }}
+ */
+export function cardioProgress(activities, today, type = 'todas', weeks = 8) {
+  const kind = CARDIO_TYPES.includes(type) ? type : 'todas';
+  const list = filterByType(activities, kind);
+  const s = summarize(list);
+  const w = weeklyDistance(list, today, weeks);
+  const bestPace = {};
+  for (const t of (kind === 'todas' ? CARDIO_TYPES : [kind])) {
+    // Mesma regra de summarize (empate: a mais antiga), guardando também a data.
+    let best = null;
+    const chronological = filterByType(activities, t).sort((a, b) =>
+      a.date.localeCompare(b.date) || String(a.createdAt).localeCompare(String(b.createdAt)));
+    for (const a of chronological) {
+      const pace = paceSecPerKm(a.distanceM, a.durationS);
+      if (pace !== null && (best === null || pace < best.secPerKm)) best = { secPerKm: pace, activityId: a.id, date: a.date };
+    }
+    bestPace[t] = best;
+  }
+  return {
+    type: kind,
+    count: s.count,
+    totalDistanceM: s.totalDistanceM,
+    weeks: w,
+    weeksDistanceM: w.reduce((n, b) => n + b.distanceM, 0),
+    bestPace,
+  };
+}
+
 // ── Formatação (texto pronto para a tela) ───────────────────────────────────
 
 /** Ritmo "m:ss" arredondado ao segundo (299,6 s → "5:00"). null → "—". */

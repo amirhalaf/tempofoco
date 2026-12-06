@@ -542,7 +542,8 @@ await test('teclado: Tab até "Editar", Enter edita, Enter salva; botões têm n
   const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item()] } });
   assert.equal(await o.page.getAttribute(btn('edit', 'c-old'), 'aria-label'), 'Editar Caminhada de 28/11/2026');
   assert.equal(await o.page.getAttribute(btn('delete', 'c-old'), 'aria-label'), 'Excluir Caminhada de 28/11/2026');
-  await o.page.focus('#cardio-submit');
+  // C5: a Evolução fica entre o formulário e o histórico; o último item dela é "Ver em tabela"
+  await o.page.focus('#cardio-progress .cardio-chart-table summary');
   await o.page.keyboard.press('Tab');
   assert.equal(await o.page.evaluate(() => document.activeElement.classList.contains('cardio-edit')), true);
   await o.page.keyboard.press('Enter');
@@ -565,4 +566,192 @@ await test('celular: botões Editar e Excluir cabem na tela, sem rolagem lateral
   const overflow = await o.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `rolagem lateral de ${overflow}px`);
   await o.ctx.close();
+});
+
+// ── C5: evolução (filtro, totais, melhor ritmo, gráfico semanal) ────────────
+const act = (id, type, date, distanceM, durationS) => ({ id, type, date, distanceM, durationS, notes: '', createdAt: `${date}T10:00:00.000Z`, updatedAt: `${date}T10:00:00.000Z` });
+const EVO = [
+  act('r1', 'corrida', '2026-12-04', 5250, 1650),     // 5:14/km — semana 30/11
+  act('w1', 'caminhada', '2026-12-02', 3000, 2160),   // 12:00/km — semana 30/11
+  act('r2', 'corrida', '2026-11-26', 8000, 2700),     // 5:37/km — semana 23/11
+  act('w2', 'caminhada', '2026-11-18', 4000, 2700),   // 11:15/km — semana 16/11
+  act('r3', 'corrida', '2026-09-01', 10000, 2800),    // 4:40/km — fora das 8 semanas
+];
+const stats = page => page.$$eval('#cardio-progress .cardio-stat', els => Object.fromEntries(els.map(el => [el.dataset.stat, {
+  value: el.querySelector('.cardio-stat-value').textContent.replace(/\s+/g, ' ').trim(),
+  sub: el.querySelector('.cardio-stat-sub').textContent.trim(),
+}])));
+const bars = page => page.$$eval('#cardio-progress .cardio-bar-col', els => els.map(el => Number(el.dataset.distanceM)));
+const pressed = page => page.$$eval('#cardio-progress .cardio-filter-btn', els => els.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.filter));
+async function pickFilter(page, type) {
+  await page.click(`#cardio-progress .cardio-filter-btn[data-filter="${type}"]`);
+  await page.waitForFunction(t => document.querySelector(`#cardio-progress .cardio-filter-btn[data-filter="${t}"]`)?.getAttribute('aria-pressed') === 'true', type);
+}
+
+await test('evolução: total, melhor ritmo de corrida e de caminhada separados, e 8 semanas no gráfico; abrir não grava nada', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: EVO } });
+  const before = await snapshot(o.page);
+  assert.equal(await o.page.textContent('#cardio-progress h4'), 'Evolução');
+  assert.deepEqual(await o.page.$$eval('#saude-cardio > *', els => els.map(e => e.id || e.className)).then(x => x.slice(1, 4)), ['cardio-form', 'cardio-progress', 'cardio-history-head']);
+  assert.deepEqual(await pressed(o.page), ['todas']);
+  assert.deepEqual(await stats(o.page), {
+    total: { value: '30,25 km', sub: '5 atividades' },
+    'best-corrida': { value: '4:40 /km', sub: 'em 01/09/2026' },
+    'best-caminhada': { value: '11:15 /km', sub: 'em 18/11/2026' },
+  });
+  assert.deepEqual(await bars(o.page), [0, 0, 0, 0, 0, 4000, 8000, 8250]);
+  assert.deepEqual(await o.page.$$eval('.cardio-bar-label', els => els.map(e => e.textContent)), ['12/10', '19/10', '26/10', '02/11', '09/11', '16/11', '23/11', '30/11']);
+  assert.match(await o.page.textContent('.cardio-chart-title'), /últimas 8 semanas: 20,25 km/);
+  assert.equal(await o.page.textContent('.cardio-bar-value'), '8,25', 'só o pico tem rótulo');
+  assert.equal(await o.page.locator('.cardio-bar-col.is-current').getAttribute('data-week-start'), '2026-11-30');
+  // barras proporcionais: a maior ocupa a área toda, semana vazia não tem barra
+  const h = await o.page.$$eval('.cardio-bar', els => els.map(e => e.getBoundingClientRect().height));
+  assert.ok(h[7] > h[6] && h[6] > h[5] && h[5] > 10, String(h));
+  assert.ok(h[0] <= 2, String(h));
+  // dica ao passar o mouse
+  await o.page.hover('.cardio-bar-col:nth-child(7)');
+  assert.ok(await o.page.locator('.cardio-bar-col:nth-child(7) .cardio-tip').isVisible());
+  assert.equal(await o.page.textContent('.cardio-bar-col:nth-child(7) .cardio-tip'), '23/11–29/11: 8,00 km · 1 atividade');
+  assert.deepEqual(await snapshot(o.page), before);
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
+await test('evolução: filtro corrida/caminhada muda totais, ritmo e gráfico; histórico continua completo; nada é gravado', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: EVO } });
+  const before = await snapshot(o.page);
+  await pickFilter(o.page, 'corrida');
+  assert.deepEqual(await stats(o.page), { total: { value: '23,25 km', sub: '3 corridas' }, 'best-corrida': { value: '4:40 /km', sub: 'em 01/09/2026' } });
+  assert.deepEqual(await bars(o.page), [0, 0, 0, 0, 0, 0, 8000, 5250]);
+  assert.equal((await historyRows(o.page)).length, 5, 'o filtro é só da Evolução');
+  assert.equal(await o.page.evaluate(() => document.activeElement.dataset.filter), 'corrida', 'foco fica no filtro');
+  await pickFilter(o.page, 'caminhada');
+  assert.deepEqual(await stats(o.page), { total: { value: '7,00 km', sub: '2 caminhadas' }, 'best-caminhada': { value: '11:15 /km', sub: 'em 18/11/2026' } });
+  assert.deepEqual(await bars(o.page), [0, 0, 0, 0, 0, 4000, 0, 3000]);
+  // o filtro sobrevive quando outro card da Saúde redesenha a tela
+  await o.page.fill('#saude-water-card-custom-amt', '250');
+  await o.page.click('#saude-water-card .wh-custom-btn');
+  await o.page.waitForFunction(() => (JSON.parse(localStorage.getItem('habit_water_v1') ?? '{}').logs ?? []).length === 1);
+  assert.deepEqual(await pressed(o.page), ['caminhada']);
+  await pickFilter(o.page, 'todas');
+  assert.equal((await stats(o.page)).total.value, '30,25 km');
+  const after = await snapshot(o.page);
+  assert.equal(after.cardio_v1, before.cardio_v1, 'cardio_v1 byte a byte');
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
+await test('evolução acompanha registrar, editar e excluir na hora', async () => {
+  const o = await openSaude();
+  assert.match(await o.page.textContent('[data-cardio-progress-empty]'), /Registre atividades para ver sua evolução/);
+  assert.deepEqual(await stats(o.page), {
+    total: { value: '0,00 km', sub: '0 atividades' },
+    'best-corrida': { value: '—', sub: 'Nenhuma corrida ainda' },
+    'best-caminhada': { value: '—', sub: 'Nenhuma caminhada ainda' },
+  });
+  await fill(o.page, { distance: '5', minutes: '30' });
+  await submit(o.page);
+  await toastText(o.page);
+  assert.deepEqual(await stats(o.page), {
+    total: { value: '5,00 km', sub: '1 atividade' },
+    'best-corrida': { value: '6:00 /km', sub: 'em 05/12/2026' },
+    'best-caminhada': { value: '—', sub: 'Nenhuma caminhada ainda' },
+  });
+  assert.deepEqual(await bars(o.page), [0, 0, 0, 0, 0, 0, 0, 5000]);
+  // editar: distância e ritmo mudam
+  const id = (await historyRows(o.page))[0].id;
+  await o.page.click(btn('edit', id));
+  await fill(o.page, { distance: '6', minutes: '30' });
+  await submit(o.page);
+  await toastText(o.page);
+  assert.equal((await stats(o.page)).total.value, '6,00 km');
+  assert.equal((await stats(o.page))['best-corrida'].value, '5:00 /km');
+  assert.deepEqual(await bars(o.page), [0, 0, 0, 0, 0, 0, 0, 6000]);
+  // editar a data para outra semana move a barra
+  await o.page.click(btn('edit', id));
+  await fill(o.page, { date: '2026-11-25' });
+  await submit(o.page);
+  await toastText(o.page);
+  assert.deepEqual(await bars(o.page), [0, 0, 0, 0, 0, 0, 6000, 0]);
+  // excluir: volta ao vazio
+  await o.page.click(btn('delete', id));
+  await o.page.waitForSelector('[data-cardio-progress-empty]');
+  assert.equal((await stats(o.page)).total.value, '0,00 km');
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
+await test('evolução: filtro sem atividades daquele tipo mostra aviso próprio; registros ilegíveis ficam fora das contas', async () => {
+  const broken = { id: 'quebrado', type: 'corrida', date: '2026-12-01', distanceM: 'x' };
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [broken, act('w1', 'caminhada', '2026-12-02', 3000, 2160)] } });
+  assert.equal((await stats(o.page)).total.value, '3,00 km');
+  await pickFilter(o.page, 'corrida');
+  assert.match(await o.page.textContent('[data-cardio-progress-empty]'), /Nenhuma corrida registrada ainda/);
+  assert.deepEqual(await stats(o.page), { total: { value: '0,00 km', sub: '0 corridas' }, 'best-corrida': { value: '—', sub: 'Nenhuma corrida ainda' } });
+  assert.deepEqual((await readLs(o.page, 'cardio_v1')).activities[0], broken, 'ilegível preservado');
+  await o.ctx.close();
+});
+
+await test('evolução: chave ilegível esconde a Evolução e nada é gravado', async () => {
+  const RAW = '{"version":1,"activities":[';
+  const o = await openSaude({ ...BASE, cardio_v1: RAW });
+  assert.equal(await o.page.locator('#cardio-progress').isVisible(), false);
+  assert.equal(await o.page.$('#cardio-progress .cardio-stat'), null);
+  assert.equal(await o.page.evaluate(() => localStorage.getItem('cardio_v1')), RAW);
+  await o.ctx.close();
+});
+
+await test('evolução: tabela equivalente ao gráfico, que continua aberta quando a tela se redesenha', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: EVO } });
+  assert.equal(await o.page.getAttribute('.cardio-bars', 'aria-hidden'), 'true', 'leitor de tela usa a tabela');
+  await o.page.click('.cardio-chart-table summary');
+  const rows = await o.page.$$eval('.cardio-chart-table tbody tr', trs => trs.map(tr => [...tr.cells].map(td => td.textContent)));
+  assert.equal(rows.length, 8);
+  assert.deepEqual(rows[7], ['30/11/2026 a 06/12/2026', '8,25 km', '2']);
+  assert.deepEqual(rows[0], ['12/10/2026 a 18/10/2026', '0,00 km', '0']);
+  await o.page.fill('#saude-water-card-custom-amt', '250');
+  await o.page.click('#saude-water-card .wh-custom-btn');
+  await o.page.waitForFunction(() => (JSON.parse(localStorage.getItem('habit_water_v1') ?? '{}').logs ?? []).length === 1);
+  assert.equal(await o.page.$eval('.cardio-chart-table', d => d.open), true);
+  await o.ctx.close();
+});
+
+await test('evolução pelo teclado: Tab entre os filtros, Enter e Espaço escolhem', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: EVO } });
+  await o.page.focus('#cardio-progress .cardio-filter-btn[data-filter="todas"]');
+  await o.page.keyboard.press('Tab');
+  assert.equal(await o.page.evaluate(() => document.activeElement.dataset.filter), 'corrida');
+  await o.page.keyboard.press('Enter');
+  assert.deepEqual(await pressed(o.page), ['corrida']);
+  await o.page.keyboard.press('Tab');
+  await o.page.keyboard.press('Space');
+  assert.deepEqual(await pressed(o.page), ['caminhada']);
+  assert.equal(await o.page.evaluate(() => document.activeElement.dataset.filter), 'caminhada');
+  await o.ctx.close();
+});
+
+await test('evolução: a semana atual vira na segunda-feira, pelo relógio local', async () => {
+  const data = { ...BASE, cardio_v1: { version: 1, activities: [act('s', 'corrida', '2026-12-06', 5000, 1500)] } };
+  const sun = await openSaude(data, { clock: '2026-12-06T23:50:00-03:00' });   // domingo; em UTC já é segunda
+  assert.equal(await sun.page.locator('.cardio-bar-col.is-current').getAttribute('data-week-start'), '2026-11-30');
+  assert.deepEqual((await bars(sun.page)).slice(-1), [5000]);
+  await sun.ctx.close();
+  const mon = await openSaude(data, { clock: '2026-12-07T00:10:00-03:00' });
+  assert.equal(await mon.page.locator('.cardio-bar-col.is-current').getAttribute('data-week-start'), '2026-12-07');
+  assert.deepEqual((await bars(mon.page)).slice(-2), [5000, 0]);
+  await mon.ctx.close();
+});
+
+await test('evolução no celular e no computador: sem rolagem lateral; filtros e indicadores visíveis', async () => {
+  for (const viewport of [{ width: 375, height: 740 }, { width: 1280, height: 800 }]) {
+    const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: EVO } }, { viewport });
+    await o.page.locator('#cardio-progress .cardio-bars').scrollIntoViewIfNeeded();
+    for (const sel of ['.cardio-filter-btn[data-filter="caminhada"]', '.cardio-stat[data-stat="best-caminhada"]', '.cardio-bar-col:last-child .cardio-bar-label']) {
+      assert.ok(await o.page.locator(`#cardio-progress ${sel}`).isVisible(), `${viewport.width}: ${sel}`);
+    }
+    await o.page.hover('.cardio-bar-col:last-child');
+    const overflow = await o.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(overflow <= 0, `${viewport.width}px: rolagem lateral de ${overflow}px`);
+    await o.ctx.close();
+  }
 });

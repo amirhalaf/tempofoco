@@ -1,7 +1,7 @@
 import { fmtD, esc, newId } from '../../../shared/utils.js';
 import { CARDIO_TYPE_LABELS } from '../../../domain/entities/cardioActivity.js';
 import {
-  paceSecPerKm, formatPace, formatDuration, formatDistanceKm,
+  paceSecPerKm, formatPace, formatDuration, formatDistanceKm, cardioProgress,
 } from '../../../domain/services/cardioProgressAnalyzer.js';
 
 /**
@@ -21,6 +21,11 @@ import {
  *   cancelar ou ao terminar. Cancelar não grava nada. Id e createdAt são
  *   mantidos pelo caso de uso; updatedAt é renovado.
  * - Exclusão (C4): pede confirmação; cancelar não grava nada.
+ * - Evolução (C5): filtro (todas/corrida/caminhada), distância total, melhor
+ *   ritmo por tipo e gráfico de distância por semana (últimas 8). Só leitura:
+ *   o filtro é estado da tela (não grava nada) e vale só para a Evolução — o
+ *   histórico continua completo. Tudo é recalculado a cada render(), então
+ *   registrar, editar e excluir atualizam os números na hora.
  * - Registro que sumiu do armazenamento (outra aba, backup restaurado): o caso
  *   de uso responde not_found — aviso, histórico redesenhado, e o registro
  *   NÃO é recriado.
@@ -68,6 +73,8 @@ export function createCardioRenderer({
   // Modo edição: id do registro sendo editado e o rascunho guardado do registro novo.
   let _editingId = null;
   let _draft = null;
+  // Filtro da Evolução (C5): só na memória da tela.
+  let _filter = 'todas';
 
   const $ = (id) => document.getElementById(id);
 
@@ -170,6 +177,7 @@ export function createCardioRenderer({
         <span class="tool-card-count" id="cardio-count"></span>
       </div>
       ${_formHTML(today())}
+      <section id="cardio-progress" class="cardio-progress" aria-labelledby="cardio-progress-title"></section>
       <div class="cardio-history-head">Histórico</div>
       <div id="cardio-history" class="cardio-history" tabindex="-1"></div>`;
   }
@@ -188,6 +196,87 @@ export function createCardioRenderer({
     if (!date.value) date.value = day;
     $('cardio-count').textContent = blocked ? '' : `${view.activities.length} ${view.activities.length === 1 ? 'atividade' : 'atividades'}`;
     $('cardio-history').innerHTML = _historyHTML(view);
+    const progress = $('cardio-progress');
+    progress.hidden = blocked;
+    const tableOpen = !!progress.querySelector('.cardio-chart-table')?.open;   // a tabela aberta continua aberta
+    progress.innerHTML = blocked ? '' : _progressHTML(cardioProgress(view.activities, day, _filter));
+    if (tableOpen) progress.querySelector('.cardio-chart-table')?.setAttribute('open', '');
+  }
+
+  // ── Evolução (C5) ───────────────────────────────────────────────────────────
+
+  const FILTERS = [['todas', 'Todas'], ['corrida', `${TYPE_ICONS.corrida} Corrida`], ['caminhada', `${TYPE_ICONS.caminhada} Caminhada`]];
+  const ddmm = (d) => fmtDateBR(d).slice(0, 5);
+  const km = (m) => `${formatDistanceKm(m)} km`;
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+  function _bestHTML(type, best) {
+    const label = CARDIO_TYPE_LABELS[type].toLowerCase();
+    return `
+      <div class="cardio-stat" data-stat="best-${type}">
+        <span class="cardio-stat-label">Melhor ritmo · ${esc(label)}</span>
+        <span class="cardio-stat-value">${best ? `${esc(formatPace(best.secPerKm))} <small>/km</small>` : '—'}</span>
+        <span class="cardio-stat-sub">${best ? `em ${esc(fmtDateBR(best.date))}` : `Nenhuma ${esc(label)} ainda`}</span>
+      </div>`;
+  }
+
+  function _chartHTML(p) {
+    const max = Math.max(...p.weeks.map((w) => w.distanceM));
+    const peak = p.weeks.findIndex((w) => w.distanceM === max);
+    const cols = p.weeks.map((w, i) => {
+      const pct = max > 0 ? Math.max(w.distanceM > 0 ? 4 : 0, Math.round((w.distanceM / max) * 100)) : 0;
+      const tip = `${ddmm(w.weekStart)}–${ddmm(w.weekEnd)}: ${km(w.distanceM)} · ${plural(w.count, 'atividade', 'atividades')}`;
+      return `
+        <div class="cardio-bar-col${i === p.weeks.length - 1 ? ' is-current' : ''}" data-week-start="${esc(w.weekStart)}" data-distance-m="${w.distanceM}">
+          <span class="cardio-tip">${esc(tip)}</span>
+          <div class="cardio-bar-area">
+            <div class="cardio-bar${w.distanceM > 0 ? '' : ' is-zero'}" style="height:${pct}%">${i === peak && max > 0 ? `<span class="cardio-bar-value">${esc(formatDistanceKm(w.distanceM))}</span>` : ''}</div>
+          </div>
+          <span class="cardio-bar-label">${esc(ddmm(w.weekStart))}</span>
+        </div>`;
+    }).join('');
+    const rows = p.weeks.map((w) => `<tr><td>${esc(fmtDateBR(w.weekStart))} a ${esc(fmtDateBR(w.weekEnd))}</td><td>${esc(km(w.distanceM))}</td><td>${w.count}</td></tr>`).join('');
+    return `
+      <figure class="cardio-chart">
+        <figcaption class="cardio-chart-title">Distância por semana <span class="cardio-chart-sub">· últimas 8 semanas: ${esc(km(p.weeksDistanceM))}</span></figcaption>
+        <div class="cardio-bars" aria-hidden="true">${cols}</div>
+        <details class="cardio-chart-table">
+          <summary>Ver em tabela</summary>
+          <table>
+            <thead><tr><th scope="col">Semana</th><th scope="col">Distância</th><th scope="col">Atividades</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </details>
+      </figure>`;
+  }
+
+  function _progressHTML(p) {
+    const filters = FILTERS.map(([t, label]) =>
+      `<button type="button" class="cardio-filter-btn" data-filter="${t}" aria-pressed="${p.type === t}" onclick="cardioFilter(this.dataset.filter)">${label}</button>`).join('');
+    const noun = p.type === 'todas' ? ['atividade', 'atividades'] : [p.type, `${p.type}s`];
+    const empty = p.type === 'todas' ? 'Registre atividades para ver sua evolução.' : `Nenhuma ${CARDIO_TYPE_LABELS[p.type].toLowerCase()} registrada ainda.`;
+    return `
+      <div class="cardio-progress-head">
+        <h4 class="cardio-section-head" id="cardio-progress-title">Evolução</h4>
+        <div class="cardio-filter" role="group" aria-label="Filtrar a evolução por tipo">${filters}</div>
+      </div>
+      <div class="cardio-stats">
+        <div class="cardio-stat" data-stat="total">
+          <span class="cardio-stat-label">Distância total</span>
+          <span class="cardio-stat-value">${esc(formatDistanceKm(p.totalDistanceM))} <small>km</small></span>
+          <span class="cardio-stat-sub">${esc(plural(p.count, ...noun))}</span>
+        </div>
+        ${Object.entries(p.bestPace).map(([t, b]) => _bestHTML(t, b)).join('')}
+      </div>
+      ${p.count > 0 ? _chartHTML(p) : `<p class="cardio-empty" data-cardio-progress-empty>${esc(empty)}</p>`}`;
+  }
+
+  /** Troca o filtro da Evolução (não grava nada). */
+  function setFilter(type) {
+    if (!FILTERS.some(([t]) => t === type)) return;
+    _filter = type;
+    render();
+    document.querySelector(`#cardio-progress .cardio-filter-btn[data-filter="${type}"]`)?.focus();
   }
 
   function _clearErrors() {
@@ -375,5 +464,5 @@ export function createCardioRenderer({
     return r;
   }
 
-  return { render, submit, startEdit, cancelEdit, remove };
+  return { render, submit, startEdit, cancelEdit, remove, setFilter };
 }

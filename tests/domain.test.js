@@ -6399,6 +6399,88 @@ console.log('\n[Cardio V1 — repositório e casos de uso]');
   });
 }
 
+console.log('\n[Cardio V1 — evolução (C5)]');
+{
+  const A = await import('../domain/services/cardioProgressAnalyzer.js');
+  const mk = (id, type, date, distanceM, durationS, createdAt = `${date}T10:00:00.000Z`) =>
+    ({ id, type, date, distanceM, durationS, notes: '', createdAt, updatedAt: createdAt });
+  const TODAY = '2026-12-05';   // sábado; semana atual começa em 30/11
+  const ACTS = [
+    mk('a', 'corrida', '2026-12-04', 5250, 1650),     // 5:14/km
+    mk('b', 'caminhada', '2026-12-02', 3000, 2160),   // 12:00/km
+    mk('c', 'corrida', '2026-11-26', 8000, 2700),     // 5:37/km
+    mk('d', 'caminhada', '2026-11-18', 4000, 2700),   // 11:15/km
+    mk('e', 'corrida', '2026-09-01', 10000, 2800),    // 4:40/km, fora das 8 semanas
+  ];
+  const frozen = () => JSON.stringify(ACTS);
+  const before = frozen();
+
+  test('C5 cardioProgress: todas — total, contagem, 8 semanas e melhor ritmo de cada tipo, separados', () => {
+    const p = A.cardioProgress(ACTS, TODAY);
+    assert.equal(p.type, 'todas');
+    assert.equal(p.count, 5);
+    assert.equal(p.totalDistanceM, 30250, 'total inclui atividades fora das 8 semanas');
+    assert.equal(p.weeks.length, 8);
+    assert.equal(p.weeks[0].weekStart, '2026-10-12');
+    assert.equal(p.weeks[7].weekStart, '2026-11-30');
+    assert.equal(p.weeks[7].weekEnd, '2026-12-06');
+    assert.deepEqual(p.weeks.map(w => w.distanceM), [0, 0, 0, 0, 0, 4000, 8000, 8250]);
+    assert.equal(p.weeksDistanceM, 20250);
+    assert.deepEqual(Object.keys(p.bestPace), ['corrida', 'caminhada']);
+    assert.deepEqual(p.bestPace.corrida, { secPerKm: 280, activityId: 'e', date: '2026-09-01' });
+    assert.deepEqual(p.bestPace.caminhada, { secPerKm: 675, activityId: 'd', date: '2026-11-18' });
+    assert.equal(frozen(), before, 'não altera a lista');
+  });
+
+  test('C5 cardioProgress: filtro corrida/caminhada vale para total, contagem, semanas e melhor ritmo', () => {
+    const c = A.cardioProgress(ACTS, TODAY, 'corrida');
+    assert.equal(c.count, 3);
+    assert.equal(c.totalDistanceM, 23250);
+    assert.deepEqual(c.weeks.map(w => w.distanceM), [0, 0, 0, 0, 0, 0, 8000, 5250]);
+    assert.deepEqual(Object.keys(c.bestPace), ['corrida']);
+    const w = A.cardioProgress(ACTS, TODAY, 'caminhada');
+    assert.equal(w.count, 2);
+    assert.equal(w.totalDistanceM, 7000);
+    assert.deepEqual(w.weeks.map(x => x.count), [0, 0, 0, 0, 0, 1, 0, 1]);
+    assert.deepEqual(Object.keys(w.bestPace), ['caminhada']);
+    assert.equal(w.bestPace.caminhada.activityId, 'd');
+  });
+
+  test('C5 cardioProgress: filtro desconhecido vira "todas"; lista vazia dá zeros e ritmo null', () => {
+    assert.equal(A.cardioProgress(ACTS, TODAY, 'natacao').type, 'todas');
+    assert.equal(A.cardioProgress(ACTS, TODAY, undefined).count, 5);
+    const z = A.cardioProgress([], TODAY);
+    assert.equal(z.count, 0);
+    assert.equal(z.totalDistanceM, 0);
+    assert.equal(z.weeksDistanceM, 0);
+    assert.equal(z.weeks.length, 8);
+    assert.deepEqual(z.bestPace, { corrida: null, caminhada: null });
+    assert.deepEqual(A.cardioProgress([mk('x', 'corrida', TODAY, 5000, 1500)], TODAY, 'caminhada').bestPace, { caminhada: null });
+  });
+
+  test('C5 cardioProgress: empate no melhor ritmo fica com a mais antiga; ids repetidos não trocam a data', () => {
+    const list = [mk('z', 'corrida', '2026-12-03', 5000, 1500), mk('z', 'corrida', '2026-11-30', 10000, 3000), mk('y', 'corrida', '2026-12-01', 5000, 1500, '2026-12-01T08:00:00.000Z')];
+    assert.deepEqual(A.cardioProgress(list, TODAY).bestPace.corrida, { secPerKm: 300, activityId: 'z', date: '2026-11-30' });
+  });
+
+  test('C5 cardioProgress: atividade com data futura entra no total, mas não no gráfico', () => {
+    const p = A.cardioProgress([mk('f', 'corrida', '2026-12-06', 5000, 1500)], TODAY);
+    assert.equal(p.totalDistanceM, 5000);
+    assert.equal(p.weeksDistanceM, 0);
+  });
+
+  test('C5 renderer: Evolução só lê (sem localStorage, XP ou hábitos) e o filtro não grava nada', () => {
+    const code = fs.readFileSync(new URL('../adapters/driving/ui/cardioRenderer.js', import.meta.url), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    const setFilter = code.slice(code.indexOf('function setFilter'), code.indexOf('function _clearErrors'));
+    assert.ok(setFilter.length > 0);
+    for (const banned of ['cardioUC.add', 'cardioUC.update', 'cardioUC.remove', 'localStorage', 'notifier']) {
+      assert.ok(!setFilter.includes(banned), `setFilter usa ${banned}`);
+    }
+    assert.ok(code.includes('cardioProgress(view.activities, day, _filter)'), 'Evolução usa a mesma lista do histórico');
+  });
+}
+
 // ── Etapa 8: motor de mesclagem e fila (Regra #27), assíncronos, no mesmo placar ─
 console.log('\n[Etapa 8 — motor de mesclagem e fila (tests/sync/sync.test.mjs)]');
 {

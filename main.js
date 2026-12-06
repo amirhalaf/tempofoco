@@ -721,6 +721,7 @@ window.cardioSubmit = () => { saudeCardioRend.submit(); };
 window.cardioEdit = (id) => { saudeCardioRend.startEdit(id); };
 window.cardioCancelEdit = () => { saudeCardioRend.cancelEdit(); };
 window.cardioDelete = (id) => { saudeCardioRend.remove(id); };
+window.cardioFilter = (type) => { saudeCardioRend.setFilter(type); };
 
 // ── Ofensiva da Água ──────────────────────────────────────────────────────────
 window.waterAdd = (amount) => { waterUC.addAmount(amount); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };

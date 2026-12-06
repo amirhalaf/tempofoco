@@ -439,6 +439,45 @@ body{padding-left:220px}
 .cardio-item-notes{font-size:.76rem;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
 .cardio-empty{font-size:.8rem;color:var(--muted);margin:0}
 .cardio-warn{font-size:.8rem;color:var(--text);margin:0 0 8px;padding:8px 10px;border-radius:var(--r-sm);border:1px solid var(--warn);background:rgba(var(--primary-rgb),.06)}
+/* Cardio V1 (C5) — Evolução: filtro, indicadores e gráfico semanal */
+.cardio-progress{margin:0 0 14px;padding-top:12px;border-top:1px solid var(--border)}
+.cardio-progress[hidden]{display:none}
+.cardio-progress-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.cardio-section-head{margin:0;font-size:.7rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.cardio-filter{display:flex;gap:4px;flex-wrap:wrap}
+.cardio-filter-btn{font:inherit;font-size:.76rem;font-weight:600;padding:4px 11px;border-radius:100px;border:1.5px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;transition:all .2s}
+.cardio-filter-btn:hover{background:var(--hover-bg);color:var(--text)}
+.cardio-filter-btn[aria-pressed="true"]{border-color:var(--primary);background:rgba(var(--primary-rgb),.12);color:var(--text)}
+.cardio-filter-btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.cardio-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+@media (max-width:520px){ .cardio-stats{grid-template-columns:1fr 1fr} .cardio-stat[data-stat="total"]:has(~ .cardio-stat ~ .cardio-stat){grid-column:1 / -1} }
+.cardio-stat{display:flex;flex-direction:column;gap:2px;padding:9px 11px;border-radius:var(--r-sm);background:var(--row-bg);border:1px solid var(--border);min-width:0}
+.cardio-stat-label{font-size:.7rem;font-weight:600;color:var(--muted)}
+.cardio-stat-value{font-size:1.15rem;font-weight:800;color:var(--text);font-variant-numeric:tabular-nums}
+.cardio-stat-value small{font-size:.72rem;font-weight:600;color:var(--muted)}
+.cardio-stat-sub{font-size:.7rem;color:var(--muted)}
+.cardio-chart{margin:0}
+.cardio-chart-title{font-size:.78rem;font-weight:700;color:var(--text);margin-bottom:8px}
+.cardio-chart-sub{font-weight:500;color:var(--muted)}
+.cardio-bars{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;align-items:end;border-bottom:1px solid var(--border)}
+.cardio-bar-col{position:relative;display:flex;flex-direction:column;align-items:center;min-width:0}
+.cardio-bar-area{position:relative;width:100%;height:96px;padding-top:16px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.cardio-bar{position:relative;width:min(70%,28px);border-radius:4px 4px 0 0;background:var(--primary);transition:height .3s}
+.cardio-bar.is-zero{height:2px!important;border-radius:1px;background:var(--border)}
+.cardio-bar-col:hover .cardio-bar:not(.is-zero){background:var(--primary-dark)}
+.cardio-bar-value{position:absolute;bottom:calc(100% + 2px);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:.66rem;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
+.cardio-bar-label{font-size:.62rem;color:var(--muted);padding:4px 0 0;position:absolute;top:100%;white-space:nowrap}
+.cardio-bar-col.is-current .cardio-bar-label{color:var(--text);font-weight:700}
+.cardio-bars{margin-bottom:20px}
+.cardio-tip{display:none;position:absolute;bottom:calc(100% + 4px);left:50%;transform:translateX(-50%);z-index:2;white-space:nowrap;font-size:.7rem;padding:4px 8px;border-radius:var(--r-sm);background:var(--card);border:1px solid var(--border);color:var(--text);box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none}
+.cardio-bar-col:hover .cardio-tip{display:block}
+.cardio-bar-col:first-child .cardio-tip,.cardio-bar-col:nth-child(2) .cardio-tip{left:0;transform:none}
+.cardio-bar-col:last-child .cardio-tip,.cardio-bar-col:nth-child(7) .cardio-tip{left:auto;right:0;transform:none}
+.cardio-chart-table summary{font-size:.74rem;color:var(--muted);cursor:pointer;width:max-content}
+.cardio-chart-table summary:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.cardio-chart-table table{width:100%;border-collapse:collapse;margin-top:6px;font-size:.76rem;font-variant-numeric:tabular-nums}
+.cardio-chart-table th,.cardio-chart-table td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--border)}
+.cardio-chart-table th{color:var(--muted);font-weight:600}
 @media (max-width:420px){ .cardio-row{grid-template-columns:1fr} }
 
 /* ── Linhas de alternância (hábitos em Configurações) ── */
