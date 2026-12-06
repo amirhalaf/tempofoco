@@ -6309,6 +6309,87 @@ console.log('\n[Cardio V1 — repositório e casos de uso]');
     assert.deepEqual(t.run(c => c.remove('quebrado')), { ok: false, reason: 'not_found' }, 'ilegível nunca é excluído por aqui');
   });
 
+  // ── C4: editar e excluir — cenários que faltavam ──
+  test('cardio UC (C4): update — indisponível, falha do navegador e aba sem controle não mudam nada', () => {
+    assert.deepEqual(uc(undefined, { throwGet: true }).run(c => c.update('a1', FORM)), { ok: false, reason: 'unavailable' });
+    const seed = DOC([item()]);
+    const t = uc(seed, { throwSet: true });
+    assert.deepEqual(t.run(c => c.update('a1', FORM)), { ok: false, reason: 'save' });
+    assert.equal(t.f.store[KEY], JSON.stringify(seed));
+    assert.deepEqual(t.calls, [KEY], 'aviso central uma vez');
+    const locked = uc(seed, { canWrite: () => false });
+    assert.deepEqual(locked.run(c => c.update('a1', FORM)), { ok: false, reason: 'save' });
+    assert.deepEqual(locked.run(c => c.remove('a1')), { ok: false, reason: 'save' });
+    assert.ok(!locked.f.log.some(([op]) => op === 'set'));
+    assert.equal(locked.f.store[KEY], JSON.stringify(seed));
+  });
+
+  test('cardio UC (C4): sem chave nenhuma, update e remove dão not_found e a chave não nasce', () => {
+    const t = uc();
+    assert.deepEqual(t.run(c => c.update('a1', FORM)), { ok: false, reason: 'not_found' });
+    assert.deepEqual(t.run(c => c.remove('a1')), { ok: false, reason: 'not_found' });
+    assert.deepEqual(t.f.store, {});
+  });
+
+  test('cardio UC (C4): registro excluído por fora depois de listado — update dá not_found e NÃO o recria', () => {
+    const t = uc(DOC([item({ id: 'x' }), item({ id: 'a1' })]));
+    assert.equal(t.run(c => c.list()).activities.length, 2, 'a tela mostrou os dois');
+    t.f.store[KEY] = JSON.stringify(DOC([item({ id: 'x' })]));   // outra aba excluiu a1
+    const before = t.f.store[KEY];
+    assert.deepEqual(t.run(c => c.update('a1', FORM)), { ok: false, reason: 'not_found' });
+    assert.deepEqual(t.run(c => c.remove('a1')), { ok: false, reason: 'not_found' });
+    assert.equal(t.f.store[KEY], before, 'nada gravado');
+    assert.equal(t.run(c => c.get('a1')), null);
+  });
+
+  test('cardio UC (C4): registro que virou ilegível por fora não é editado nem excluído (fica byte a byte)', () => {
+    const t = uc(DOC([item()]));
+    const broken = { ...item(), distanceM: 'x' };
+    t.f.store[KEY] = JSON.stringify(DOC([broken]));
+    const before = t.f.store[KEY];
+    assert.deepEqual(t.run(c => c.update('a1', FORM)), { ok: false, reason: 'not_found' });
+    assert.deepEqual(t.run(c => c.remove('a1')), { ok: false, reason: 'not_found' });
+    assert.equal(t.f.store[KEY], before);
+  });
+
+  test('cardio UC (C4): editar duas vezes mantém id e createdAt, renova updatedAt e não duplica', () => {
+    const t = uc(DOC([item()]));
+    t.setNow(new Date(2026, 11, 5, 9, 0));
+    t.run(c => c.update('a1', { ...FORM, notes: 'primeira' }));
+    const t2 = new Date(2026, 11, 5, 10, 0);
+    t.setNow(t2);
+    const r = t.run(c => c.update('a1', { ...FORM, notes: 'segunda' }));
+    const saved = t.saved().activities;
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].id, 'a1');
+    assert.equal(saved[0].createdAt, '2026-12-01T10:00:00.000Z');
+    assert.equal(saved[0].updatedAt, t2.toISOString());
+    assert.equal(saved[0].notes, 'segunda');
+    assert.deepEqual(r.activity, saved[0]);
+  });
+
+  test('cardio UC (C4): excluir depois de uma edição feita por fora exclui o registro atual (pelo id) e preserva o resto', () => {
+    const seed = { version: 1, extra: 'x', activities: [item({ id: 'a1' }), { id: 'quebrado' }, item({ id: 'z' })] };
+    const t = uc(seed);
+    const edited = { ...seed, activities: [item({ id: 'a1', notes: 'editado por fora' }), seed.activities[1], seed.activities[2]] };
+    t.f.store[KEY] = JSON.stringify(edited);
+    const r = t.run(c => c.remove('a1'));
+    assert.equal(r.ok, true);
+    assert.equal(r.activity.notes, 'editado por fora');
+    assert.deepEqual(t.saved(), { ...seed, activities: [seed.activities[1], seed.activities[2]] });
+  });
+
+  test('cardio UI (C4): o renderer só edita e exclui pelos casos de uso — sem XP, hábitos ou localStorage', () => {
+    const code = fs.readFileSync(new URL('../adapters/driving/ui/cardioRenderer.js', import.meta.url), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    for (const banned of ['localStorage', 'playerUC', 'addXp', 'xpLedger', 'habit', 'sched_v2', 'fetch(']) {
+      assert.ok(!code.includes(banned), `cardioRenderer usa ${banned}`);
+    }
+    assert.ok(code.includes('cardioUC.update('));
+    assert.ok(code.includes('cardioUC.remove('));
+    assert.ok(/if \(!confirm\(msg\)\) return/.test(code), 'excluir passa pela confirmação antes de qualquer gravação');
+  });
+
   test('cardio UC: get devolve o registro válido pelo id, ou null', () => {
     const t = uc(DOC([item(), { id: 'quebrado' }]));
     assert.deepEqual(t.run(c => c.get('a1')), item());

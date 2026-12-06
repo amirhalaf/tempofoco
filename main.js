@@ -718,6 +718,9 @@ function _readManualAmount(input, cfg) {
 
 // ── Cardio V1 (Saúde) ─────────────────────────────────────────────────────────
 window.cardioSubmit = () => { saudeCardioRend.submit(); };
+window.cardioEdit = (id) => { saudeCardioRend.startEdit(id); };
+window.cardioCancelEdit = () => { saudeCardioRend.cancelEdit(); };
+window.cardioDelete = (id) => { saudeCardioRend.remove(id); };
 
 // ── Ofensiva da Água ──────────────────────────────────────────────────────────
 window.waterAdd = (amount) => { waterUC.addAmount(amount); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };

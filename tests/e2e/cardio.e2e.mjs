@@ -308,3 +308,261 @@ await test('celular: formulário e histórico cabem na tela, sem rolagem lateral
   assert.equal((await historyRows(o.page)).length, 2);
   await o.ctx.close();
 });
+
+// ── C4: editar e excluir ─────────────────────────────────────────────────────
+const btn = (kind, id) => `#cardio-history .cardio-${kind}[data-id="${id}"]`;
+const formMode = page => page.getAttribute('#cardio-form', 'data-mode');
+const formValues = page => page.evaluate(() => ({
+  type: document.querySelector('input[name="cardio-type"]:checked')?.value,
+  ...Object.fromEntries(['distance', 'hours', 'minutes', 'seconds', 'date', 'notes'].map(k => [k, document.getElementById(`cardio-${k}`).value])),
+}));
+const rawCardio = page => page.evaluate(() => localStorage.getItem('cardio_v1'));
+/** Troca a resposta padrão do harness (aceitar) e registra as mensagens dos diálogos. */
+function dialogs(page, answer) {
+  const seen = [];
+  page.removeAllListeners('dialog');
+  page.on('dialog', d => { seen.push(d.message()); return answer ? d.accept() : d.dismiss(); });
+  return seen;
+}
+const OTHER = item({ id: 'c-outro', type: 'corrida', date: '2026-12-02', distanceM: 8000, durationS: 2700, futuro: 'campo desconhecido' });
+
+await test('editar: o formulário recebe o registro; salvar mantém id e createdAt, renova updatedAt; o rascunho volta', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, extra: 'mantido', activities: [item({ futuro: 'x' }), OTHER] } });
+  await fill(o.page, { distance: '1,5', minutes: '12', notes: 'rascunho novo' });   // registro novo em andamento
+  await o.page.click(btn('edit', 'c-old'));
+  assert.equal(await formMode(o.page), 'edit');
+  assert.deepEqual(await formValues(o.page), { type: 'caminhada', distance: '4', hours: '', minutes: '45', seconds: '', date: '2026-11-28', notes: '' });
+  assert.equal(await o.page.textContent('#cardio-submit'), 'Salvar alterações');
+  assert.ok(await o.page.locator('#cardio-cancel').isVisible());
+  assert.match(await o.page.textContent('#cardio-edit-banner'), /Editando: Caminhada de 28\/11\/2026/);
+  assert.equal(await o.page.getAttribute(`#cardio-history [data-cardio-id="c-old"]`, 'class'), 'cardio-item is-editing');
+  assert.equal(await o.page.evaluate(() => document.activeElement.id), 'cardio-distance');
+  await fill(o.page, { distance: '4,2', minutes: '44', seconds: '30', notes: 'parque' });
+  await submit(o.page);
+  assert.match(await toastText(o.page), /Caminhada atualizada: 4,20 km em 44:30/);
+  const saved = await readLs(o.page, 'cardio_v1');
+  assert.equal(saved.extra, 'mantido');
+  assert.equal(saved.activities.length, 2);
+  assert.deepEqual(saved.activities[1], OTHER, 'o outro registro fica igual');
+  const { updatedAt, ...rest } = saved.activities[0];
+  assert.deepEqual(rest, (({ updatedAt: _, ...x }) => ({ ...x, distanceM: 4200, durationS: 2670, notes: 'parque' }))(item({ futuro: 'x' })),
+    'mesmo id, mesmo createdAt, posição e campos desconhecidos mantidos');
+  assert.match(updatedAt, /^2026-12-05T18:3\d:\d\d\.\d{3}Z$/, 'updatedAt renovado com a hora da edição');
+  // volta ao modo registro com o rascunho de antes
+  assert.equal(await formMode(o.page), 'add');
+  assert.equal(await o.page.textContent('#cardio-submit'), 'Registrar atividade');
+  assert.equal(await o.page.locator('#cardio-cancel').isVisible(), false);
+  assert.equal(await o.page.locator('#cardio-edit-banner').isVisible(), false);
+  assert.deepEqual(await formValues(o.page), { type: 'corrida', distance: '1,5', hours: '', minutes: '12', seconds: '', date: '2026-12-05', notes: 'rascunho novo' });
+  const rows = await historyRows(o.page);
+  assert.deepEqual(rows.map(r => [r.id, r.dist, r.dur, r.notes]), [['c-outro', '8,00 km', '45:00', null], ['c-old', '4,20 km', '44:30', 'parque']]);
+  assert.equal(await o.page.textContent('#cardio-count'), '2 atividades', 'editar não duplica');
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
+await test('cancelar a edição não grava nada, devolve o rascunho e o foco; o modo edição sobrevive à Água', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
+  const before = await snapshot(o.page);
+  await fill(o.page, { type: 'caminhada', distance: '2', minutes: '25' });
+  await o.page.click(btn('edit', 'c-outro'));
+  await fill(o.page, { distance: '99', minutes: '1', notes: 'não pode gravar' });
+  // outro card da Saúde se redesenha: a edição continua como estava
+  await o.page.fill('#saude-water-card-custom-amt', '200');
+  await o.page.click('#saude-water-card .wh-custom-btn');
+  await o.page.waitForFunction(() => (JSON.parse(localStorage.getItem('habit_water_v1') ?? '{}').logs ?? []).length === 1);
+  assert.equal(await formMode(o.page), 'edit');
+  assert.equal(await o.page.inputValue('#cardio-distance'), '99');
+  assert.ok(await o.page.locator('#cardio-history [data-cardio-id="c-outro"].is-editing').count());
+  await o.page.click('#cardio-cancel');
+  assert.equal(await formMode(o.page), 'add');
+  assert.deepEqual(await formValues(o.page), { type: 'caminhada', distance: '2', hours: '', minutes: '25', seconds: '', date: '2026-12-05', notes: '' });
+  const after = await snapshot(o.page);
+  assert.equal(after.cardio_v1, before.cardio_v1, 'cardio_v1 byte a byte');
+  assert.equal(await o.page.evaluate(() => document.activeElement.dataset.id), 'c-outro', 'foco volta ao botão Editar');
+  assert.equal(await o.page.locator('#cardio-history .is-editing').count(), 0);
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
+await test('editar com valores inválidos: erros no formulário, continua editando, nada gravado', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item()] } });
+  const before = await rawCardio(o.page);
+  await o.page.click(btn('edit', 'c-old'));
+  await fill(o.page, { distance: '4', minutes: '1', date: '2026-12-06' });   // ritmo impossível e data futura
+  await submit(o.page);
+  await o.page.waitForSelector('#cardio-errors li');
+  assert.deepEqual(await errorFields(o.page), ['date', 'pace']);
+  assert.equal(await formMode(o.page), 'edit');
+  assert.equal(await rawCardio(o.page), before);
+  await o.page.click('#cardio-cancel');
+  assert.equal(await o.page.textContent('#cardio-errors'), '', 'erros somem ao cancelar');
+  assert.equal(await o.page.getAttribute('#cardio-distance', 'aria-invalid'), null);
+  assert.equal(await rawCardio(o.page), before);
+  await o.ctx.close();
+});
+
+await test('excluir com confirmação: só aquele registro sai; ilegíveis e campos desconhecidos ficam byte a byte', async () => {
+  const broken = { id: 'quebrado', type: 'corrida', distanceM: 'x' };
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, extra: 'mantido', activities: [item(), broken, OTHER] } });
+  const seen = dialogs(o.page, true);
+  await o.page.evaluate(() => { document.getElementById('toast').textContent = ''; });
+  await o.page.click(btn('delete', 'c-old'));
+  assert.match(await toastText(o.page), /Caminhada de 28\/11\/2026 excluída/);
+  assert.equal(seen.length, 1);
+  assert.match(seen[0], /Excluir caminhada de 28\/11\/2026 \(4,00 km em 45:00\)\? Essa ação não pode ser desfeita\./);
+  assert.deepEqual(await readLs(o.page, 'cardio_v1'), { version: 1, extra: 'mantido', activities: [broken, OTHER] });
+  assert.deepEqual((await historyRows(o.page)).map(r => r.id), ['c-outro']);
+  assert.equal(await o.page.textContent('#cardio-count'), '1 atividade');
+  assert.equal(await o.page.evaluate(() => document.activeElement.id), 'cardio-history');
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
+await test('cancelar a exclusão não grava nada e o registro continua no histórico', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
+  const before = await snapshot(o.page);
+  const seen = dialogs(o.page, false);
+  await o.page.click(btn('delete', 'c-outro'));
+  await o.page.waitForFunction(() => true);
+  assert.equal(seen.length, 1);
+  assert.deepEqual(await snapshot(o.page), before, 'tudo byte a byte');
+  assert.deepEqual((await historyRows(o.page)).map(r => r.id), ['c-outro', 'c-old']);
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
+await test('excluir o registro que está sendo editado: sai do modo edição e devolve o rascunho', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
+  dialogs(o.page, true);
+  await fill(o.page, { distance: '3', minutes: '20' });
+  await o.page.click(btn('edit', 'c-old'));
+  await o.page.click(btn('delete', 'c-old'));
+  await o.page.waitForFunction(() => document.getElementById('cardio-form').dataset.mode === 'add');
+  assert.equal(await o.page.inputValue('#cardio-distance'), '3');
+  assert.deepEqual((await readLs(o.page, 'cardio_v1')).activities, [OTHER]);
+  await o.ctx.close();
+});
+
+await test('registro excluído em outra aba antes de salvar a edição: aviso, nada recriado, histórico atualizado', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
+  await o.page.click(btn('edit', 'c-old'));
+  await fill(o.page, { notes: 'editando' });
+  // outra aba exclui o registro (o armazenamento muda por fora)
+  await o.page.evaluate(o2 => localStorage.setItem('cardio_v1', JSON.stringify({ version: 1, activities: [o2] })), OTHER);
+  const before = await rawCardio(o.page);
+  await submit(o.page);
+  assert.match(await toastText(o.page), /não existe mais neste navegador.*Nada foi gravado/);
+  assert.equal(await rawCardio(o.page), before, 'não foi recriado');
+  assert.equal(await formMode(o.page), 'add');
+  assert.deepEqual((await historyRows(o.page)).map(r => r.id), ['c-outro']);
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
+await test('registro excluído em outra aba antes de editar ou excluir: aviso, sem confirmação, nada gravado', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
+  const seen = dialogs(o.page, true);
+  await o.page.evaluate(o2 => localStorage.setItem('cardio_v1', JSON.stringify({ version: 1, activities: [o2] })), OTHER);
+  const before = await rawCardio(o.page);
+  await o.page.evaluate(() => { document.getElementById('toast').textContent = ''; });
+  await o.page.click(btn('delete', 'c-old'));
+  assert.match(await toastText(o.page), /não existe mais/);
+  assert.equal(seen.length, 0, 'não pede confirmação para algo que não existe');
+  assert.deepEqual((await historyRows(o.page)).map(r => r.id), ['c-outro'], 'histórico redesenhado');
+  // editar um registro que sumiu (histórico desatualizado de novo)
+  await o.page.evaluate(() => localStorage.setItem('cardio_v1', '{"version":1,"activities":[]}'));
+  await o.page.evaluate(() => { document.getElementById('toast').textContent = ''; });
+  await o.page.click(btn('edit', 'c-outro'));
+  assert.match(await toastText(o.page), /não existe mais/);
+  assert.equal(await formMode(o.page), 'add');
+  assert.equal(await rawCardio(o.page), '{"version":1,"activities":[]}');
+  assert.notEqual(before, null);
+  await o.ctx.close();
+});
+
+await test('falha do navegador ao salvar edição ou exclusão: aviso central, nada muda, edição continua', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } }, {
+    initScript: () => {
+      const orig = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        if (String(k).endsWith('cardio_v1') && sessionStorage.getItem('__seeded')) throw new DOMException('cheio', 'QuotaExceededError');
+        return orig.call(this, k, v);
+      };
+    },
+  });
+  const before = await rawCardio(o.page);
+  await o.page.click(btn('edit', 'c-old'));
+  await fill(o.page, { notes: 'não pode sumir' });
+  await submit(o.page);
+  assert.match(await toastText(o.page), /Não foi possível salvar/);
+  assert.equal(await formMode(o.page), 'edit');
+  assert.equal(await o.page.inputValue('#cardio-notes'), 'não pode sumir');
+  assert.equal(await rawCardio(o.page), before);
+  dialogs(o.page, true);
+  await o.page.evaluate(() => { document.getElementById('toast').textContent = ''; });
+  await o.page.click(btn('delete', 'c-outro'));
+  assert.match(await toastText(o.page), /Não foi possível salvar/);
+  assert.equal(await rawCardio(o.page), before);
+  assert.equal((await historyRows(o.page)).length, 2);
+  await o.ctx.close();
+});
+
+await test('editar e excluir não mexem em XP nem em hábitos (byte a byte)', async () => {
+  const o = await openSaude({ ...BASE, xp_ledger_v1: { version: 1, entries: [] }, habit_water_v1: { logs: [], settings: { enabled: true } }, cardio_v1: { version: 1, activities: [item(), OTHER] } });
+  const before = withoutCardio(await snapshot(o.page));
+  dialogs(o.page, true);
+  await o.page.click(btn('edit', 'c-old'));
+  await fill(o.page, { distance: '5' });
+  await submit(o.page);
+  await toastText(o.page);
+  await o.page.click(btn('delete', 'c-outro'));
+  await o.page.waitForFunction(() => document.querySelectorAll('#cardio-history .cardio-item').length === 1);
+  assert.deepEqual(withoutCardio(await snapshot(o.page)), before);
+  await o.ctx.close();
+});
+
+await test('id com aspas e HTML vindo do armazenamento: botões funcionam e nada é executado', async () => {
+  const evil = item({ id: `x" onmouseover="alert(1)'<img src=x onerror=alert(2)>`, notes: '<b>oi</b>' });
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [evil] } });
+  const seen = dialogs(o.page, true);
+  await o.page.click('#cardio-history .cardio-edit');
+  assert.equal(await formMode(o.page), 'edit');
+  assert.equal(await o.page.inputValue('#cardio-notes'), '<b>oi</b>');
+  await o.page.click('#cardio-cancel');
+  await o.page.click('#cardio-history .cardio-delete');
+  await o.page.waitForSelector('#cardio-history .cardio-empty');
+  assert.equal(seen.length, 1, 'só a confirmação, nenhum alert');
+  assert.deepEqual((await readLs(o.page, 'cardio_v1')).activities, []);
+  assert.deepEqual(o.errors, []);
+  await o.ctx.close();
+});
+
+await test('teclado: Tab até "Editar", Enter edita, Enter salva; botões têm nome acessível', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item()] } });
+  assert.equal(await o.page.getAttribute(btn('edit', 'c-old'), 'aria-label'), 'Editar Caminhada de 28/11/2026');
+  assert.equal(await o.page.getAttribute(btn('delete', 'c-old'), 'aria-label'), 'Excluir Caminhada de 28/11/2026');
+  await o.page.focus('#cardio-submit');
+  await o.page.keyboard.press('Tab');
+  assert.equal(await o.page.evaluate(() => document.activeElement.classList.contains('cardio-edit')), true);
+  await o.page.keyboard.press('Enter');
+  assert.equal(await o.page.evaluate(() => document.activeElement.id), 'cardio-distance');
+  await o.page.keyboard.press('Control+A');
+  await o.page.keyboard.type('4,5');
+  await o.page.keyboard.press('Enter');
+  await o.page.waitForFunction(() => document.getElementById('cardio-form').dataset.mode === 'add');
+  assert.equal((await readLs(o.page, 'cardio_v1')).activities[0].distanceM, 4500);
+  await o.ctx.close();
+});
+
+await test('celular: botões Editar e Excluir cabem na tela, sem rolagem lateral', async () => {
+  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item({ notes: 'texto comprido '.repeat(8) })] } }, { viewport: { width: 375, height: 740 } });
+  await o.page.locator(btn('delete', 'c-old')).scrollIntoViewIfNeeded();
+  assert.ok(await o.page.locator(btn('edit', 'c-old')).isVisible());
+  assert.ok(await o.page.locator(btn('delete', 'c-old')).isVisible());
+  await o.page.click(btn('edit', 'c-old'));
+  assert.ok(await o.page.locator('#cardio-cancel').isVisible());
+  const overflow = await o.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(overflow <= 0, `rolagem lateral de ${overflow}px`);
+  await o.ctx.close();
+});

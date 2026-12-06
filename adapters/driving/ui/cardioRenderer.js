@@ -5,20 +5,29 @@ import {
 } from '../../../domain/services/cardioProgressAnalyzer.js';
 
 /**
- * Cardio V1 (C3) — seção "🏃 Cardio" na tela Saúde, abaixo dos cards de
- * hábito: formulário de registro (corrida/caminhada) e histórico.
+ * Cardio V1 (C3/C4) — seção "🏃 Cardio" na tela Saúde, abaixo dos cards de
+ * hábito: formulário de registro (corrida/caminhada), histórico, edição e
+ * exclusão.
  *
  * - O formulário é criado UMA vez e nunca é redesenhado por render(): a Saúde
  *   se redesenha a cada ação nos outros cards (Água, Academia, Creatina) e o
  *   que a pessoa já digitou não pode sumir. render() só atualiza o histórico
  *   e o estado (habilitado ou não) do formulário.
- * - Toda validação é do domínio (cardioValidator, via cardioUC.add). Erros
- *   aparecem no próprio formulário (role="alert"), os campos ficam marcados
- *   com aria-invalid e os valores digitados continuam lá.
+ * - Toda validação é do domínio (cardioValidator, via cardioUC.add/update).
+ *   Erros aparecem no próprio formulário (role="alert"), os campos ficam
+ *   marcados com aria-invalid e os valores digitados continuam lá.
+ * - Edição (C4): o mesmo formulário entra em "modo edição" com os valores do
+ *   registro; o que estava sendo digitado antes fica guardado e volta ao
+ *   cancelar ou ao terminar. Cancelar não grava nada. Id e createdAt são
+ *   mantidos pelo caso de uso; updatedAt é renovado.
+ * - Exclusão (C4): pede confirmação; cancelar não grava nada.
+ * - Registro que sumiu do armazenamento (outra aba, backup restaurado): o caso
+ *   de uso responde not_found — aviso, histórico redesenhado, e o registro
+ *   NÃO é recriado.
  * - Chave ilegível ou armazenamento indisponível: aviso e formulário
  *   desabilitado — nada é gravado por cima (a proteção do repositório
  *   continua valendo mesmo assim).
- * - Sem XP, sem hábitos. Handler global (window.cardioSubmit) só em main.js.
+ * - Sem XP, sem hábitos. Handlers globais (window.cardio*) só em main.js.
  */
 const TYPE_ICONS = Object.freeze({ corrida: '🏃', caminhada: '🚶' });
 
@@ -32,13 +41,33 @@ const FIELD_INPUTS = Object.freeze({
   notes:    ['cardio-notes'],
 });
 const ALL_INPUTS = [...new Set(Object.values(FIELD_INPUTS).flat())];
+const VALUE_INPUTS = ['cardio-distance', 'cardio-hours', 'cardio-minutes', 'cardio-seconds', 'cardio-notes'];
 
 /** "2026-12-04" → "04/12/2026", sem Date (sem fuso). */
 const fmtDateBR = (d) => { const [y, m, day] = d.split('-'); return `${day}/${m}/${y}`; };
 
-export function createCardioRenderer({ cardioUC, notifier, containerId = 'saude-cardio', today = () => fmtD(new Date()) }) {
+/**
+ * Metros → texto do campo de distância, SEM arredondar: 5250 → "5,25",
+ * 5000 → "5", 5251 → "5,251". Um valor com mais de 2 casas (só vindo de fora
+ * do formulário) aparece como está e o validador avisa ao salvar — nada é
+ * alterado em silêncio.
+ */
+function distanceInput(distanceM) {
+  const km = Math.floor(distanceM / 1000);
+  const frac = String(distanceM % 1000).padStart(3, '0').replace(/0+$/, '');
+  return frac ? `${km},${frac}` : String(km);
+}
+
+export function createCardioRenderer({
+  cardioUC, notifier, containerId = 'saude-cardio',
+  today = () => fmtD(new Date()),
+  confirm = (msg) => globalThis.confirm(msg),
+}) {
   // Id do registro do formulário: o mesmo envio repetido não cria dois registros.
   let _formId = newId();
+  // Modo edição: id do registro sendo editado e o rascunho guardado do registro novo.
+  let _editingId = null;
+  let _draft = null;
 
   const $ = (id) => document.getElementById(id);
 
@@ -49,9 +78,10 @@ export function createCardioRenderer({ cardioUC, notifier, containerId = 'saude-
         <span>${TYPE_ICONS[type]} ${CARDIO_TYPE_LABELS[type]}</span>
       </label>`;
     return `
-      <form id="cardio-form" class="cardio-form" novalidate onsubmit="event.preventDefault();cardioSubmit()">
+      <form id="cardio-form" class="cardio-form" data-mode="add" novalidate onsubmit="event.preventDefault();cardioSubmit()">
         <fieldset class="cardio-fieldset" id="cardio-fieldset">
           <legend class="cardio-sr">Registrar atividade de cardio</legend>
+          <p id="cardio-edit-banner" class="cardio-edit-banner" hidden></p>
           <div class="cardio-types" role="radiogroup" aria-label="Tipo de atividade">
             ${radio('corrida', true)}${radio('caminhada', false)}
           </div>
@@ -79,16 +109,22 @@ export function createCardioRenderer({ cardioUC, notifier, containerId = 'saude-
           </label>
           <div id="cardio-errors" class="cardio-errors" role="alert"></div>
           <div class="cardio-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="cardio-cancel" onclick="cardioCancelEdit()" hidden>Cancelar</button>
             <button type="submit" class="btn btn-primary btn-sm" id="cardio-submit">Registrar atividade</button>
           </div>
         </fieldset>
       </form>`;
   }
 
+  /** "Corrida de 05/12/2026" — usado nos rótulos dos botões e nos avisos. */
+  const _label = (a) => `${CARDIO_TYPE_LABELS[a.type]} de ${fmtDateBR(a.date)}`;
+
   function _itemHTML(a) {
     const pace = formatPace(paceSecPerKm(a.distanceM, a.durationS));
+    const editing = a.id === _editingId;
+    const label = esc(_label(a));
     return `
-      <li class="cardio-item" data-cardio-id="${esc(a.id)}" data-type="${esc(a.type)}">
+      <li class="cardio-item${editing ? ' is-editing' : ''}" data-cardio-id="${esc(a.id)}" data-type="${esc(a.type)}">
         <span class="cardio-item-icon" aria-hidden="true">${TYPE_ICONS[a.type]}</span>
         <div class="cardio-item-body">
           <div class="cardio-item-top">
@@ -101,6 +137,10 @@ export function createCardioRenderer({ cardioUC, notifier, containerId = 'saude-
             <span class="cardio-pace">${esc(pace)} /km</span>
           </div>
           ${a.notes ? `<div class="cardio-item-notes">${esc(a.notes)}</div>` : ''}
+          <div class="cardio-item-actions">
+            <button type="button" class="btn btn-ghost btn-xs cardio-edit" data-id="${esc(a.id)}" onclick="cardioEdit(this.dataset.id)" aria-label="Editar ${label}"${editing ? ' aria-pressed="true"' : ''}>Editar</button>
+            <button type="button" class="btn btn-ghost btn-xs cardio-delete" data-id="${esc(a.id)}" onclick="cardioDelete(this.dataset.id)" aria-label="Excluir ${label}">Excluir</button>
+          </div>
         </div>
       </li>`;
   }
@@ -131,7 +171,7 @@ export function createCardioRenderer({ cardioUC, notifier, containerId = 'saude-
       </div>
       ${_formHTML(today())}
       <div class="cardio-history-head">Histórico</div>
-      <div id="cardio-history" class="cardio-history"></div>`;
+      <div id="cardio-history" class="cardio-history" tabindex="-1"></div>`;
   }
 
   function render() {
@@ -185,30 +225,155 @@ export function createCardioRenderer({ cardioUC, notifier, containerId = 'saude-
     };
   }
 
-  /** Envia o formulário. @returns {object} o resultado de cardioUC.add */
+  function _writeForm(f) {
+    const radio = $(`cardio-type-${f.type}`);
+    if (radio) radio.checked = true;
+    $('cardio-distance').value = f.distance;
+    $('cardio-hours').value    = f.hours;
+    $('cardio-minutes').value  = f.minutes;
+    $('cardio-seconds').value  = f.seconds;
+    $('cardio-date').value     = f.date;
+    $('cardio-notes').value    = f.notes;
+  }
+
+  /** Liga/desliga a aparência de modo edição (texto do botão, aviso, Cancelar). */
+  function _setEditUI(activity) {
+    const banner = $('cardio-edit-banner');
+    $('cardio-form').dataset.mode = activity ? 'edit' : 'add';
+    $('cardio-submit').textContent = activity ? 'Salvar alterações' : 'Registrar atividade';
+    $('cardio-cancel').hidden = !activity;
+    banner.hidden = !activity;
+    banner.textContent = activity ? `✏️ Editando: ${_label(activity)}. Salve ou cancele.` : '';
+  }
+
+  /** Sai do modo edição e devolve o rascunho do registro novo (sem gravar nada). */
+  function _leaveEdit() {
+    if (_editingId === null) return;
+    _editingId = null;
+    if (_draft) _writeForm(_draft);
+    _draft = null;
+    _setEditUI(null);
+  }
+
+  /** Aviso padrão para registro que não existe mais no armazenamento. */
+  function _gone() {
+    notifier.notify('Esse registro de cardio não existe mais neste navegador (pode ter sido excluído em outra aba). Nada foi gravado.', 'err');
+  }
+
+  /** Começa a editar um registro: o formulário recebe os valores dele. */
+  function startEdit(id) {
+    if (!$('cardio-form')) return { ok: false, reason: 'no_form' };
+    const a = cardioUC.get(id);
+    if (!a) {
+      if (id === _editingId) _leaveEdit();
+      _gone();
+      render();
+      return { ok: false, reason: 'not_found' };
+    }
+    if (_editingId === null) _draft = _readForm();
+    _editingId = a.id;
+    _clearErrors();
+    const h = Math.floor(a.durationS / 3600);
+    const m = Math.floor((a.durationS % 3600) / 60);
+    const s = a.durationS % 60;
+    _writeForm({
+      type: a.type,
+      distance: distanceInput(a.distanceM),
+      hours: h ? String(h) : '',
+      minutes: String(m),
+      seconds: s ? String(s) : '',
+      date: a.date,
+      notes: a.notes ?? '',
+    });
+    _setEditUI(a);
+    render();
+    $('cardio-form').scrollIntoView?.({ block: 'nearest' });
+    $('cardio-distance').focus();
+    return { ok: true, activity: a };
+  }
+
+  /** Cancela a edição: nada é gravado; o rascunho anterior volta. */
+  function cancelEdit() {
+    if (_editingId === null) return;
+    const id = _editingId;
+    _clearErrors();
+    _leaveEdit();
+    render();
+    // O foco volta para o botão "Editar" daquele registro (ou para o histórico).
+    const btn = [...document.querySelectorAll('#cardio-history .cardio-edit')].find((b) => b.dataset.id === id);
+    (btn ?? $('cardio-history'))?.focus();
+  }
+
+  /** Envia o formulário (registro novo ou edição). @returns {object} o resultado do caso de uso */
   function submit() {
     if (!$('cardio-form')) return { ok: false, reason: 'no_form' };
     _clearErrors();
-    const r = cardioUC.add(_readForm(), { id: _formId });
+    const editing = _editingId !== null;
+    const r = editing ? cardioUC.update(_editingId, _readForm()) : cardioUC.add(_readForm(), { id: _formId });
     if (r.ok) {
       const a = r.activity;
-      _formId = newId();
-      for (const id of ['cardio-distance', 'cardio-hours', 'cardio-minutes', 'cardio-seconds', 'cardio-notes']) $(id).value = '';
-      notifier.notify(`${TYPE_ICONS[a.type]} ${CARDIO_TYPE_LABELS[a.type]} registrada: ${formatDistanceKm(a.distanceM)} km em ${formatDuration(a.durationS)} (${formatPace(paceSecPerKm(a.distanceM, a.durationS))}/km).`, 'ok');
+      const summary = `${formatDistanceKm(a.distanceM)} km em ${formatDuration(a.durationS)} (${formatPace(paceSecPerKm(a.distanceM, a.durationS))}/km)`;
+      if (editing) {
+        _leaveEdit();
+        notifier.notify(`✏️ ${CARDIO_TYPE_LABELS[a.type]} atualizada: ${summary}.`, 'ok');
+      } else {
+        _formId = newId();
+        for (const id of VALUE_INPUTS) $(id).value = '';
+        notifier.notify(`${TYPE_ICONS[a.type]} ${CARDIO_TYPE_LABELS[a.type]} registrada: ${summary}.`, 'ok');
+      }
       render();
       $('cardio-distance').focus();
     } else if (r.reason === 'invalid') {
       _showErrors(r.errors);
+    } else if (r.reason === 'not_found') {
+      // Só acontece na edição: o registro sumiu do armazenamento. Não é recriado.
+      _leaveEdit();
+      _gone();
+      render();
     } else if (r.reason === 'unreadable' || r.reason === 'unavailable') {
+      _leaveEdit();
       notifier.notify(r.reason === 'unreadable'
         ? 'Os registros de cardio não puderam ser lidos: nada foi gravado, para protegê-los.'
         : 'O armazenamento do navegador não está disponível: nada foi gravado.', 'err');
       render();
     }
     // reason 'save': o aviso central de falha (ou a tela de aba pausada) já explica;
-    // os valores digitados ficam no formulário.
+    // os valores digitados ficam no formulário (e o modo edição continua).
     return r;
   }
 
-  return { render, submit };
+  /** Exclui um registro depois de confirmar. Cancelar não grava nada. */
+  function remove(id) {
+    if (!$('cardio-form')) return { ok: false, reason: 'no_form' };
+    const a = cardioUC.get(id);
+    if (!a) {
+      if (id === _editingId) _leaveEdit();
+      _gone();
+      render();
+      return { ok: false, reason: 'not_found' };
+    }
+    const msg = `Excluir ${_label(a).toLowerCase()} (${formatDistanceKm(a.distanceM)} km em ${formatDuration(a.durationS)})? Essa ação não pode ser desfeita.`;
+    if (!confirm(msg)) return { ok: false, reason: 'cancelled' };
+    const r = cardioUC.remove(id);   // lê o armazenamento de novo: vale o que está gravado agora
+    if (r.ok) {
+      if (id === _editingId) { _clearErrors(); _leaveEdit(); }
+      notifier.notify(`🗑️ ${_label(r.activity)} excluída.`, 'ok');
+      render();
+      $('cardio-history').focus();
+    } else if (r.reason === 'not_found') {
+      if (id === _editingId) _leaveEdit();
+      _gone();
+      render();
+    } else if (r.reason === 'unreadable' || r.reason === 'unavailable') {
+      _leaveEdit();
+      notifier.notify(r.reason === 'unreadable'
+        ? 'Os registros de cardio não puderam ser lidos: nada foi excluído, para protegê-los.'
+        : 'O armazenamento do navegador não está disponível: nada foi excluído.', 'err');
+      render();
+    }
+    // reason 'save': o aviso central de falha já explica; o registro continua.
+    return r;
+  }
+
+  return { render, submit, startEdit, cancelEdit, remove };
 }
