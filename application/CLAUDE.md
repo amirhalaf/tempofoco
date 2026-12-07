@@ -10,58 +10,39 @@ Interfaces (JSDoc `@typedef`) + implementações nulas para testes sem infraestr
 
 | Arquivo | Typedef | Null factory |
 |---------|---------|--------------|
-| `stateRepository.js` | `StateRepository { load(): Object\|null, save(state): void }` | `createNullRepository()` |
+| `stateRepository.js` | `StateRepository { load(): Object\|null, save(state) }` — o typedef diz `void`, mas os adapters reais devolvem boolean (Regra #22) | `createNullRepository()` |
 | `notifier.js` | `Notifier { notify(message, type: 'ok'\|'err'): void }` | `createNullNotifier()` |
-| `timerDriver.js` | `TimerDriver { start, stop(): string\|null, getActiveSessionId(): string\|null }` | `createNullTimerDriver()` |
 
 ## useCases/
-Todos os use cases são factories que recebem `{ getState, setState, repository, notifier }` (contexto base). Alguns recebem portas adicionais.
+Todos os use cases são factories `makeFooUseCases(deps)`. Só `playerUseCases` usa o estado de `main.js` (`getState`/`setState`); os demais recebem o próprio repositório e releem os dados a cada operação.
 
 ### Padrão de uso
 ```js
-const uc = makeFooUseCases({ getState, setState, repository, notifier });
-uc.doSomething(params); // modifica _state via setState, persiste via repository
+const uc = makeFooUseCases({ repository, notifier });
+uc.doSomething(params); // carrega do repositório, aplica o domínio e grava
 ```
 
-### taskUseCases.js
-`makeTaskUseCases(ctx)` → `{ addTask, removeTask, updateTask, setTasks, getValidTasks }`
-- `addTask(fields)` — cria com `createTask`, atribui cor sequencial via `colorIndex`
-- `setTasks(tasks[])` — substitui toda a lista (chamado por `syncTasksFromDOM`)
+### playerUseCases.js
+`makePlayerUseCases({ getState, setState, repository, notifier, xpLedger? })` → `{ addXp, setName, setClass, setPath, completeOnboarding }`
+- Grava primeiro e só então aplica em memória (Regra #22): com falha de gravação, a tela nunca mostra XP, nome ou classe que não foram salvos.
+- `addXp(amount, entries?)` — `entries` são os eventos do livro-razão que compõem `amount` (`{ key, amount, source, date?, ref? }`, chaves de `xpKeys`). Com `xpLedger.isActive()` delega a `xpLedger.grant(entries)` (chave repetida não paga, `duplicate:true`); senão, o caminho antigo, idêntico ao de antes.
+- `setPath(path)` (O1, Regra #28) — grava só `focusPath`; caminho inválido → `false` sem gravar. `completeOnboarding({ path, playerClass })` (O1) — `focusPath`, `playerClass` e `hasChosenClass: true` numa única gravação; caminho ou classe inválidos (inclusive chaves herdadas) → `false` sem gravar. Os dois devolvem boolean, nunca passam pelo livro-razão e não mudam XP, nível nem nome.
 
-### routineUseCases.js
-`makeRoutineUseCases(ctx)` → `{ saveRoutineBlock, removeRoutineBlock }`
-- `saveRoutineBlock({ name, cat, start, end, days, editId })` → boolean — valida `t2m(start) < t2m(end)`, todos os dias se `days` vazio
+### xpLedgerUseCases.js (Etapa 5, Regra #24)
+`makeXpLedgerUseCases({ ledgerRepository, stateRepository, readStateText, getState, setState, readPaidSources, notifier, now?, newId })` → `{ boot, refresh, isActive, getStatus, grant, preview, confirm }`
+- `boot()` no `init()`: decide o modo (`pending` `initial`/`reconcile`, `active`, `blocked`); ativo → nível/XP do estado vêm do livro-razão, e uma cópia atrasada é regravada.
+- F5 (opção A): `pending`/`initial` sem nada a migrar (total 0, nenhuma mudança que peça revisão, nenhum marcador) → o boot cria o livro-razão pelo próprio `confirm` (`migration:initial` = 0, registro com `auto:true`), sem prévia. Só grava `xp_ledger_v1`; `sched_v2` não é tocado. Gravação recusada → segue `pending`. Qualquer outro caso continua pedindo a prévia.
+- `preview()` só lê: proposta (D14), marcadores novos, diferença e `fingerprint`. `confirm({ fingerprint, choice: 'adopt'|'keep', acknowledged, auto? })` → `{ ok:true, result }` | `{ ok:false, reason: 'not_pending'|'changed'|'invalid_choice'|'ack'|'save', inconsistent? }`.
+- `grant(entries)` relê o livro-razão a cada chamada; ordem livro-razão → cópia, com volta do livro-razão se a cópia falhar.
+- `readStateText` lê o texto bruto de `sched_v2` (para distinguir ausente de ilegível); `readPaidSources` devolve `{ habits: [{id, data}], books }`, lido só na prévia.
 
-### energyUseCases.js
-`makeEnergyUseCases(ctx)` → `{ addEnergySlot, removeEnergySlot, setEnergySlots }`
-- `removeEnergySlot` — recusa se `energy.length <= 1`
+### syncUseCases.js (Etapa 8, Regra #27)
+- `makeSyncUseCases({ store, local, server, tables?, newId, now?, pullLimit?, batchSize? })` → `{ rebuildOutbox, push, pull, sync, retryFailed, getStatus }`, todos assíncronos e em série (uma operação por vez). Portas: `local` (`listKeys/getRow/putRow/discard`), `store` (base, fila, conflitos, ajustes, cursor; `commit` atômico), `server` (`apply(ops)`, `pull(since, limit)`; lança sem rede).
+- `sync()` = envia, recebe, envia de novo (o que a mesclagem gerou). Sem rede devolve `{ ok:false, offline:true }` e a fila fica intacta.
+- Não é instanciado pelo `main.js` nesta etapa: o modo local não carrega o motor nem abre o IndexedDB.
 
-### configUseCases.js
-`makeConfigUseCases(ctx)` → `{ updateConfig, setCurrentStep }`
-- Merge parcial: `setState({ ...s, cfg: { ...s.cfg, ...fields } })`
-
-### scheduleUseCases.js
-`makeScheduleUseCases({ ...ctx, onGenerated? })` → `{ generate, discardSchedule }`
-- `generate()` — valida datas e tarefas válidas, chama `generateSchedule(domain)`, persiste, chama `onGenerated()` callback fornecido por `main.js`
-- `discardSchedule()` — limpa schedule, completions e schedGenerated
-
-### sessionUseCases.js
-`makeSessionUseCases({ ...ctx, timerDriver })` → `{ toggleSession, completeFromTimer, rescheduleSession, rescheduleAll, ensureXpLedger }`
-- `toggleSession(id)` — para timer se ativo, chama `nextSessionState`, auto-triggera `rescheduleSession` se ficou 'missed' (Regras #7, #8). Na transição para 'done' paga o XP da unidade (Regra #21) e devolve `{ saved, gained, pomoBonus, alreadyRewarded, didLevelUp, newLevel }`
-- `completeFromTimer(id)` — fim do Pomodoro: conclui e paga o que faltar da unidade (base e/ou bônus)
-- Conclusão + `xpAwarded` + XP do jogador vão numa **única** `repository.save()`; o estado em memória só muda se ela retornar `true` — falha avisa o erro e não deixa conclusão sem recompensa nem recompensa sem conclusão
-- `rescheduleSession(id)` — no máximo uma reposição por sessão (`reschedFromId`); `rescheduleAll()` ignora as que já têm reposição
-- `ensureXpLedger()` — migração única no boot para estados sem `xpAwarded` (`buildLegacyXpLedger`); idempotente
-
-### timerUseCases.js
-`makeTimerUseCases({ notifier, timerDriver, completeSession, onTick?, onPomoDone? })` → `{ startPomodoro, stopPomodoro }`
-- `onTick(sessionId, remaining)` injetado de `main.js` → atualiza DOM sem que o domínio saiba (Regra #10)
-- Timer único: `startPomodoro` para o timer anterior antes de iniciar novo
-- `onDone` interno: chama `completeSession(id)` (= `sessionUC.completeFromTimer`), notifica "Pomodoro concluído" só se gravou, e repassa o resultado a `onPomoDone(id, result)`
-
-### gradeUseCases.js
-`makeGradeUseCases(ctx)` → `{ addGrade, removeGrade }`
-- `addGrade` valida: `subject` não vazio, `value >= 0`, `value <= maxValue`, `date` presente
+### xpCompensation.js
+`compensateFailedXp({ repository, previous, notifier, undone })` — regrava o registro anterior quando o XP não foi salvo; se isso também falhar, avisa da inconsistência (Regra #22).
 
 ### bookUseCases.js
 `makeBookUseCases({ repository, playerUC, notifier })` → CRUD de livros + bônus de conclusão (Regra #12) + Estante da Meta Anual (Regra #14)
@@ -79,8 +60,10 @@ uc.doSomething(params); // modifica _state via setState, persiste via repository
 - `_load()` normaliza `reviews` via `asArray()` + descarta elementos `null` — mesma proteção de `bookUseCases.js` contra formato corrompido (BUG-02 da auditoria técnica)
 
 ### habitUseCases.js
-`makeHabitUseCases({ repository, config, playerUC, notifier })` → genérico, compartilhado por água/leitura/academia/creatina.
+`makeHabitUseCases({ repository, config, playerUC, notifier })` → `{ getData, addAmount, removeLog, claimReward, claimForDate, setGoal, setEnabled }`, genérico, compartilhado por água/leitura/academia/creatina.
+- `claimForDate(date)` (Etapa 2b) — conclui um hábito booleano num dia que já passou (Academia de um treino com recompensa pendente). Recusa hoje e o futuro. Dia já concluído não muda nada; senão lança 1 no próprio dia, marca o dia, recalcula a ofensiva pela sequência de dias concluídos e paga o bônus da ofensiva daquele dia, com a mesma gravação e compensação de `claimReward` (Regra #22). Nunca mexe no checkpoint de progresso.
 - `addAmount(amount, meta?)` — `meta.sourceBookId` é opcional (Regra #15); só o hábito "Leitura" o usa, via `main.js` (`bibAddPages`). Água/academia/creatina continuam chamando `addAmount(amount)` sem segundo argumento, comportamento idêntico ao de antes — o parâmetro nunca entra em `calcProgressXp`/`calcXpReward`.
+- Ofensiva (Etapa 6, Regra #25): `_load()` aplica `applyDerivedStreak` (dias concluídos, com o gravado como piso); `getData()` também devolve `streakAudit` (calculado × gravado, só leitura). `claimReward` não conta hoje duas vezes se o dia já estiver em `completedDates`.
 - `_load()` normaliza `logs` e `completedDates` via `asArray()` (`logs` também descarta elementos `null`) — formato corrompido em `localStorage` recupera pro estado vazio em vez de lançar exceção (BUG-02 da auditoria técnica)
 
 ### readingHistoryUseCases.js
@@ -100,7 +83,7 @@ uc.doSomething(params); // modifica _state via setState, persiste via repository
 - `planUC` é usado só pra leitura (`getPlans()`), pra checar se um exercício customizado está referenciado em alguma ficha antes de `removeExercise` — mesmo padrão unidirecional de `reviewUseCases` recebendo `bookUC`. `workoutPlanUseCases` nunca sabe que `exerciseUseCases` existe (sem dependência circular).
 - `getCatalog({ includeArchived })` = `[...DEFAULT_EXERCISE_CATALOG, ...custom]` — o catálogo seed nunca é lido de `repository`, só de `shared/constants.js`.
 - `editExercise`/`archiveExercise`/`unarchiveExercise`/`removeExercise` operam só sobre `data.custom` — um id de exercício do catálogo seed sempre retorna `{ success:false, reason:'notfound' }`, por construção (nunca está em `data.custom`).
-- `removeExercise` recusa com `reason:'in_use'` se o exercício estiver em alguma ficha; Etapa 2 (Diário de Treino) vai estender essa checagem pra sessões históricas também, antes de permitir exclusão definitiva.
+- `removeExercise` recusa com `reason:'in_use'` se o exercício estiver em alguma ficha. A checagem não olha as sessões: elas guardam o próprio retrato do exercício (Regra #18).
 - `_load()` normaliza `custom` via `asArray()` + descarta elementos `null` (mesma proteção do BUG-02).
 
 ### workoutSessionUseCases.js

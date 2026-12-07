@@ -1,10 +1,15 @@
 {
-  "name": "trabalho-laboradorio",
+  "name": "tempofoco",
   "version": "2.0.0",
-  "description": "Gerador Inteligente de Cronograma de Estudos",
+  "description": "App de produtividade gamificado: hábitos, leitura e treinos viram XP, níveis e ofensivas",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "serve": "npx serve .",
+    "serve:local": "node scripts/static-server.mjs",
+    "demo": "node scripts/demo.mjs",
     "test": "node tests/domain.test.js",
     "test:e2e": "node tests/e2e/run.mjs"
   },

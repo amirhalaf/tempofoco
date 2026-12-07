@@ -2,16 +2,18 @@
 // Único arquivo que conhece todas as camadas.
 // Responsabilidade: instanciar, injetar dependências e expor handlers globais.
 
-import { fmtD, raiseUidFloor, esc }       from './shared/index.js';
-import { calcTodayAmount }               from './domain/services/habitStreakCalculator.js';
+import { fmtD, raiseUidFloor, esc, newId } from './shared/index.js';
+import { calcTodayAmount, sessionHabitDate } from './domain/services/habitStreakCalculator.js';
 import { calcPagesToApply }              from './domain/services/bookProgressCalculator.js';
+import { validateManualAmount }          from './domain/services/manualAmountValidator.js';
 import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
-import { DEFAULT_ENERGY_SLOTS, createPlayer, PLAYER_CLASSES } from './domain/index.js';
+import { createPlayer, PLAYER_CLASSES } from './domain/index.js';
+import { resolveScope, scopedKey }      from './domain/services/storageScope.js';
+import { orderByPath, resolveFocusPath } from './domain/services/focusPath.js';
 
 import {
   createLocalStorageRepository,
   createDomNotifier,
-  createIntervalTimerDriver,
   createCalendarRepository,
   createHabitRepository,
   createBookRepository,
@@ -21,15 +23,15 @@ import {
   createWorkoutSessionRepository,
   createStorageFailureAlert,
   createTabOwnership,
+  readStorageSnapshot,
+  createXpLedgerRepository,
+  createAuthSession,
+  createCardioRepository,
 } from './adapters/driven/index.js';
 
 import {
-  makeTaskUseCases,
-  makeConfigUseCases,
-  makeScheduleUseCases,
-  makeSessionUseCases,
-  makeTimerUseCases,
   makePlayerUseCases,
+  makeXpLedgerUseCases,
   makeHabitUseCases,
   makeBookUseCases,
   makeReviewUseCases,
@@ -38,18 +40,16 @@ import {
   makeExerciseUseCases,
   makeWorkoutSessionUseCases,
   makeWorkoutProgressUseCases,
+  makeCardioUseCases,
 } from './application/index.js';
 
 import {
-  createModalController,
   createSidebarController,
-  createWizardController,
-  createTaskRenderer,
-  createConfigController,
-  createScheduleRenderer,
-  createSessionRenderer,
   createPlayerRenderer,
   createClassEmblemRenderer,
+  createOnboardingRenderer,
+  createPathSettingsRenderer,
+  createPathPersonalizer,
   installKeyboardActivation,
   createDiaryRenderer,
   createCalendarRenderer,
@@ -62,6 +62,9 @@ import {
   createWorkoutPlanController,
   createWorkoutSessionController,
   createWorkoutProgressController,
+  createBackupExporter,
+  createXpMigrationRenderer,
+  createCardioRenderer,
 } from './adapters/driving/ui/index.js';
 
 
@@ -69,16 +72,10 @@ import {
 
 let _currentView = 'dashboard';
 
+// Só o jogador. Campos antigos do cronograma que estejam em sched_v2 entram pelo
+// spread em init() e continuam sendo gravados como estão, sem ninguém os ler.
 let _state = {
-  tasks:          [],
-  routine:        [],           // default silencioso para o scheduleGenerator
-  energy:         [...DEFAULT_ENERGY_SLOTS], // idem
-  cfg:            { start: '', exam: '', sessionMins: 25, breakMins: 5, usePomodoro: true },
-  schedule:       [],
-  completions:    {},
-  schedGenerated: false,
-  currentStep:    1,
-  player:         createPlayer(),
+  player: createPlayer(),
 };
 
 const getState = () => _state;
@@ -91,14 +88,29 @@ const notifier    = createDomNotifier();
 // AUD-05: só a aba que tem o controle grava. canWrite() é o portão síncrono
 // de TODA gravação do app (repositórios, diário, tema).
 const tabOwnership = createTabOwnership();
+
+// Etapa 7 (Regra #26): espaço de nomes do armazenamento, escolhido no boot e
+// fixo até a página recarregar. Sem provedor de sessão (o app publicado nesta
+// etapa: sem autenticação, sem rede) o escopo é `local` e as chaves são as de
+// sempre. Com uma sessão de conta (só a flag de teste liga isto, ver
+// authSession.js), toda chave vira `acct:<id>:<chave>` — a conta nunca lê nem
+// grava chaves locais ou de outra conta. Sessão ilegível → `blocked`: nada é
+// resolvido e o app não abre (falha fechada, sem cair no modo local).
+const authSession  = createAuthSession();
+const storageScope = resolveScope(authSession);
+const keyFor       = (logicalKey) => scopedKey(storageScope, logicalKey);
+// Fecha as gravações deste escopo de vez (sessão trocada: a página recarrega).
+let _scopeOpen = storageScope.mode !== 'blocked';
+const canWrite = () => _scopeOpen && tabOwnership.canWrite();
+
 // AUD-06: todo repositório avisa (uma vez por operação) quando o navegador
 // recusa uma gravação — nenhuma falha de gravação fica silenciosa.
 const storage     = {
   onSaveError: createStorageFailureAlert(notifier).onSaveError,
-  canWrite:    tabOwnership.canWrite,
+  canWrite,
+  keyFor,
 };
 const repository  = createLocalStorageRepository(storage);
-const timer       = createIntervalTimerDriver();
 const calRepo     = createCalendarRepository(storage);
 const waterRepo    = createHabitRepository(HABIT_CONFIGS.water.storageKey, storage);
 const leituraRepo  = createHabitRepository(HABIT_CONFIGS.leitura.storageKey, storage);
@@ -109,15 +121,31 @@ const reviewRepo   = createReviewRepository(storage);
 const planRepo     = createWorkoutPlanRepository(storage);
 const exerciseRepo = createExerciseRepository(storage);
 const sessionRepo  = createWorkoutSessionRepository(storage);
+const xpLedgerRepo = createXpLedgerRepository(storage);
+const cardioRepo   = createCardioRepository(storage);
 
 
 // ── Use cases ─────────────────────────────────────────────────────────────────
 
-const ctx = { getState, setState, repository, notifier };
+// Livro-razão de XP (Etapa 5, Regra #24). Até a migração ser revisada e
+// confirmada em Configurações, o XP segue o caminho antigo (sched_v2). As
+// fontes de "já pago" (hábitos e livros) são lidas só na hora da prévia.
+const xpLedgerUC = makeXpLedgerUseCases({
+  ledgerRepository: xpLedgerRepo,
+  stateRepository:  repository,
+  readStateText: () => {
+    const snap = readStorageSnapshot(['sched_v2'], keyFor);
+    return snap.ok ? { ok: true, text: snap.raw.sched_v2 } : { ok: false };
+  },
+  getState, setState, notifier, newId,
+  readPaidSources: () => ({
+    habits: Object.entries(_habitUCMap).map(([id, uc]) => ({ id, data: uc.getData() })),
+    books:  bookUC.getBooks(),
+  }),
+});
 
-const taskUC     = makeTaskUseCases(ctx);
-const configUC   = makeConfigUseCases(ctx);
-const sessionUC  = makeSessionUseCases({ ...ctx, timerDriver: timer });
+const ctx = { getState, setState, repository, notifier, xpLedger: xpLedgerUC };
+
 const playerUC   = makePlayerUseCases(ctx);
 const waterUC    = makeHabitUseCases({ repository: waterRepo,    config: HABIT_CONFIGS.water,    playerUC, notifier });
 const leituraUC  = makeHabitUseCases({ repository: leituraRepo,  config: HABIT_CONFIGS.leitura,  playerUC, notifier });
@@ -143,50 +171,18 @@ const workoutSessionUC = makeWorkoutSessionUseCases({ repository: sessionRepo, p
 // Evolução (Regra #19) — só leitura, zero repositório próprio; deriva tudo
 // de workoutSessionUC (sessões finalizadas). Nunca lê/altera XP ou hábitos.
 const workoutProgressUC = makeWorkoutProgressUseCases({ sessionUC: workoutSessionUC, exerciseUC });
+// Cardio V1 — corridas e caminhadas (chave própria cardio_v1). Não recebe
+// playerUC nem hábitos: não concede XP e não marca hábito nenhum.
+const cardioUC = makeCardioUseCases({ repository: cardioRepo });
 
 
-// ── Renderers (instanciados antes dos use cases que precisam de callback) ─────
+// ── Renderers ───────────────────────────────────────────
 
-const modalCtrl   = createModalController();
 const sidebarCtrl = createSidebarController();
-const sessionRend = createSessionRenderer({ getState, timerDriver: timer });
-
-const timerUC = makeTimerUseCases({
-  ...ctx,
-  timerDriver: timer,
-  onTick: (sessionId, remaining) => {
-    sessionRend.updateTimerDisplay(sessionId, remaining);
-  },
-  completeSession: (sessionId) => sessionUC.completeFromTimer(sessionId),
-  onPomoDone: (_sessionId, result) => {
-    _showSessionReward(result);
-    schedRend.render();
-  },
-});
-
-const scheduleUC = makeScheduleUseCases({
-  ...ctx,
-  onGenerated: () => {
-    wizardCtrl.showSchedule();
-    _setTopChromeVisible(true);
-    schedRend.render();
-    playerRend.render();
-    _renderDiarySafely();
-    _setAsideVisible(true); // renderiza water e leitura se habilitados
-    sidebarCtrl.setActive('cronograma');
-  },
-});
-
-const taskRend    = createTaskRenderer({ getState, useCases: { taskUC } });
-const configCtrl  = createConfigController({ getState, useCases: { configUC } });
-const playerRend  = createPlayerRenderer({ getState, useCases: { playerUC } });
+const playerRend  = createPlayerRenderer({ getState, useCases: { playerUC }, onNameChange: () => _renderInicioGreeting() });
 const emblemRend  = createClassEmblemRenderer({ getState });
 // AUD-09: Enter/Espaço nos blocos compostos com role="button" (botões nativos já funcionam).
 installKeyboardActivation(document);
-const waterRend    = createWaterRenderer({ habitUC: waterUC, config: HABIT_CONFIGS.water });
-const leituraRend  = createLeituraRenderer({ habitUC: leituraUC, config: HABIT_CONFIGS.leitura, bookUC });
-const academiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia });
-const creatinhaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_CONFIGS.creatina });
 
 // Instâncias da tela Início (hub) — mesmos habitUC/config de sempre (Água e
 // Leitura), só um container diferente. Mesmo padrão já usado pra Saúde
@@ -199,6 +195,7 @@ const inicioLeituraRend = createLeituraRenderer({ habitUC: leituraUC, config: HA
 const saudeWaterRend    = createWaterRenderer({ habitUC: waterUC,     config: HABIT_CONFIGS.water,    containerId: 'saude-water-card'    });
 const saudeAcademiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia, containerId: 'saude-academia-card'  });
 const saudeCreatinaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_CONFIGS.creatina, containerId: 'saude-creatina-card'  });
+const saudeCardioRend   = createCardioRenderer({ cardioUC, notifier, containerId: 'saude-cardio' });
 const readingVC    = createReadingViewController({ bookUC, habitUC: leituraUC, habitConfig: HABIT_CONFIGS.leitura, reviewUC, readingHistoryUC });
 
 // workoutPlanVC é dono da casca de abas da Musculação e precisa de
@@ -218,23 +215,27 @@ const workoutProgressVC = createWorkoutProgressController({
 });
 workoutPlanVC = createWorkoutPlanController({ planUC, exerciseUC, sessionVC: workoutSessionVC, progressVC: workoutProgressVC });
 
+// O4 — personalização visual pelo caminho de desenvolvimento (só ordem e
+// destaque; nada é gravado nem escondido). Equilíbrio/sem caminho = ordem atual.
+const pathPersonalizer = createPathPersonalizer({ getState });
+
 const missionsRend = createMissionsRenderer({
-  habitSources: () => [
+  habitSources: () => orderByPath([
     { config: HABIT_CONFIGS.water,    habitUC: waterUC    },
     { config: HABIT_CONFIGS.leitura,  habitUC: leituraUC  },
     { config: HABIT_CONFIGS.academia, habitUC: academiaUC },
     { config: HABIT_CONFIGS.creatina, habitUC: creatinhaUC },
-  ].filter(({ habitUC }) => habitUC.getData().enabled),
+  ].filter(({ habitUC }) => habitUC.getData().enabled), resolveFocusPath(getState().player), (s) => s.config.id),
   annualSources: () => [
     bookUC.getAnnualStats(),
   ],
+  isPriority: (habitId) => pathPersonalizer.priorities().includes(habitId),
 });
 
-const diaryRend = createDiaryRenderer({ canWrite: tabOwnership.canWrite });
-// Defensivo: diaryRend.render() não deve conseguir travar a transição
-// wizard->cronograma (nem a inicialização) caso algo inesperado aconteça
-// aqui — mesmo com diary_v1 já endurecido contra formato corrompido,
-// mais vale perder só o widget do diário do que travar a navegação.
+const diaryRend = createDiaryRenderer({ canWrite, keyFor });
+// Defensivo: as Anotações não devem conseguir travar a navegação caso algo
+// inesperado aconteça aqui — mesmo com diary_v1 já endurecido contra formato
+// corrompido, mais vale perder só a lista do que travar a tela.
 function _renderDiarySafely() {
   try { diaryRend.render(); } catch { /* ver comentário acima */ }
 }
@@ -263,70 +264,18 @@ const calViewController = createCalendarViewController({
   },
 });
 
-const schedRend = createScheduleRenderer({
-  getState,
-  timerDriver: timer,
-  sessionRenderer: sessionRend,
-});
+// ── Helpers de visibilidade ───────────────────────────────
 
-const wizardCtrl = createWizardController({
-  getState,
-  useCases:  { configUC, taskUC },
-  notifier,
-  onStepRenderers: {
-    // AUD-03: a etapa 1 sempre redesenha a lista de tarefas salvas. Antes lê
-    // o que estiver digitado nas linhas atuais, para não perder edições.
-    1: () => { taskRend.syncTasksFromDOM(); taskRend.render(); },
-    2: () => { configCtrl.syncForm(); _syncHabitToggles(); },
-  },
-  taskRenderer: taskRend,
-});
-
-
-// ── Registro centralizado de hábitos (aside cards) ────────────────────────────
-// Adicionar um hábito novo = uma linha neste array.
-
-const _habitEntries = [
-  { cardId: 'water-card',    uc: waterUC,     rend: waterRend     },
-  { cardId: 'leitura-card',  uc: leituraUC,   rend: leituraRend   },
-  { cardId: 'academia-card', uc: academiaUC,  rend: academiaRend  },
-  { cardId: 'creatina-card', uc: creatinhaUC, rend: creatinhaRend },
-];
-
-// ── Helpers de visibilidade ───────────────────────────────────────────────────
-
-function _setAsideVisible(show) {
-  const el       = document.getElementById('sched-aside');
-  const tab      = document.getElementById('aside-tab');
-  const backdrop = document.getElementById('aside-backdrop');
-  if (el) el.style.display = show ? 'flex' : 'none';
-  if (tab) tab.style.display = show ? 'flex' : 'none';
-  if (!show) {
-    if (el) el.classList.remove('aside-open');
-    if (backdrop) backdrop.style.display = 'none';
-  }
-  // Cada card aparece somente se o aside estiver visível E o hábito ativo
-  _habitEntries.forEach(({ cardId, uc, rend }) => {
-    const card    = document.getElementById(cardId);
-    const enabled = uc.getData().enabled;
-    if (card) card.style.display = (show && enabled) ? '' : 'none';
-    if (show && enabled) rend.render();
-  });
-}
-
-function _setTopChromeVisible(show) {
-  // header/.steps são exclusivos da página Cronograma/Config agora (o hub do
-  // Início tem seu próprio título, dentro de #inicio-view).
+// O cabeçalho do TempoFoco só aparece em Configurações (o Início tem o próprio).
+function _setHeaderVisible(show) {
   const header = document.querySelector('.wrap > header');
-  const steps  = document.querySelector('.steps');
   if (header) header.style.display = show ? '' : 'none';
-  if (steps)  steps.style.display  = show ? '' : 'none';
 }
 
 // ── Início (hub) ──────────────────────────────────────────────────────────
-// Água e Leitura reaproveitam waterUC/leituraUC (mesma fonte de dados do
-// Cronograma/Saúde) — só a superfície de renderização é nova. Mesmo padrão
-// já usado por saudeWaterRend/saudeAcademiaRend/saudeCreatinaRend.
+// Água e Leitura reaproveitam waterUC/leituraUC (mesma fonte de dados da
+// Saúde) — só a superfície de renderização muda. Mesmo padrão de
+// saudeWaterRend/saudeAcademiaRend/saudeCreatinaRend.
 function _renderInicioHabits() {
   [
     { cardId: 'inicio-water-card',   uc: waterUC,   rend: inicioWaterRend   },
@@ -337,10 +286,10 @@ function _renderInicioHabits() {
     if (card) card.style.display = enabled ? '' : 'none';
     if (enabled) rend.render();
   });
+  pathPersonalizer.applyInicio();   // O4: ordem/destaque pelo caminho e selo/convite
 }
 /**
- * Estatísticas do hub — 4 números reais, sem depender do cronograma (removido
- * do Início numa etapa anterior) e sem inventar métricas novas:
+ * Estatísticas do hub — 4 números reais, sem inventar métricas novas:
  *   Nível/XP      — getState().player, mesma fonte do player-card/Perfil.
  *   Hábitos hoje  — X/Y hábitos ATIVOS com a meta diária já batida hoje
  *                   (calcTodayAmount >= goalAmount), mesmo cálculo que
@@ -372,12 +321,12 @@ function _renderInicioStats() {
   el.innerHTML = `
     <div class="inicio-stat-card">
       <div class="inicio-stat-icon">⭐</div>
-      <div class="inicio-stat-value">${player.level}</div>
+      <div class="inicio-stat-value">${esc(player.level)}</div>
       <div class="inicio-stat-label">Nível</div>
     </div>
     <div class="inicio-stat-card">
       <div class="inicio-stat-icon">✨</div>
-      <div class="inicio-stat-value">${player.xp}<span class="inicio-stat-value-sub">&thinsp;/&thinsp;${xpNeed}</span></div>
+      <div class="inicio-stat-value">${esc(player.xp)}<span class="inicio-stat-value-sub">&thinsp;/&thinsp;${xpNeed}</span></div>
       <div class="inicio-stat-label">XP</div>
     </div>
     <div class="inicio-stat-card">
@@ -415,6 +364,7 @@ function _renderInicioGreeting() {
 
 function _renderInicioHub() {
   playerRend.render();
+  xpMigrationRend.renderBanner();
   _renderInicioGreeting();
   _renderInicioHabits();
   _renderInicioStats();
@@ -431,6 +381,9 @@ function _renderSaudeView() {
     if (card) card.style.display = enabled ? '' : 'none';
     if (enabled) rend.render();
   });
+  // Cardio V1: seção própria abaixo dos cards de hábito (não é hábito: não
+  // some quando um hábito é desativado). Só lê; o formulário não é refeito.
+  saudeCardioRend.render();
 }
 
 function _renderSaudeIfActive() {
@@ -439,8 +392,7 @@ function _renderSaudeIfActive() {
 
 // Oculta todas as views principais antes de mostrar a nova
 function _hideAllViews() {
-  document.getElementById('wizard').classList.add('hidden');
-  ['inicio-view', 'sched-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'musculacao-view', 'perfil-view'].forEach(id => {
+  ['inicio-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'musculacao-view', 'perfil-view', 'notes-view', 'config-view'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
   });
@@ -461,9 +413,9 @@ function _renderPerfilView() {
 
   function _streakCell(icon, label, streak, best) {
     return `<div>
-      <div style="font-size:1.5rem;font-weight:800">${icon} ${streak ?? 0}</div>
+      <div style="font-size:1.5rem;font-weight:800">${icon} ${esc(streak ?? 0)}</div>
       <div style="font-size:.73rem;color:var(--muted)">${label} — atual</div>
-      <div style="font-size:.7rem;color:var(--muted)">🏆 ${best ?? 0} dias (recorde)</div>
+      <div style="font-size:.7rem;color:var(--muted)">🏆 ${esc(best ?? 0)} dias (recorde)</div>
     </div>`;
   }
 
@@ -474,7 +426,7 @@ function _renderPerfilView() {
         <div class="ctitle" style="margin-bottom:10px">${PLAYER_CLASSES[p.playerClass]?.icon || '⚔️'} ${esc(p.name || 'Aventureiro')}</div>
         <div style="font-size:.8rem;color:var(--muted);margin-bottom:10px">${PLAYER_CLASSES[p.playerClass]?.label || 'Classe não escolhida'}</div>
         <div style="display:flex;justify-content:space-between;font-size:.78rem;color:var(--muted);margin-bottom:5px">
-          <span>Nível ${p.level}</span><span>${p.xp} / ${xpNeed} XP</span>
+          <span>Nível ${esc(p.level)}</span><span>${esc(p.xp)} / ${xpNeed} XP</span>
         </div>
         <div class="player-xp-track" style="margin-bottom:14px">
           <div class="player-xp-fill" style="width:${Math.round(pct*100)}%"></div>
@@ -492,7 +444,7 @@ function _renderPerfilView() {
       </div>
       <div class="card">
         <div class="ctitle">📚 Biblioteca ${stats.year}</div>
-        <div style="font-size:1.5rem;font-weight:800;margin:8px 0">${stats.completed} / ${stats.goal} livros</div>
+        <div style="font-size:1.5rem;font-weight:800;margin:8px 0">${stats.completed} / ${esc(stats.goal)} livros</div>
         <div class="wh-progress-bar" style="margin-bottom:8px">
           <div class="wh-progress-fill" style="width:${Math.round(Math.min(stats.completed/stats.goal,1)*100)}%;background:var(--success)"></div>
         </div>
@@ -515,126 +467,63 @@ window.navTo = (view) => {
   // Largura própria do hub (até 1400px) só quando o Início está ativo —
   // classe aplicada em .wrap, sem tocar a regra base usada pelas demais páginas.
   document.querySelector('.wrap')?.classList.toggle('wrap--inicio', view === 'dashboard');
-  const s = getState();
 
   switch (view) {
     case 'dashboard':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       document.getElementById('inicio-view').style.display = 'block';
       _renderInicioHub();
       break;
 
-    case 'cronograma':
-      _setTopChromeVisible(true);
-      if (s.schedGenerated && s.schedule.length > 0) {
-        wizardCtrl.showSchedule(); schedRend.render();
-        // Diário de Estudos antes só renderizava no boot (schedule já
-        // existente) ou ao gerar um cronograma novo (onGenerated) — nunca ao
-        // simplesmente navegar de volta pro Cronograma. Agora que o boot
-        // sempre pousa no Início, isso deixaria o Diário em branco pra quem
-        // já tinha um cronograma salvo até gerar um novo. Chamar aqui
-        // também cobre a navegação normal.
-        _renderDiarySafely();
-        _setAsideVisible(true);
-      } else {
-        wizardCtrl.showWizard(s.currentStep || 1); taskRend.render(); _setAsideVisible(false);
-      }
-      break;
-
     case 'calendario':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       calViewController.showView();
-      _setAsideVisible(false);
       break;
 
     case 'missoes':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       missionsRend.showView();
-      _setAsideVisible(false);
       break;
 
     case 'saude':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       document.getElementById('saude-view').style.display = 'block';
       _renderSaudeView();
-      _setAsideVisible(false);
       break;
 
     case 'biblioteca':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       readingVC.showView();
-      _setAsideVisible(false);
       break;
 
     case 'musculacao':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       workoutPlanVC.showView();
-      _setAsideVisible(false);
       break;
 
     case 'perfil':
-      _setTopChromeVisible(false);
+      _setHeaderVisible(false);
       _renderPerfilView();
       document.getElementById('perfil-view').style.display = 'block';
-      _setAsideVisible(false);
+      break;
+
+    case 'anotacoes':
+      _setHeaderVisible(false);
+      document.getElementById('notes-view').style.display = 'block';
+      _renderDiarySafely();
       break;
 
     case 'config':
-      _setTopChromeVisible(true);
-      wizardCtrl.showWizard(2);
-      _setAsideVisible(false);
+      _setHeaderVisible(true);
+      document.getElementById('config-view').style.display = 'block';
+      _syncHabitToggles();   // o hábito pode ter sido ligado/desligado em outra tela
+      pathSettingsRend.open();
+      xpMigrationRend.renderBox();
       break;
   }
 };
 
-// Aside drawer
-window.toggleAside = () => {
-  const aside    = document.getElementById('sched-aside');
-  const backdrop = document.getElementById('aside-backdrop');
-  if (!aside) return;
-  const isOpen = aside.classList.toggle('aside-open');
-  if (backdrop) backdrop.style.display = isOpen ? 'block' : 'none';
-};
-
-// Wizard navigation
-window.goStep = (n) => wizardCtrl.goStep(n);
-
-// Abre o cronograma já gerado, só exibindo — não regenera nem altera nada.
-window.openSchedule = () => navTo('cronograma');
-
-window.editSched = () => {
-  scheduleUC.discardSchedule();
-  _setTopChromeVisible(true);
-  _hideAllViews();
-  wizardCtrl.showWizard(1);
-  taskRend.render();
-  _setAsideVisible(false);
-  sidebarCtrl.setActive('cronograma');
-};
-
-// Tarefas
-// Adicionar/remover redesenha a lista: lê antes as edições em andamento das
-// outras linhas para não perdê-las (AUD-03).
-window.addTask     = (name, priority, difficulty, hours, stages) => {
-  taskRend.syncTasksFromDOM();
-  taskUC.addTask({ name, priority, difficulty, hours, stages });
-  taskRend.render();
-};
-window.removeTask  = (id) => { taskRend.syncTasksFromDOM(); taskUC.removeTask(id); taskRend.render(); };
-window.toggleStage = (el) => {
-  el.classList.toggle('on'); el.classList.toggle('off');
-  el.setAttribute('aria-pressed', String(el.classList.contains('on')));   // AUD-09
-};
-
 // Configurações
-window.updateSesDur   = () => configCtrl.updateSesDur();
-window.togglePomodoro = () => {
-  const el  = document.getElementById('cfg-use-pomo');
-  const set = document.getElementById('pomo-settings');
-  if (set) set.style.display = el.checked ? '' : 'none';
-  configUC.updateConfig({ usePomodoro: el.checked });
-};
-
 function _syncHabitToggles() {
   const ids = { water: waterUC, leitura: leituraUC, academia: academiaUC, creatina: creatinhaUC };
   Object.entries(ids).forEach(([id, uc]) => {
@@ -656,51 +545,24 @@ window.toggleLeituraEnabled = (e) => _toggleHabitEnabled(leituraUC,  e);
 window.toggleAcademiaEnabled = (e) => _toggleHabitEnabled(academiaUC, e);
 window.toggleCreatinaEnabled = (e) => _toggleHabitEnabled(creatinhaUC, e);
 
-// Cronograma
-window.generate = () => {
-  taskRend.syncTasksFromDOM();
-  configUC.updateConfig(configCtrl.readForm());
-  const s = getState();
-  if (s.schedGenerated) { modalCtrl.openModal(); } else { scheduleUC.generate(); }
-};
-window.doGenerate    = ()  => { modalCtrl.closeModal(); scheduleUC.generate(); };
-window.closeModal    = ()  => modalCtrl.closeModal();
-window.collapseAll   = ()  => modalCtrl.collapseAll();
-window.expandAll     = ()  => modalCtrl.expandAll();
-window.toggleDay     = (h) => modalCtrl.toggleDay(h);
-window.rescheduleAll = ()  => { sessionUC.rescheduleAll(); schedRend.render(); };
-
-// Sessões
-window.toggleSession = (id) => {
-  _showSessionReward(sessionUC.toggleSession(id));
-  schedRend.render();
-};
-
-// Feedback da conclusão de sessão (AUD-02). O aviso de "XP já recebido" só
-// aparece quando a sessão acabou de ser concluída e nada foi pago agora.
-function _showSessionReward(result) {
-  playerRend.render();
-  if (!result?.saved) return;
-  if (result.gained > 0) playerRend.showXpFeedback(result);
-  if (result.alreadyRewarded) notifier.notify('Sessão concluída — o XP desta etapa já tinha sido recebido.', 'ok');
-}
-window.rescheduleSession = (id)       => { sessionUC.rescheduleSession(id); schedRend.render(); };
-window.startPomodoro     = (id, mins) => timerUC.startPomodoro(id, mins);
-window.stopPomodoro      = ()         => {
-  const prevId = timerUC.stopPomodoro();
-  if (prevId) {
-    const s     = getState();
-    let durMins = s.cfg.sessionMins || 25;
-    s.schedule.forEach(day =>
-      day.sessions.forEach(ses => { if (ses.id === prevId) durMins = ses.sessionMins || durMins; })
-    );
-    sessionRend.resetTimerDisplay(prevId, durMins);
-  }
-};
-
 // Jogador / Classe
-window.openClassPicker  = () => { document.getElementById('class-picker-modal').style.display = 'flex'; };
-window.closeClassPicker = () => { document.getElementById('class-picker-modal').style.display = ''; };
+// F2: na troca de classe dá para desistir (Cancelar, Esc ou clique fora) e a
+// classe atual fica como está. Na primeira escolha (sem classe ainda) o seletor
+// continua obrigatório: sem Cancelar, e Esc/clique fora não fazem nada.
+const _classPickerEl = () => document.getElementById('class-picker-modal');
+const _classPickerOpen = () => _classPickerEl()?.style.display === 'flex';
+const _canCancelClassPicker = () => getState().player.hasChosenClass === true;
+window.openClassPicker  = () => {
+  const cancel = document.getElementById('class-picker-cancel');
+  if (cancel) cancel.hidden = !_canCancelClassPicker();
+  _classPickerEl().style.display = 'flex';
+};
+window.closeClassPicker = () => { _classPickerEl().style.display = ''; };
+const _dismissClassPicker = () => {
+  if (_classPickerOpen() && _canCancelClassPicker()) window.closeClassPicker();
+};
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') _dismissClassPicker(); });
+_classPickerEl()?.addEventListener('click', (e) => { if (e.target === e.currentTarget) _dismissClassPicker(); });
 // Se a classe não for gravada (AUD-06), nada muda na tela e o aviso de erro
 // aparece. O seletor fecha mesmo assim: ele não tem botão de fechar, e com o
 // armazenamento bloqueado (AUD-07) prenderia a pessoa. Sem classe gravada, ele
@@ -711,7 +573,26 @@ window.selectClass      = (cls) => {
   window.closeClassPicker();
 };
 
-// Diário de Estudos
+// Onboarding RPG (O2): primeiro acesso = introdução → caminho → classe. Grava
+// caminho e classe juntos (completeOnboarding). Obrigatório: sem fechar, e Esc
+// ou clique fora não fazem nada. Se a gravação falhar, o aviso de erro aparece,
+// nada é aplicado e o modal fecha (não prende); ele volta no próximo carregamento.
+const onboardingRend = createOnboardingRenderer({
+  useCases:   { playerUC },
+  onComplete: () => { playerRend.render(); emblemRend.render(); pathPersonalizer.applyInicio(); },
+});
+window.onbStart      = ()    => onboardingRend.start();
+window.onbChoosePath  = (id)  => onboardingRend.choosePath(id);
+window.onbBack        = ()    => onboardingRend.back();
+window.onbChooseClass = (cls) => onboardingRend.chooseClass(cls);
+
+// Caminho de desenvolvimento em Configurações (O3): troca livre via setPath;
+// só muda player.focusPath. Falha ao gravar → aviso de erro e a seleção antiga
+// continua marcada (a seção é redesenhada a partir do estado).
+const pathSettingsRend = createPathSettingsRenderer({ getState, useCases: { playerUC } });
+window.choosePathSetting = (id) => pathSettingsRend.choose(id);
+
+// Anotações
 window.diaryAdd        = () => { const ta = document.getElementById('diary-input'); diaryRend.addEntry(ta?.value || ''); if (ta) ta.value = ''; };
 window.diaryDelete     = (id) => diaryRend.deleteEntry(id);
 window.diaryEdit       = (id) => diaryRend.startEdit(id);
@@ -741,11 +622,9 @@ window.calVSaveForm   = ()     => {
 window.calVDelete = (id) => calViewController.deleteEvent(id);
 
 // ── Configurações do card de Água ─────────────────────────────────────────────
-// Roteado por _currentView: saúde usa saudeWaterRend, Início usa inicioWaterRend, Cronograma usa waterRend
+// Roteado por _currentView: o cartão só existe na Saúde e no Início.
 function _activeWaterRend() {
-  if (_currentView === 'saude')     return saudeWaterRend;
-  if (_currentView === 'dashboard') return inicioWaterRend;
-  return waterRend;
+  return _currentView === 'saude' ? saudeWaterRend : inicioWaterRend;
 }
 window.waterOpenSettings  = () => _activeWaterRend().openSettings();
 window.waterCloseSettings = () => _activeWaterRend().closeSettings();
@@ -768,7 +647,6 @@ window.missionClaim = (habitId) => {
   if (!uc) return;
   const { success, xpResult } = uc.claimReward();
   missionsRend.render();
-  _habitEntries.forEach(({ rend }) => rend.render());
   _renderSaudeIfActive();
   _renderInicioHabitsIfActive();
   if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
@@ -792,12 +670,10 @@ window.habitClaim = (habitId) => {
     const data = uc.getData();
     const todayAmt = calcTodayAmount(data.logs, fmtD(new Date()));
     if (todayAmt < data.goalAmount && uc.addAmount(1).saved === false) {
-      _habitEntries.forEach(({ rend }) => rend.render());
       return;                                // nada gravado: não tenta resgatar (AUD-06)
     }
   }
   const { success, xpResult } = uc.claimReward();
-  _habitEntries.forEach(({ rend }) => rend.render());
   _renderSaudeIfActive();
   _renderInicioHabitsIfActive();
   const mv = document.getElementById('missions-view');
@@ -810,7 +686,6 @@ window.habitAdd = (habitId, amount) => {
   const uc = _habitUCMap[habitId];
   if (!uc) return;
   uc.addAmount(amount);
-  _habitEntries.find(e => e.cardId === `${habitId}-card`)?.rend.render();
   _renderSaudeIfActive();
   _renderInicioHabitsIfActive();
   const mv = document.getElementById('missions-view');
@@ -825,22 +700,43 @@ window.habitAddManual = (habitId) => {
   if (input) input.value = '';
 };
 
+// F4: registro digitado à mão (água e leitura). Valor inválido → aviso, nada
+// é gravado nem redesenhado, e o que foi digitado fica no campo para corrigir.
+function _readManualAmount(input, cfg) {
+  const r = validateManualAmount(input?.value ?? '', {
+    max: cfg.manualMax, unit: cfg.manualUnit, badInput: input?.validity?.badInput === true,
+  });
+  if (!r.ok) {
+    notifier.notify(r.message, 'err');
+    input?.setAttribute('aria-invalid', 'true');
+    input?.focus();
+    return null;
+  }
+  input?.removeAttribute('aria-invalid');
+  return r.value;
+}
+
+// ── Cardio V1 (Saúde) ─────────────────────────────────────────────────────────
+window.cardioSubmit = () => { saudeCardioRend.submit(); };
+window.cardioEdit = (id) => { saudeCardioRend.startEdit(id); };
+window.cardioCancelEdit = () => { saudeCardioRend.cancelEdit(); };
+window.cardioDelete = (id) => { saudeCardioRend.remove(id); };
+window.cardioFilter = (type) => { saudeCardioRend.setFilter(type); };
+
 // ── Ofensiva da Água ──────────────────────────────────────────────────────────
-window.waterAdd = (amount) => { waterUC.addAmount(amount); waterRend.render(); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
-window.waterAddManual = () => {
-  const input = document.getElementById('water-custom-amt');
-  const amount = parseInt(input?.value, 10);
-  if (!amount || amount <= 0) return;
+window.waterAdd = (amount) => { waterUC.addAmount(amount); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
+window.waterAddManual = (inputId) => {
+  const input = document.getElementById(inputId);
+  const amount = _readManualAmount(input, HABIT_CONFIGS.water);
+  if (amount === null) return;
   waterUC.addAmount(amount);
   if (input) input.value = '';
-  waterRend.render();
   _renderSaudeIfActive();
   _renderInicioHabitsIfActive();
 };
-window.waterRemoveLog = (id) => { waterUC.removeLog(id); waterRend.render(); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
+window.waterRemoveLog = (id) => { waterUC.removeLog(id); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
 window.waterClaim = () => {
   const { success, xpResult } = waterUC.claimReward();
-  waterRend.render();
   _renderSaudeIfActive();
   _renderInicioHabitsIfActive();
   if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
@@ -849,7 +745,6 @@ window.waterClaim = () => {
 // ── Ofensiva de Leitura ───────────────────────────────────────────────────────
 window.leituraAdd = (amount) => {
   leituraUC.addAmount(amount);
-  leituraRend.render();
   _renderInicioHabitsIfActive();
   // Também atualiza missões se estiver visível
   const mv = document.getElementById('missions-view');
@@ -857,16 +752,14 @@ window.leituraAdd = (amount) => {
 };
 window.leituraAddManual = () => {
   const input  = document.getElementById('leitura-custom-amt');
-  const amount = parseInt(input?.value, 10);
-  if (!amount || amount <= 0) return;
+  const amount = _readManualAmount(input, HABIT_CONFIGS.leitura);
+  if (amount === null) return;
   leituraUC.addAmount(amount);
   if (input) input.value = '';
-  leituraRend.render();
   _renderInicioHabitsIfActive();
 };
 window.leituraClaim = () => {
   const { success, xpResult } = leituraUC.claimReward();
-  leituraRend.render();
   _renderInicioHabitsIfActive();
   if (success) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
 };
@@ -885,7 +778,6 @@ window.bibSaveBook    = () => {
     return;
   }
   if (saved === null) return;   // gravação falhou: o aviso já apareceu e o formulário continua aberto
-  leituraRend.render(); // "livro atual" na aside pode ter mudado
 };
 window.bibEditBook  = (id) => readingVC.openEditForm(id);
 window.bibCancelEdit = () => readingVC.cancelEdit();
@@ -895,18 +787,15 @@ window.bibSaveEdit  = (id) => {
   const author   = document.getElementById(`bib-edit-author-${id}`)?.value || '';
   const coverUrl = document.getElementById(`bib-edit-cover-${id}`)?.value  || '';
   readingVC.saveEdit(id, title, pages, author, coverUrl);
-  leituraRend.render(); // título/progresso do "livro atual" pode ter mudado
 };
 window.bibRemoveBook = (id) => {
   if (confirm('Remover este livro? As resenhas desse livro também serão excluídas.')) {
     readingVC.removeBook(id);
     reviewUC.removeReviewsForBook(id); // exclusão em cascata (Regra #13)
-    leituraRend.render(); // livro removido pode ter sido o "livro atual" exibido
   }
 };
 window.bibReopenBook = (id) => {
   readingVC.reopenBook(id);
-  leituraRend.render();
 };
 
 // Busca, filtro, ordenação e alternância grade/lista da estante
@@ -983,7 +872,6 @@ window.bibAddPages = (bookId, pages) => {
   if (saved !== false && realPages > 0) {
     leituraUC.addAmount(realPages, { sourceBookId: bookId, silent: bonusAwarded });
   }
-  leituraRend.render();
   readingVC.render();
   _renderInicioHabitsIfActive();
   // bonusAwarded: bônus de conclusão (+100 XP, uma vez por livro) já foi
@@ -994,7 +882,6 @@ window.bibAddPages = (bookId, pages) => {
 // Troca manual de status (quero_ler | reading | done | abandonado)
 window.bibSetStatus = (bookId, status) => {
   const { bonusAwarded, xpResult } = bookUC.setStatus(bookId, status);
-  leituraRend.render();
   readingVC.render();
   if (bonusAwarded) { playerRend.render(); playerRend.showXpFeedback(xpResult); }
 };
@@ -1006,8 +893,8 @@ window.bibSetRating = (bookId, stars) => {
 };
 window.bibAddPagesManual = (bookId) => {
   const input = document.getElementById(`bib-pages-${bookId}`);
-  const pages = parseInt(input?.value, 10);
-  if (!pages || pages <= 0) return;
+  const pages = _readManualAmount(input, HABIT_CONFIGS.leitura);
+  if (pages === null) return;
   window.bibAddPages(bookId, pages);
   if (input) input.value = '';
 };
@@ -1018,7 +905,6 @@ window.bibSaveDailySettings  = () => {
   const goal    = parseInt(document.getElementById('bib-daily-goal')?.value, 10);
   const enabled = document.getElementById('bib-daily-enabled')?.checked ?? true;
   readingVC.saveDailySettings(goal, enabled);
-  leituraRend.render();
   _renderInicioHabitsIfActive();
   const mv = document.getElementById('missions-view');
   if (mv && mv.style.display !== 'none') missionsRend.render();
@@ -1121,9 +1007,11 @@ window.mscAddSet = (sessionId, exerciseId, entryIdx) => {
   const load = document.getElementById(`msc-set-new-load-${entryIdx}`)?.value;
   const unit = document.getElementById(`msc-set-new-unit-${entryIdx}`)?.value;
   const reps = document.getElementById(`msc-set-new-reps-${entryIdx}`)?.value;
+  const hasLoad = load !== undefined && load !== '';
   const result = workoutSessionVC.addSet(sessionId, exerciseId, {
-    load: load === undefined || load === '' ? null : parseFloat(load),
-    loadUnit: unit || null,
+    load: hasLoad ? parseFloat(load) : null,
+    // A unidade vem pré-preenchida (F1); série sem carga continua sem unidade.
+    loadUnit: hasLoad ? (unit || null) : null,
     reps: parseInt(reps, 10),
   });
   if (!result.success) notifier.notify(_sessionErrorMessage(result.reason), 'err');
@@ -1189,12 +1077,21 @@ window.mscDiscardSession = (id) => {
  * Checar a quantidade real em vez disso torna a operação completa
  * (addAmount + claimReward) idempotente pra qualquer número de
  * retentativas no mesmo dia — não só a concessão de XP.
- * Não precisa tocar habitUseCases.js/xpCalculator.js/habitStreakCalculator.js:
- * calcTodayAmount já é importado e goalAmount já vem pronto em getData().
+ *
+ * Etapa 2b (AUD-17): a Academia vale para o DIA DA SESSÃO, não para o dia em
+ * que a recompensa é processada. Antes, a recuperação no boot creditava em
+ * "hoje" um treino de outro dia: o dia real ficava sem registro, hoje
+ * aparecia concluído sem treino e a ofensiva via um buraco. Treino de hoje
+ * segue o caminho de sempre (addAmount + claimReward); de um dia passado vai
+ * por claimForDate. Data da sessão ausente, inválida ou futura → hoje.
+ * @param {{ date?: string }} session
  */
-function _claimAcademiaForSession() {
+function _claimAcademiaForSession(session) {
+  const today = fmtD(new Date());
+  const date  = sessionHabitDate(session?.date, today);
+  if (date !== today) return academiaUC.claimForDate(date);
   const data = academiaUC.getData();
-  const todayAmt = calcTodayAmount(data.logs, fmtD(new Date()));
+  const todayAmt = calcTodayAmount(data.logs, today);
   if (todayAmt < data.goalAmount && academiaUC.addAmount(1).saved === false) {
     return { success: false, saved: false };
   }
@@ -1224,9 +1121,10 @@ function _recoverPendingAcademiaRewards() {
 
   let anyXpGranted = false;
   let lastXpResult = null;
-  pending.forEach(({ id }) => {
+  pending.forEach((session) => {
+    const { id } = session;
     try {
-      const { success, xpResult, saved } = _claimAcademiaForSession();
+      const { success, xpResult, saved } = _claimAcademiaForSession(session);
       // AUD-06: gravação recusada → continua pendente (tenta de novo no próximo boot).
       if (saved === false) return;
       workoutSessionUC.markHabitSynced(id);
@@ -1249,7 +1147,7 @@ window.mscFinishSession = (id) => {
 
   if (result.needsHabitSync) {
     try {
-      const { success, xpResult, saved } = _claimAcademiaForSession();
+      const { success, xpResult, saved } = _claimAcademiaForSession(result.session);
       // AUD-06: se a gravação foi recusada, o treino fica pendente de
       // sincronização (recuperado no próximo boot) em vez de perder a recompensa.
       if (saved === false) {
@@ -1310,6 +1208,23 @@ window.toggleTheme = function () {
   _saveThemePref(next);
 };
 
+// Etapa 3 — backup local em JSON (só exportação; tudo no aparelho, sem rede).
+// Etapa 7: o backup lê as chaves do escopo da página (numa conta, só as dela).
+const backupExporter = createBackupExporter({ readSnapshot: (keys) => readStorageSnapshot(keys, keyFor), notifier });
+window.exportBackup = () => backupExporter.exportBackup();
+
+// ── Livro-razão de XP: prévia e confirmação da migração (Etapa 5, D14) ──────
+const xpMigrationRend = createXpMigrationRenderer({
+  ledgerUC: xpLedgerUC,
+  notifier,
+  onChanged: () => { playerRend.render(); emblemRend.render(); },
+});
+window.xpMigOpen    = () => xpMigrationRend.open();
+window.xpMigCancel  = () => xpMigrationRend.cancel();
+window.xpMigAck     = (checked) => xpMigrationRend.setAck(checked);
+window.xpMigConfirm = (choice) => xpMigrationRend.confirm(choice);
+window.xpMigReview  = () => { window.navTo('config'); xpMigrationRend.open(); };
+
 window.setTheme = function (theme) {
   if (theme !== 'dark' && theme !== 'light') return;
   _applyTheme(theme);
@@ -1323,10 +1238,12 @@ window.setTheme = function (theme) {
  * Regra #11 (anti-colisão de IDs) estende-se além do sched_v2: livros,
  * resenhas, hábitos, eventos do Calendário, fichas de treino e exercícios
  * customizados da Musculação vivem em chaves de storage separadas e também
- * usam uid() — sem elevar o contador por eles aqui, um reload pode
+ * usavam uid() até a Etapa 4 — sem elevar o contador por eles aqui, um reload podia
  * reemitir um ID já usado por um registro existente nessas chaves (bug:
  * dois livros com o mesmo id fazem o painel de detalhe sempre abrir o
  * primeiro que bate no find(), não o livro clicado).
+ * Desde a Etapa 4 os registros novos recebem UUID (newId) e não dependem
+ * mais do contador; isto continua rodando por compatibilidade.
  */
 function _raiseUidFloorFromAuxStorage() {
   // Defensivo: cada .load() devolve o que estiver salvo, sem validar forma —
@@ -1355,12 +1272,12 @@ function _raiseUidFloorFromAuxStorage() {
     const exerciseData = exerciseRepo.load();
     const exerciseIds  = safeIds(exerciseData?.custom, (e) => e.id);
     // seed-* do DEFAULT_EXERCISE_CATALOG nunca entra aqui — são strings fixas,
-    // nunca geradas por uid(), não participam do contador anti-colisão.
+    // nunca geradas pelo contador, não participam do anti-colisão.
 
     const sessionData = sessionRepo.load();
     const sessions     = Array.isArray(sessionData?.sessions) ? sessionData.sessions : [];
     const sessionIds   = safeIds(sessions, (s) => s.id);
-    // Séries (sets) também usam uid() — aninhadas dentro de entries[].sets[].
+    // Séries (sets) antigas também têm ids numéricos — aninhadas em entries[].sets[].
     const setIds = sessions.flatMap((s) =>
       (Array.isArray(s?.entries) ? s.entries : []).flatMap((e) => safeIds(e?.sets, (st) => st.id))
     );
@@ -1377,35 +1294,18 @@ function _raiseUidFloorFromAuxStorage() {
 function init() {
   const saved = repository.load();
   if (saved) setState({ ..._state, ...saved, player: { ...createPlayer(), ...saved.player } });
-  // AUD-02: cria o registro de XP por unidade (uma vez) para estados antigos.
-  sessionUC.ensureXpLedger();
+  // Etapa 5: com o livro-razão ativo, nível/XP vêm dele (antes de qualquer
+  // concessão do boot). Erro inesperado aqui → segue no modo antigo.
+  try { xpLedgerUC.boot(); } catch { /* modo antigo: nada foi gravado pelo livro-razão */ }
   _raiseUidFloorFromAuxStorage();
   try { _recoverPendingAcademiaRewards(); } catch { /* nunca deve travar o boot por causa disso (ALT-03) */ }
 
-  const today = new Date();
-  if (!getState().cfg.start || !getState().cfg.exam) {
-    const defaultExam = new Date(today);
-    defaultExam.setDate(defaultExam.getDate() + 14);
-    configUC.updateConfig({
-      start: getState().cfg.start || fmtD(today),
-      exam:  getState().cfg.exam  || fmtD(defaultExam),
-    });
-  }
-
-  if (getState().tasks.length === 0) {
-    taskUC.addTask({
-      name: 'Matemática', priority: 'alta', difficulty: 'alta',
-      hours: 4, stages: ['pesquisa', 'leitura', 'escrita', 'revisao'],
-    });
-  }
-
-  // Início é sempre a tela de pouso, independente de já existir cronograma
-  // gerado — o usuário escolhe pra onde ir a partir do hub. O wizard/
-  // cronograma continuam com seu estado preservado (currentStep, schedule
-  // etc.) e aparecem normalmente quando o usuário navega pra 'cronograma'.
+  // Início é sempre a tela de pouso.
   emblemRend.render();
   window.navTo('dashboard');
-  if (!getState().player.hasChosenClass) window.openClassPicker();
+  // O2: quem ainda não escolheu classe passa pelo onboarding (caminho + classe);
+  // quem já escolheu nunca o vê. O seletor de classe fica só para a troca.
+  if (!getState().player.hasChosenClass) onboardingRend.open();
 }
 
 // ── Controle de aba (AUD-05) ─────────────────────────────────────────────────
@@ -1419,6 +1319,8 @@ const _TAB_LOCK_TEXT = {
     'Para não perder progresso, só uma aba pode usar o TempoFoco por vez. Continue na outra aba ou use esta — a outra será pausada.'],
   paused: ['Esta aba foi pausada',
     'O TempoFoco foi aberto em outra aba, e esta parou de salvar para não apagar o que for feito lá. Para voltar a usar aqui, a página será recarregada com os dados atuais.'],
+  session: ['Não foi possível abrir a conta',
+    'A sessão da conta neste aparelho está ilegível. Para proteger os seus dados, o TempoFoco não abriu nem os dados da conta nem os do modo local, e nada foi gravado.'],
 };
 
 function _setAppState(state) { document.documentElement.dataset.appState = state; }
@@ -1428,8 +1330,10 @@ function _showTabLock(kind) {
   document.getElementById('tab-lock-title').textContent = title;
   document.getElementById('tab-lock-text').textContent  = text;
   const el = document.getElementById('tab-lock');
+  // Sessão ilegível (Etapa 7): sem "Usar nesta aba" — assumir não resolve.
+  document.getElementById('tab-lock-actions').style.display = kind === 'session' ? 'none' : '';
   el.hidden = false;
-  el.querySelector('button')?.focus();
+  if (kind !== 'session') el.querySelector('button')?.focus();
 }
 
 window.takeOverTab = () => {
@@ -1437,17 +1341,33 @@ window.takeOverTab = () => {
   location.reload();
 };
 
-// Perdeu o controle: nenhum Pomodoro pode terminar (e gravar) aqui; o portão
-// canWrite() já recusa qualquer gravação, inclusive de callbacks atrasados.
+// Etapa 7: entrar, sair ou trocar de conta recarrega a página, para que nada em
+// memória do escopo anterior (estado, telas, formulários) chegue ao novo. As
+// gravações deste escopo fecham antes. D7 (pendente): sair NÃO apaga a cópia
+// local da conta — as chaves `acct:<id>:` ficam como estão.
+authSession.onChange(() => {
+  const next = resolveScope(authSession);
+  if (next.mode === storageScope.mode && next.accountId === storageScope.accountId) return;
+  _scopeOpen = false;
+  location.reload();
+});
+
+// Perdeu o controle: o portão canWrite() já recusa qualquer gravação, inclusive
+// de callbacks atrasados.
 tabOwnership.onLost(() => {
-  timer.stop();
   _setAppState('paused');
   _showTabLock('paused');
 });
 
 (async function start() {
   _setAppState('starting');
+  document.documentElement.dataset.storageScope = storageScope.mode;   // Etapa 7
   _initTheme();                                    // só leitura
+  if (storageScope.mode === 'blocked') {           // sessão ilegível: não abre
+    _setAppState('error');
+    _showTabLock('session');
+    return;
+  }
   let steal = false;
   try {
     steal = sessionStorage.getItem(TAKEOVER_FLAG) === '1';

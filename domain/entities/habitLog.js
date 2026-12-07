@@ -1,4 +1,4 @@
-import { uid, fmtD } from '../../shared/utils.js';
+import { newId, fmtD } from '../../shared/utils.js';
 
 /**
  * Entidade genérica de registro de hábito.
@@ -13,7 +13,7 @@ import { uid, fmtD } from '../../shared/utils.js';
  */
 export function createHabitLog({ id, date, amount, createdAt, sourceBookId } = {}) {
   return {
-    id:           id ?? uid(),
+    id:           id ?? newId(),
     date:         date ?? fmtD(new Date()),
     amount:       Number(amount) || 0,
     createdAt:    createdAt ?? new Date().toISOString(),

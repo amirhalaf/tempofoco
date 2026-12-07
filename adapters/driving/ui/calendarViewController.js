@@ -1,4 +1,4 @@
-import { esc, fmtD, asArray } from '../../../shared/utils.js';
+import { esc, jsArg, fmtD, asArray, legacyIdFor } from '../../../shared/utils.js';
 import { MONTHS } from '../../../shared/constants.js';
 import { createCalendarEvent } from '../../../domain/entities/calendarEvent.js';
 
@@ -20,7 +20,23 @@ export function createCalendarViewController({ repository, onMutation, habitSour
   // (string/número solto no array vira evento com campos default, sem lançar
   // exceção) — mesmo padrão já usado em bookUseCases/reviewUseCases/
   // habitUseCases para corrigir o BUG-02 da auditoria.
-  let _events = asArray(repository.load()).filter((e) => e != null).map(createCalendarEvent);
+  // Evento sem id ganha um id estável derivado do conteúdo gravado
+  // (legacyIdFor), igual em toda releitura mesmo que outro escritor mude a
+  // lista — nem aleatório (impediria editar/excluir) nem pela posição
+  // (apontaria para outro evento depois de uma inserção antes dele).
+  const _load = () => {
+    const seen = new Map();
+    return asArray(repository.load())
+      .map((e) => (e == null ? null : createCalendarEvent(typeof e === 'object'
+        ? { ...e, id: e.id ?? legacyIdFor(e, seen) }
+        : { id: legacyIdFor(e, seen) })))
+      .filter((e) => e != null);
+  };
+  // Etapa 2a: o repositório é a única fonte. `_events` é relido no início de
+  // cada desenho e de cada alteração, nunca reaproveitado de antes — um evento
+  // gravado por fora (outra aba que assumiu, sincronização futura) nunca é
+  // apagado por uma cópia antiga ao criar, editar ou excluir.
+  let _events = [];
 
   const _todayStr = fmtD(new Date());
   const _initDate = new Date();
@@ -95,7 +111,7 @@ export function createCalendarViewController({ repository, onMutation, habitSour
         const show     = cell.events.slice(0, cell.events.length > 3 ? 2 : 3);
         const overflow = cell.events.length > 3 ? cell.events.length - 2 : 0;
         dotsHTML = `<div class="calv-dots">
-          ${show.map(ev => `<span class="calv-dot calv-dot--${ev.type}"></span>`).join('')}
+          ${show.map(ev => `<span class="calv-dot calv-dot--${esc(ev.type)}"></span>`).join('')}
           ${overflow ? `<span class="calv-dot-overflow">+${overflow}</span>` : ''}
         </div>`;
       }
@@ -110,7 +126,7 @@ export function createCalendarViewController({ repository, onMutation, habitSour
       }
 
       const label = _cellLabel(cell, isToday);
-      return `<div class="${cls}" role="button" tabindex="0" aria-pressed="${isSelected}" aria-label="${esc(label)}" onclick="calVSelectDay('${cell.ds}')">
+      return `<div class="${cls}" role="button" tabindex="0" aria-pressed="${isSelected}" aria-label="${esc(label)}" onclick="calVSelectDay('${jsArg(cell.ds)}')">
         <span class="calv-day-num">${cell.day}</span>
         ${dotsHTML}
         ${habitHTML}
@@ -159,7 +175,7 @@ export function createCalendarViewController({ repository, onMutation, habitSour
         </div>
         <div class="field">
           <label class="lbl">Horário <span class="calv-lbl-optional">(opcional)</span></label>
-          <input id="calv-f-time" type="time" class="calv-form-input" value="${tim}"/>
+          <input id="calv-f-time" type="time" class="calv-form-input" value="${esc(tim)}"/>
         </div>
         <div class="calv-form-actions">
           <button class="btn btn-ghost btn-sm" onclick="calVCancelForm()">Cancelar</button>
@@ -178,7 +194,7 @@ export function createCalendarViewController({ repository, onMutation, habitSour
       return `<div class="calv-summary-habit">
         <div class="calv-summary-habit-head">
           <span>${h.icon} ${h.label}</span>
-          <span class="calv-summary-habit-val">${h.amount.toLocaleString('pt-BR')} / ${h.goal.toLocaleString('pt-BR')} ${h.unit}</span>
+          <span class="calv-summary-habit-val">${esc(h.amount.toLocaleString('pt-BR'))} / ${esc(h.goal.toLocaleString('pt-BR'))} ${h.unit}</span>
         </div>
         <div class="wh-progress-bar" style="margin:4px 0 2px">
           <div class="wh-progress-fill" style="width:${Math.round(pct * 100)}%;background:${met ? 'var(--success)' : 'var(--primary)'}"></div>
@@ -212,16 +228,16 @@ export function createCalendarViewController({ repository, onMutation, habitSour
     const eventsHTML = dayEvents.length === 0
       ? '<p class="calv-no-events">Nenhum evento neste dia.</p>'
       : dayEvents.map(ev => `
-          <div class="calv-panel-event calv-panel-event--${ev.type}">
+          <div class="calv-panel-event calv-panel-event--${esc(ev.type)}">
             <div class="calv-panel-event-bar"></div>
             <div class="calv-panel-event-body">
-              <span class="calv-panel-event-type">${TYPE_LBL[ev.type] || ev.type}</span>
+              <span class="calv-panel-event-type">${esc(TYPE_LBL[ev.type] || ev.type)}</span>
               <span class="calv-panel-event-title">${esc(ev.title)}</span>
-              ${ev.time ? `<span class="calv-panel-event-time">${ev.time}</span>` : ''}
+              ${ev.time ? `<span class="calv-panel-event-time">${esc(ev.time)}</span>` : ''}
             </div>
             <div class="calv-panel-event-actions">
-              <button class="calv-action-btn" onclick="calVOpenEdit('${esc(ev.id)}')">Editar</button>
-              <button class="calv-action-btn calv-action-btn--del" onclick="calVDelete('${esc(ev.id)}')">Excluir</button>
+              <button class="calv-action-btn" onclick="calVOpenEdit('${jsArg(ev.id)}')">Editar</button>
+              <button class="calv-action-btn calv-action-btn--del" onclick="calVDelete('${jsArg(ev.id)}')">Excluir</button>
             </div>
           </div>`).join('');
 
@@ -241,6 +257,7 @@ export function createCalendarViewController({ repository, onMutation, habitSour
     const gridEl  = document.getElementById('calv-grid-wrap');
     const panelEl = document.getElementById('calv-panel');
     if (!gridEl || !panelEl) return;
+    _events = _load();
     gridEl.innerHTML  = _renderGrid();
     panelEl.innerHTML = _renderPanel();
     if (_formMode) {
@@ -304,10 +321,16 @@ export function createCalendarViewController({ repository, onMutation, habitSour
     if (!t) return { success: false, reason: 'no_title' };
     if (!_selectedDate) return { success: false, reason: 'no_date' };
 
-    if (typeof _formMode === 'object' && _formMode.editId) {
-      const ev = _events.find(e => e.id === _formMode.editId);
-      if (ev) { ev.title = t; ev.type = type; ev.time = time || null; }
+    _events = _load();
+    const ev = typeof _formMode === 'object' && _formMode.editId
+      ? _events.find(e => e.id === _formMode.editId)
+      : null;
+    if (ev) {
+      ev.title = t; ev.type = type; ev.time = time || null;
     } else {
+      // Evento novo — ou um que foi excluído por fora enquanto era editado:
+      // a exclusão é respeitada (o id antigo não volta) e o que foi digitado
+      // não se perde, vira um evento novo no dia escolhido.
       _events.push(createCalendarEvent({ title: t, date: _selectedDate, type, time: time || null }));
     }
 
@@ -319,7 +342,7 @@ export function createCalendarViewController({ repository, onMutation, habitSour
   }
 
   function deleteEvent(id) {
-    _events = _events.filter(ev => ev.id !== id);
+    _events = _load().filter(ev => ev.id !== id);
     repository.save(_events);
     render();
     if (onMutation) onMutation(_events);

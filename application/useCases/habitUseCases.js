@@ -1,12 +1,16 @@
 import {
   buildDefaultHabitData,
   calcTodayAmount,
-  checkStreakReset,
+  consecutiveRunEndingAt,
+  applyDerivedStreak,
+  deriveStreak,
+  shiftDate,
 } from '../../domain/services/habitStreakCalculator.js';
 import { calcXpReward, calcProgressXp } from '../../domain/services/xpCalculator.js';
 import { createHabitLog } from '../../domain/entities/habitLog.js';
 import { repairUtcShiftedHabitDates } from '../../domain/services/habitDateRepair.js';
 import { compensateFailedXp } from './xpCompensation.js';
+import { xpKeys } from '../../domain/services/xpLedger.js';
 import { fmtD, asArray }  from '../../shared/utils.js';
 
 /**
@@ -21,8 +25,8 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     utcDateOf:   (iso) => new Date(iso).toISOString().slice(0, 10),
   };
 
-  // Carrega dados brutos com defaults e verifica reset de streak.
-  function _load() {
+  // Carrega dados brutos com defaults e o reparo de datas (sem a ofensiva).
+  function _loadRepaired() {
     const raw  = repository.load();
     const data = raw ? { ...buildDefaultHabitData(), ...raw } : buildDefaultHabitData();
     // asArray() + filter(null) protegem contra `logs`/`completedDates`
@@ -35,7 +39,14 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     // resultado vai para o disco no próximo save; o reparo é idempotente.
     const today = fmtD(new Date());
     const { data: repaired } = repairUtcShiftedHabitDates(data, today, DATES, config);
-    return checkStreakReset(repaired, today);
+    return repaired;
+  }
+
+  // Etapa 6 (D4): ofensiva derivada dos dias concluídos, com o valor gravado
+  // como piso (nunca cai). Só em memória — vai para o disco na próxima
+  // gravação do hábito, como o zerar da ofensiva sempre foi.
+  function _load() {
+    return applyDerivedStreak(_loadRepaired(), fmtD(new Date()));
   }
 
   // Meta efetiva: settings persistida ou padrão do config.
@@ -45,15 +56,20 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
 
   /**
    * Retorna dados do hábito com campos calculados de conveniência:
-   *   goalAmount — meta efetiva (persistida ou padrão)
-   *   enabled    — se o hábito está ativo
+   *   goalAmount  — meta efetiva (persistida ou padrão)
+   *   enabled     — se o hábito está ativo
+   *   streakAudit — Etapa 6: ofensiva calculada × gravada (`deriveStreak`);
+   *                 só leitura, nunca vai para o armazenamento
    */
   function getData() {
-    const data = _load();
+    const repaired = _loadRepaired();
+    const today    = fmtD(new Date());
+    const data     = applyDerivedStreak(repaired, today);
     return {
       ...data,
-      goalAmount: _effectiveGoal(data),
-      enabled:    data.settings?.enabled ?? true,
+      goalAmount:  _effectiveGoal(data),
+      enabled:     data.settings?.enabled ?? true,
+      streakAudit: deriveStreak(repaired, today),
     };
   }
 
@@ -92,17 +108,26 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     // AUD-06: sem o lançamento gravado, nenhum XP (senão seria repetível).
     if (repository.save(updated) === false) return { data, xpGranted: 0, saved: false };
 
+    let gained = xp;
     if (xp > 0) {
-      if (playerUC.addXp(xp)?.saved === false) {
+      // Etapa 5: um evento por pacote cruzado hoje (chave = hábito, dia, pacote).
+      const pkgs  = Math.round(xp / config.xpPerUnit);
+      const first = newCheckpoint - pkgs + 1;
+      const entries = Array.from({ length: pkgs }, (_, i) => ({
+        key: xpKeys.habitProgress(config.id, today, first + i), amount: config.xpPerUnit, source: 'habit_progress', date: today,
+      }));
+      const xpResult = playerUC.addXp(xp, entries);
+      if (xpResult?.saved === false) {
         return {
           data, xpGranted: 0,
           ...compensateFailedXp({ repository, previous: data, notifier, undone: 'O lançamento foi desfeito — tente de novo.' }),
         };
       }
-      if (!meta.silent) notifier.notify(`${config.icon} +${xp} XP`, 'ok');
+      if (xpResult?.duplicate) gained = xpResult.gained ?? 0;
+      if (!meta.silent && gained > 0) notifier.notify(`${config.icon} +${gained} XP`, 'ok');
     }
 
-    return { data: updated, xpGranted: xp, saved: true };
+    return { data: updated, xpGranted: gained, saved: true };
   }
 
   /** Remove um lançamento. O estado de claim permanece intacto. */
@@ -127,7 +152,10 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
 
     if (!goalMet || data.claimedDate === today) return { success: false };
 
-    const newStreak = (data.streak ?? 0) + 1;
+    // data.streak já é a ofensiva derivada (Etapa 6). Hoje já registrado como
+    // concluído (dado inconsistente, claimedDate perdido): não conta duas vezes.
+    const doneToday = (data.completedDates ?? []).includes(today);
+    const newStreak = (data.streak ?? 0) + (doneToday ? 0 : 1);
     const newBest   = Math.max(newStreak, data.bestStreak ?? 0);
     const xp        = calcXpReward(newStreak, config);
 
@@ -137,19 +165,95 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
       bestStreak:        newBest,
       lastCompletedDate: today,
       claimedDate:       today,
-      completedDates:    [...(data.completedDates ?? []), today],
+      completedDates:    doneToday ? data.completedDates : [...(data.completedDates ?? []), today],
     };
 
     if (repository.save(updated) === false) return { success: false, saved: false };
-    const xpResult = playerUC.addXp(xp);
+    const xpResult = playerUC.addXp(xp, [{ key: xpKeys.habitClaim(config.id, today), amount: xp, source: 'habit_claim', date: today }]);
     if (xpResult?.saved === false) {
       return {
         success: false,
         ...compensateFailedXp({ repository, previous: data, notifier, undone: 'O resgate foi desfeito — tente de novo.' }),
       };
     }
-    notifier.notify(`${config.icon} Missão concluída! +${xp} XP 🎯`, 'ok');
-    return { success: true, xp, xpResult, saved: true };
+    const gained = xpResult?.duplicate ? (xpResult.gained ?? 0) : xp;
+    notifier.notify(gained > 0
+      ? `${config.icon} Missão concluída! +${gained} XP 🎯`
+      : `${config.icon} Missão concluída! O XP desta missão já tinha sido recebido.`, 'ok');
+    return { success: true, xp: gained, xpResult, saved: true };
+  }
+
+  /**
+   * Etapa 2b — conclui um hábito BOOLEANO num dia que já passou (a Academia de
+   * um treino cuja recompensa ficou pendente). Para hoje, use addAmount +
+   * claimReward, o caminho de sempre: este método recusa `date >= hoje`.
+   *
+   * - Dia já concluído → nada muda, `{ success:false }` (normal, não é erro).
+   * - Lança 1 unidade no próprio dia se faltar para a meta (como o pré-passo
+   *   de sempre) e, com a meta do dia batida, marca o dia como concluído.
+   * - Não mexe em `progressCheckpoint*` (progresso diário é coisa de hoje).
+   * - Ofensiva: recalculada pela sequência de dias concluídos que termina no
+   *   último dia concluído — um treino que fecha um buraco junta as pontas;
+   *   um dia passado que não encosta na sequência atual não a altera. Zera,
+   *   como checkStreakReset, se o último dia concluído for antes de ontem.
+   * - XP: o bônus da missão para a ofensiva daquele dia. Gravação e
+   *   compensação iguais às de claimReward (AUD-06).
+   * @param {string} date  "YYYY-MM-DD", anterior a hoje
+   * @returns {{ success:boolean, xp?:number, xpResult?:object, saved?:boolean, inconsistent?:boolean }}
+   */
+  function claimForDate(date) {
+    const today = fmtD(new Date());
+    if (typeof date !== 'string' || date >= today) return { success: false };
+    const data = _load();
+    const doneDates = data.completedDates ?? [];
+    if (doneDates.includes(date)) return { success: false };
+
+    const goal   = _effectiveGoal(data);
+    const dayAmt = calcTodayAmount(data.logs, date);
+    const logs   = dayAmt < goal ? [...data.logs, createHabitLog({ date, amount: 1 })] : data.logs;
+    if (dayAmt + (logs.length - data.logs.length) < goal) {
+      // Meta do dia maior que 1 (não é o caso da Academia): só o lançamento.
+      if (logs === data.logs) return { success: false };
+      if (repository.save({ ...data, logs }) === false) return { success: false, saved: false };
+      return { success: false };
+    }
+
+    const completedDates = [...doneDates, date].sort();
+    const oldLast = data.lastCompletedDate;
+    const newLast = oldLast && oldLast > date ? oldLast : date;
+    const yesterday = shiftDate(today, -1);
+    const runAfter  = consecutiveRunEndingAt(completedDates, newLast);
+    const runBefore = oldLast ? consecutiveRunEndingAt(doneDates, oldLast) : 0;
+    const streak = newLast < yesterday
+      ? 0
+      : (newLast !== oldLast || runAfter !== runBefore ? runAfter : (data.streak ?? 0));
+    const runAtDate = consecutiveRunEndingAt(completedDates, date);
+    const xp = calcXpReward(runAtDate, config);
+
+    const updated = {
+      ...data,
+      logs,
+      streak,
+      bestStreak:        Math.max(data.bestStreak ?? 0, streak, runAtDate),
+      lastCompletedDate: newLast,
+      claimedDate:       data.claimedDate && data.claimedDate > date ? data.claimedDate : date,
+      completedDates,
+    };
+
+    if (repository.save(updated) === false) return { success: false, saved: false };
+    const xpResult = playerUC.addXp(xp, [{ key: xpKeys.habitClaim(config.id, date), amount: xp, source: 'habit_claim', date }]);
+    if (xpResult?.saved === false) {
+      return {
+        success: false,
+        ...compensateFailedXp({ repository, previous: data, notifier, undone: 'O registro do treino foi desfeito — será tentado de novo.' }),
+      };
+    }
+    const [, m, d] = date.split('-');
+    const gained = xpResult?.duplicate ? (xpResult.gained ?? 0) : xp;
+    notifier.notify(gained > 0
+      ? `${config.icon} Treino de ${d}/${m} registrado! +${gained} XP 🎯`
+      : `${config.icon} Treino de ${d}/${m} registrado! O XP desse dia já tinha sido recebido.`, 'ok');
+    return { success: true, xp: gained, xpResult, saved: true };
   }
 
   /** Persiste meta diária personalizada dentro de settings. */
@@ -165,5 +269,5 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     repository.save({ ...data, settings: { ...(data.settings ?? {}), enabled: !!bool } });
   }
 
-  return { getData, addAmount, removeLog, claimReward, setGoal, setEnabled };
+  return { getData, addAmount, removeLog, claimReward, claimForDate, setGoal, setEnabled };
 }

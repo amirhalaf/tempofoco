@@ -4,9 +4,8 @@ import assert from 'node:assert/strict';
 import { browser, startServer, test, totalXp } from './harness.mjs';
 
 const PLAYER = { name: 'Ana', playerClass: 'mago', level: 1, xp: 0, hasChosenClass: true };
-const TASK = { id: '1', name: 'Matemática', hours: 1, priority: 'alta', difficulty: 'alta', stages: ['leitura', 'revisao'], color: '#e85d75', taskStart: '', deadline: '' };
 const SEED = {
-  sched_v2: { player: PLAYER, tasks: [TASK], cfg: { start: '2026-10-24', exam: '2026-10-28', sessionMins: 25, breakMins: 5, usePomodoro: true } },
+  sched_v2: { player: PLAYER },
 };
 const CLOCK = '2026-10-24T10:00:00-03:00';
 
@@ -47,6 +46,24 @@ const waterOnDisk = page => page.evaluate(() => (JSON.parse(localStorage.getItem
 /** Tudo o que o app grava, exceto a marca de dono. */
 const snapshot = page => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(k => k !== 'tf_owner').sort().map(k => [k, localStorage.getItem(k)])));
 const addWater1L = page => page.locator('#inicio-water-card .wh-preset-btn').nth(2).click();
+const heldLocks = page => page.evaluate(async () => (await navigator.locks.query()).held.length);
+/**
+ * Fechar a aba não solta a trava na hora: o navegador libera depois, e sob carga
+ * isso levou até ~6 s. Uma página do mesmo site, sem o app, observa a liberação
+ * real. O teto só é atingido se a trava nunca soltar, e aí o teste falha.
+ */
+async function waitLockReleased(ctx) {
+  const probe = await ctx.newPage();
+  await probe.goto(new URL('package.json', await startServer()).href);
+  await probe.evaluate(async () => {
+    const deadline = Date.now() + 15000;
+    while ((await navigator.locks.query()).held.length > 0) {
+      if (Date.now() > deadline) throw new Error('a trava nunca foi liberada');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  });
+  await probe.close();
+}
 async function takeOver(page) {
   await page.click('#tab-lock button:has-text("Usar nesta aba")');
   await page.waitForFunction(() => document.documentElement.dataset.appState === 'ready');
@@ -56,7 +73,7 @@ async function tryEveryWrite(page) {
   await page.evaluate(() => {
     const calls = [
       () => waterAdd(1000), () => waterClaim(), () => habitClaim('academia'), () => leituraAdd(20),
-      () => selectClass('guerreiro'), () => setTheme('light'), () => addTask('Invasora', 'alta', 'alta', 3),
+      () => selectClass('guerreiro'), () => setTheme('light'),
     ];
     for (const c of calls) { try { c(); } catch { /* o que interessa é o disco */ } }
   });
@@ -110,23 +127,6 @@ await test('ambas leram o mesmo estado: a gravação da aba antiga é recusada p
   await ctx.close();
 });
 
-await test('timer: Pomodoro em andamento na aba que perde o controle não conclui nem grava', async () => {
-  const ctx = await profile();
-  const A = await openTab(ctx);
-  await A.click('#sidebar .nav-item[data-view="config"]');
-  await A.click('button:has-text("Gerar Cronograma")');
-  const sid = await A.evaluate(() => JSON.parse(localStorage.getItem('sched_v2')).schedule[0].sessions[0].id);
-  await A.click(`#tbtn-${sid}`);
-  const B = await openTab(ctx);
-  await takeOver(B);
-  const before = await snapshot(B);
-  await A.clock.runFor(26 * 60_000);                          // o Pomodoro de A "terminaria" aqui
-  assert.deepEqual(await snapshot(B), before, 'o timer de A gravou');
-  assert.equal((await disk(B)).completions[sid], undefined);
-  assert.equal(await state(A), 'paused');
-  await ctx.close();
-});
-
 await test('fechar a aba dona libera o controle: a outra assume sem roubar, e uma aba nova inicia direto', async () => {
   const ctx = await profile();
   const A = await openTab(ctx);
@@ -134,11 +134,14 @@ await test('fechar a aba dona libera o controle: a outra assume sem roubar, e um
   assert.equal(await state(B), 'locked');
   await A.close();
   await takeOver(B);
+  assert.equal(await heldLocks(B), 1, 'mais de uma aba com a trava');
   await addWater1L(B);
   assert.equal(await waterOnDisk(B), 1000);
   await B.close();
+  await waitLockReleased(ctx);
   const C = await openTab(ctx);
   assert.equal(await state(C), 'ready', 'trava liberada ao fechar');
+  assert.equal(await heldLocks(C), 1, 'mais de uma aba com a trava');
   await ctx.close();
 });
 
@@ -183,14 +186,11 @@ await test('erro na inicialização libera o controle para as outras abas', asyn
   await ctx.close();
 });
 
-await test('aba bloqueada não roda migração de XP nem recuperação da Academia; ao assumir, roda com o estado atual', async () => {
+await test('aba bloqueada não roda a recuperação da Academia; ao assumir, roda com o estado atual', async () => {
   const ctx = await profile();
   const A = await openTab(ctx);
-  // Estado "antigo" gravado direto no disco (fora do app): sem registro de XP e com treino pendente.
+  // Treino pendente gravado direto no disco (fora do app).
   await A.evaluate(() => {
-    const s = JSON.parse(localStorage.getItem('sched_v2'));
-    delete s.xpAwarded;
-    localStorage.setItem('sched_v2', JSON.stringify(s));
     localStorage.setItem('musculacao_sessoes_v1', JSON.stringify({ sessions: [{ id: 's1', planName: 'Livre', date: '2026-10-24', status: 'finalizado', entries: [], academiaHabitClaimed: false }] }));
   });
   const before = await snapshot(A);
@@ -199,8 +199,6 @@ await test('aba bloqueada não roda migração de XP nem recuperação da Academ
   assert.deepEqual(await snapshot(B), before, 'aba bloqueada gravou na inicialização');
   await A.close();
   await takeOver(B);
-  const after = await disk(B);
-  assert.ok(after.xpAwarded && typeof after.xpAwarded === 'object', 'migração rodou ao assumir');
   const sessions = await B.evaluate(() => JSON.parse(localStorage.getItem('musculacao_sessoes_v1')).sessions);
   assert.equal(sessions[0].academiaHabitClaimed, true, 'recuperação da Academia rodou ao assumir');
   await ctx.close();

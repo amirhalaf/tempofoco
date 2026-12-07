@@ -1,4 +1,4 @@
-import { fmtD }            from '../../../shared/utils.js';
+import { fmtD, esc, jsArg } from '../../../shared/utils.js';
 import { calcTodayAmount } from '../../../domain/services/habitStreakCalculator.js';
 import { calcXpReward }    from '../../../domain/services/xpCalculator.js';
 
@@ -40,12 +40,12 @@ export function createHabitRenderer({ habitUC, config, containerId }) {
 
     let actionHTML;
     if (claimed) {
-      actionHTML = `<div class="wh-goal-met">✅ Missão concluída hoje · 🔥 ${streak} ${streak === 1 ? 'dia' : 'dias'}</div>`;
+      actionHTML = `<div class="wh-goal-met">✅ Missão concluída hoje · 🔥 ${esc(streak)} ${streak === 1 ? 'dia' : 'dias'}</div>`;
     } else {
       actionHTML = `
         <div class="wh-mission-ready" style="flex-direction:column;align-items:flex-start;gap:8px">
           <span class="wh-goal-pending">${config.question}</span>
-          <button class="btn btn-primary btn-sm wh-claim-btn" onclick="habitClaim('${config.id}')">
+          <button class="btn btn-primary btn-sm wh-claim-btn" onclick="habitClaim('${jsArg(config.id)}')">
             Concluir missão · +${xpReward} XP
           </button>
         </div>`;
@@ -57,12 +57,12 @@ export function createHabitRenderer({ habitUC, config, containerId }) {
       </div>
       <div class="wh-streaks">
         <div class="wh-streak-item">
-          <span class="wh-streak-val">🔥 ${streak}</span>
+          <span class="wh-streak-val">🔥 ${esc(streak)}</span>
           <span class="wh-streak-lbl">Atual</span>
         </div>
         <div class="wh-streak-divider"></div>
         <div class="wh-streak-item">
-          <span class="wh-streak-val">🏆 ${best}</span>
+          <span class="wh-streak-val">🏆 ${esc(best)}</span>
           <span class="wh-streak-lbl">Recorde</span>
         </div>
       </div>
@@ -87,14 +87,14 @@ export function createHabitRenderer({ habitUC, config, containerId }) {
 
     let statusHTML;
     if (claimed) {
-      statusHTML = `<span class="wh-goal-met">✅ Meta concluída · 🔥 ${streak} dias</span>`;
+      statusHTML = `<span class="wh-goal-met">✅ Meta concluída · 🔥 ${esc(streak)} dias</span>`;
     } else if (goalMet) {
       statusHTML = `<div class="wh-mission-ready">
         <span class="wh-mission-label">⚔️ Pronta · +${xpReward} XP</span>
-        <button class="btn btn-primary btn-sm wh-claim-btn" onclick="habitClaim('${config.id}')">Receber recompensa</button>
+        <button class="btn btn-primary btn-sm wh-claim-btn" onclick="habitClaim('${jsArg(config.id)}')">Receber recompensa</button>
       </div>`;
     } else {
-      statusHTML = `<span class="wh-goal-pending">faltam ${remaining.toLocaleString('pt-BR')} ${config.unit} · +${xpReward} XP</span>`;
+      statusHTML = `<span class="wh-goal-pending">faltam ${esc(remaining.toLocaleString('pt-BR'))} ${config.unit} · +${xpReward} XP</span>`;
     }
 
     el.innerHTML = `
@@ -103,12 +103,12 @@ export function createHabitRenderer({ habitUC, config, containerId }) {
       </div>
       <div class="wh-streaks">
         <div class="wh-streak-item">
-          <span class="wh-streak-val">🔥 ${streak}</span>
+          <span class="wh-streak-val">🔥 ${esc(streak)}</span>
           <span class="wh-streak-lbl">Atual</span>
         </div>
         <div class="wh-streak-divider"></div>
         <div class="wh-streak-item">
-          <span class="wh-streak-val">🏆 ${best}</span>
+          <span class="wh-streak-val">🏆 ${esc(best)}</span>
           <span class="wh-streak-lbl">Recorde</span>
         </div>
       </div>
@@ -117,22 +117,22 @@ export function createHabitRenderer({ habitUC, config, containerId }) {
           <div class="wh-progress-fill" style="width:${Math.round(pct * 100)}%;background:${barColor}"></div>
         </div>
         <div class="wh-progress-label">
-          <span>${todayAmt.toLocaleString('pt-BR')} / ${goal.toLocaleString('pt-BR')} ${config.unit}</span>
+          <span>${esc(todayAmt.toLocaleString('pt-BR'))} / ${esc(goal.toLocaleString('pt-BR'))} ${config.unit}</span>
           ${statusHTML}
         </div>
       </div>
       <div class="wh-actions">
         ${config.presets.map(p => `
-          <button class="btn btn-ghost btn-sm wh-preset-btn" onclick="habitAdd('${config.id}', ${p})">
+          <button class="btn btn-ghost btn-sm wh-preset-btn" onclick="habitAdd('${jsArg(config.id)}', ${p})">
             ${config.icon} +${p}
           </button>`).join('')}
       </div>
       <div class="wh-custom-row">
         <input type="number" id="${config.id}-custom-amt" class="wh-custom-input"
           min="1" max="99999" placeholder="ex: ${config.presets[0] ?? 1}"
-          onkeydown="if(event.key==='Enter'){event.preventDefault();habitAddManual('${config.id}')}"/>
+          onkeydown="if(event.key==='Enter'){event.preventDefault();habitAddManual('${jsArg(config.id)}')}"/>
         <span class="wh-custom-unit">${config.unit}</span>
-        <button class="btn btn-primary btn-sm wh-custom-btn" onclick="habitAddManual('${config.id}')">+</button>
+        <button class="btn btn-primary btn-sm wh-custom-btn" onclick="habitAddManual('${jsArg(config.id)}')">+</button>
       </div>`;
   }
 

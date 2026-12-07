@@ -3,11 +3,8 @@
 import assert from 'node:assert/strict';
 import { open, readLs, test } from './harness.mjs';
 
-const TASK = { id: '1', name: 'Matemática', hours: 2, priority: 'alta', difficulty: 'alta', stages: ['leitura', 'revisao'], color: '#e85d75', taskStart: '', deadline: '' };
 const SEED = {
   sched_v2: {
-    tasks: [TASK],
-    cfg: { start: '2026-10-24', exam: '2026-10-30', sessionMins: 25, breakMins: 5, usePomodoro: true },
     player: { name: 'Ana', playerClass: 'mago', level: 1, xp: 0, hasChosenClass: true },
   },
   biblioteca_v1: { books: [{ id: 'b1', title: 'Dom Casmurro', totalPages: 200, pagesRead: 10, status: 'reading' }] },
@@ -68,39 +65,6 @@ await test('Início: cards de atalho acessíveis pelo teclado', async () => {
   await ctx.close();
 });
 
-await test('Cronograma: cabeçalho do dia expande/recolhe pelo teclado e informa o estado', async () => {
-  const { ctx, page } = await openApp({ width: 1280, height: 480 });   // janela baixa: a página tem rolagem
-  await nav(page, 'config').click();
-  await page.click('button:has-text("Gerar Cronograma")');
-  const card = page.locator('#sched-view .day-card.collapsed').first();
-  const head = card.locator('.day-head');
-  const cardId = await card.evaluate(el => [...el.parentNode.children].indexOf(el));
-  await tabTo(page, head);
-  await assertVisibleFocus(head);
-  assert.equal(await head.getAttribute('aria-expanded'), 'false');
-  await page.keyboard.press('Enter');
-  const same = page.locator('#sched-view .day-card').nth(cardId);
-  assert.equal(await same.evaluate(el => el.classList.contains('collapsed')), false);
-  assert.equal(await same.locator('.day-head').getAttribute('aria-expanded'), 'true');
-  // Espaço recolhe de novo e NÃO rola a página
-  assert.ok(await page.evaluate(() => document.scrollingElement.scrollHeight > window.innerHeight + 100), 'a página precisa ter rolagem para o teste valer');
-  // A rolagem do Espaço é animada: com o relógio falso ela nunca anda. Relógio real a partir daqui.
-  await page.clock.resume();
-  await page.evaluate(() => window.scrollTo(0, 0));          // topo, com o foco ainda no cabeçalho
-  assert.equal(await page.evaluate(() => document.activeElement.classList.contains('day-head')), true);
-  await page.keyboard.press(' ');
-  await page.waitForTimeout(600);
-  assert.equal(await page.evaluate(() => window.scrollY), 0, 'Espaço rolou a página');
-  assert.equal(await same.locator('.day-head').getAttribute('aria-expanded'), 'false');
-  assert.equal(await same.evaluate(el => el.classList.contains('collapsed')), true);
-  // "Recolher"/"Expandir" (botões gerais) mantêm aria-expanded sincronizado
-  await page.click('button:has-text("⊞ Expandir")');
-  assert.equal(await page.locator('#sched-view .day-head[aria-expanded="false"]').count(), 0);
-  await page.click('button:has-text("⊟ Recolher")');
-  assert.equal(await page.locator('#sched-view .day-head[aria-expanded="true"]').count(), 0);
-  await ctx.close();
-});
-
 await test('Calendário: dia escolhido pelo teclado', async () => {
   const { ctx, page } = await openApp();
   await nav(page, 'calendario').click();
@@ -137,38 +101,27 @@ await test('Biblioteca: abrir o livro pelo teclado (grade e lista) e lançar pá
   await ctx.close();
 });
 
+/** O seletor foca a busca no frame seguinte ao desenho; um Tab antes disso perderia o foco para ela. */
+const goalPickerSearchFocused = page =>
+  page.waitForFunction(() => document.activeElement?.id === 'bib-goal-picker-search');
+
 await test('Biblioteca: meta anual — adicionar livro e abrir o card pelo teclado', async () => {
   const { ctx, page } = await openApp();
   await nav(page, 'biblioteca').click();
   await page.click('.bib-tab-btn:has-text("Meta Anual")');
   await page.click('button:has-text("+ Adicionar livro à meta")');
+  await goalPickerSearchFocused(page);
   const item = page.locator('.bib-goal-picker-item').first();
   await tabTo(page, item);
   await assertVisibleFocus(item);
   await page.keyboard.press('Enter');
+  await goalPickerSearchFocused(page);
   const goalOpen = page.locator('.bib-goal-card [role="button"]').first();
   await tabTo(page, goalOpen);
   await page.keyboard.press('Enter');
   await page.locator('#bib-pages-b1').waitFor();
   const lib = await readLs(page, 'biblioteca_v1');
   assert.ok(Object.values(lib.goalBooksByYear ?? {}).some(ids => ids.includes('b1')));
-  await ctx.close();
-});
-
-await test('Tarefas: etapas marcadas/desmarcadas pelo teclado, com estado anunciado', async () => {
-  const { ctx, page } = await openApp();
-  await nav(page, 'config').click();
-  await page.click('#panel-2 button:has-text("← Voltar")');
-  const tag = page.locator('#task-list .task-row').first().locator('.stage-tag[data-stage="escrita"]');
-  await tabTo(page, tag);
-  await assertVisibleFocus(tag);
-  assert.equal(await tag.getAttribute('aria-pressed'), 'false');
-  await page.keyboard.press(' ');
-  assert.match(await tag.getAttribute('class'), /\bon\b/);
-  assert.equal(await tag.getAttribute('aria-pressed'), 'true');
-  await page.keyboard.press('Enter');
-  assert.match(await tag.getAttribute('class'), /\boff\b/);
-  assert.equal(await tag.getAttribute('aria-pressed'), 'false');
   await ctx.close();
 });
 
@@ -184,12 +137,11 @@ await test('Musculação: abrir a evolução de um exercício pelo teclado', asy
   await ctx.close();
 });
 
-await test('Configurações: controle deslizante com foco visível', async () => {
+await test('Configurações: tema pelo teclado, com foco visível', async () => {
   const { ctx, page } = await openApp();
   await nav(page, 'config').click();
-  const range = page.locator('#ses-dur');
-  await tabTo(page, range);
-  await assertVisibleFocus(range);
+  await tabTo(page, page.locator('input[name="cfg-theme"]:checked'));
+  await assertVisibleFocus(page.locator('.theme-choice-opt:has(input:checked)'));
   await ctx.close();
 });
 

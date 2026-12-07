@@ -1,4 +1,4 @@
-import { uid } from '../../shared/utils.js';
+import { newId } from '../../shared/utils.js';
 
 /**
  * Entidade resenha — vinculada a um livro da Biblioteca por `bookId`.
@@ -7,7 +7,7 @@ import { uid } from '../../shared/utils.js';
 export function createReview({ id, bookId, text, page, createdAt, updatedAt } = {}) {
   const now = new Date().toISOString();
   return {
-    id:        id     ?? uid(),
+    id:        id     ?? newId(),
     bookId:    String(bookId || ''),
     text:      String(text || '').trim(),
     page:      Number.isInteger(page) && page > 0 ? page : null,

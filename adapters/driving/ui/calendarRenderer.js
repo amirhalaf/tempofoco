@@ -1,4 +1,4 @@
-import { esc, fmtD } from '../../../shared/utils.js';
+import { esc, jsArg, fmtD } from '../../../shared/utils.js';
 import { createCalendarEvent } from '../../../domain/entities/calendarEvent.js';
 
 const TYPE_ICON = { prova: '📝', trabalho: '📋', entrega: '📦', meta: '🎯' };
@@ -34,7 +34,7 @@ export function createCalendarRenderer({ repository }) {
 
   function _fmtDateBR(dateStr) {
     const [y, m, d] = dateStr.split('-');
-    return `${d}/${m}/${y}`;
+    return esc(`${d}/${m}/${y}`);
   }
 
   function _eventHTML(ev) {
@@ -46,8 +46,8 @@ export function createCalendarRenderer({ repository }) {
       <div class="cal-event" id="cal-e-${esc(ev.id)}">
         <div class="cal-event-top">
           <span class="cal-dot">${dot}</span>
-          <span class="cal-event-type">${icon} ${lbl}</span>
-          <button class="diary-icon-btn" onclick="calDelete('${esc(ev.id)}')" title="Excluir">🗑️</button>
+          <span class="cal-event-type">${icon} ${esc(lbl)}</span>
+          <button class="diary-icon-btn" onclick="calDelete('${jsArg(ev.id)}')" title="Excluir">🗑️</button>
         </div>
         <div class="cal-event-title">${esc(ev.title)}</div>
         <div class="cal-event-meta">${_fmtDateBR(ev.date)} · <span class="cal-days-label">${_daysLabel(days)}</span></div>

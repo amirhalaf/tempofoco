@@ -97,7 +97,7 @@ export function createTabOwnership({ locks = globalThis.navigator?.locks } = {})
     if (releaseLock) { releaseLock(); releaseLock = null; }
   }
 
-  /** Registra o que fazer ao perder o controle (pausar, parar timers). */
+  /** Registra o que fazer ao perder o controle (pausar a aba). */
   function onLost(fn) { lostHandlers.push(fn); }
 
   // Outra aba gravou um dono novo: esta perdeu o controle (também cobre o modo sem Web Locks).

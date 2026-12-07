@@ -1,7 +1,35 @@
-// ── Contador global de IDs únicos ─────────────────────────────────────────────
+// ── Ids de registro (Etapa 4) ─────────────────────────────────────────────────
+
+/**
+ * Id para um registro NOVO: UUID v4, único entre aparelhos sem combinar nada
+ * entre eles (requisito da sincronização). Ids já gravados nunca são
+ * trocados: as fábricas só chamam isto quando o registro não tem id.
+ * - crypto.randomUUID() quando existe (contexto seguro: https, localhost);
+ * - senão crypto.getRandomValues() — mesma qualidade, existe também em http
+ *   comum (ex.: o app aberto pelo IP da rede local);
+ * - sem Web Crypto nenhum (navegador muito antigo), Math.random: formato
+ *   válido, unicidade mais fraca.
+ * @returns {string}
+ */
+export function newId() {
+  const c = globalThis.crypto;
+  if (typeof c?.randomUUID === 'function') return c.randomUUID();
+  const b = new Uint8Array(16);
+  if (typeof c?.getRandomValues === 'function') c.getRandomValues(b);
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40;   // versão 4
+  b[8] = (b[8] & 0x3f) | 0x80;   // variante RFC 4122
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+// ── Contador global (Regra #11, compatibilidade) ──────────────────────────────
+// Antes da Etapa 4 os ids de registro vinham daqui ("1", "2"…). Nenhum
+// registro novo usa mais o contador; ele e setUidFloor/raiseUidFloor ficam
+// para quem ainda o chame, e os ids numéricos antigos continuam válidos.
 let _uid = 1;
 
-/** Gera um ID único como string numérica */
+/** Contador numérico em texto. NÃO use para ids de registro — use newId(). */
 export const uid = () => String(_uid++);
 
 /**
@@ -18,7 +46,9 @@ export const uid = () => String(_uid++);
  */
 export function raiseUidFloor(ids) {
   const nums = [0];
-  (ids || []).forEach((id) => { const n = parseInt(id, 10); if (!isNaN(n)) nums.push(n); });
+  // Só ids puramente numéricos são valores do contador; um UUID que começa
+  // com dígitos ("12345678-…") ou um "sem-id-5" não é.
+  (ids || []).forEach((id) => { if (typeof id === 'number' ? Number.isSafeInteger(id) : /^\d+$/.test(String(id))) nums.push(Number(id)); });
   _uid = Math.max(_uid, ...nums) + 1;
 }
 
@@ -40,33 +70,6 @@ export function setUidFloor(state) {
 
 // ── Utilitários de tempo ───────────────────────────────────────────────────────
 
-/** Converte "HH:MM" → número total de minutos desde 00:00. Ex: "14:30" → 870 */
-export const t2m = (t) => {
-  const [h, m] = t.split(':').map(Number);
-  return h * 60 + m;
-};
-
-/** Converte minutos desde 00:00 → string "HH:MM". Ex: 870 → "14:30" */
-export const m2t = (m) => {
-  const h  = Math.floor(m / 60) % 24;
-  const mn = m % 60;
-  return `${String(h).padStart(2, '0')}:${String(mn).padStart(2, '0')}`;
-};
-
-/** Soma `mins` minutos a um horário "HH:MM". Ex: addM("13:45", 30) → "14:15" */
-export const addM = (t, mins) => m2t(t2m(t) + mins);
-
-/**
- * Formata uma duração em minutos para exibição legível.
- * Ex: 45 → "45min" | 90 → "1h 30min" | 120 → "2h"
- */
-export function fmtTime(mins) {
-  if (mins < 60) return `${mins}min`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return m > 0 ? `${h}h ${m}min` : `${h}h`;
-}
-
 /**
  * Formata um Date como string YYYY-MM-DD na data LOCAL do aparelho
  * (para inputs type="date" e para o "hoje" de hábitos, missões e calendário).
@@ -82,13 +85,74 @@ export function fmtD(date) {
 
 // ── Segurança HTML ─────────────────────────────────────────────────────────────
 
-/** Escapa caracteres especiais HTML para evitar XSS em innerHTML */
+/**
+ * Escapa caracteres especiais HTML para evitar XSS em innerHTML: texto e
+ * valores de atributo entre aspas duplas ou simples (AUD-18).
+ * NÃO basta para uma string JS dentro de um atributo de evento — use jsArg().
+ */
 export function esc(str) {
   return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * AUD-18 — valor dentro de uma string JS entre aspas simples num atributo de
+ * evento:  onclick="fn('${jsArg(id)}')".
+ * O navegador decodifica as entidades HTML do atributo ANTES de executar o
+ * JavaScript, então esc() sozinho não protege (&#39; volta a ser ' e fecha a
+ * string). Por isso escapa primeiro como string JS e depois como HTML.
+ * Use só entre aspas simples, nunca fora delas.
+ */
+export function jsArg(value) {
+  const js = String(value)
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  return esc(js);
+}
+
+/**
+ * Id estável para um registro antigo gravado SEM id (Etapa 2a). Vem do
+ * conteúdo exatamente como está gravado, não da posição: inserir, remover ou
+ * reordenar outros registros não muda o id deste, e qualquer aba ou aparelho
+ * calcula o mesmo id para o mesmo registro. Registros idênticos ganham um
+ * sufixo pela ordem (-1, -2…); como não se distinguem, tanto faz qual deles
+ * uma ação atinge. O id passa a ser gravado na próxima gravação da lista.
+ * Colisão de hash (dois conteúdos diferentes, mesmo hash de 53 bits; chance
+ * da ordem de n²/2⁵⁴ para n registros sem id) cai no mesmo caso do sufixo:
+ * os ids continuam distintos dentro da leitura, mas dependem da ordem.
+ * @param {*} raw  o elemento como foi lido do armazenamento
+ * @param {Map<string, number>} seen  um Map novo a cada leitura da lista
+ * @param {(s: string) => number} [hash]  só para testes (forçar colisão)
+ */
+export function legacyIdFor(raw, seen, hash = _cyrb53) {
+  const s = JSON.stringify(raw) ?? String(raw);
+  // O hash em base 36 nunca contém "-", então um id com sufixo (base-1) nunca
+  // coincide com o id base de outro registro.
+  const base = `sem-id-${hash(s).toString(36)}`;
+  const n = seen.get(base) ?? 0;
+  seen.set(base, n + 1);
+  return n === 0 ? base : `${base}-${n}`;
+}
+
+/** cyrb53: hash de 53 bits, determinístico, sem dependência. */
+function _cyrb53(s) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { esc } from '../../../shared/utils.js';
+import { esc, jsArg } from '../../../shared/utils.js';
 
 /**
  * Controller de Evolução (Regra #19) — Musculação, Etapa 3.
@@ -46,7 +46,7 @@ export function createWorkoutProgressController({ progressUC, onChange }) {
     }
     return `<div class="msc-picker-list">
       ${exercises.map((e) => `<div class="msc-picker-item">
-        <button type="button" class="msc-picker-item-info" onclick="mscSelectProgressExercise('${esc(e.exerciseId)}')">
+        <button type="button" class="msc-picker-item-info" onclick="mscSelectProgressExercise('${jsArg(e.exerciseId)}')">
           <span class="msc-picker-item-name">${esc(e.name)}</span>
           ${e.archived ? ' <span class="msc-archived-badge">📦 arquivado</span>' : ''}
           ${e.deleted ? ' <span class="msc-archived-badge">removido do catálogo</span>' : ''}

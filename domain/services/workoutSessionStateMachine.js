@@ -1,8 +1,7 @@
 /**
  * Regra de negócio #18 — máquina de estados da sessão de treino.
- * em_andamento ⇄ finalizado — mesmo espírito de sessionStateMachine.js
- * (Regra #7), mas sem ciclo automático: a transição é sempre uma ação
- * explícita do usuário (finalizar/reabrir). Puras — nunca decidem nada
+ * em_andamento ⇄ finalizado, sem ciclo automático: a transição é sempre uma
+ * ação explícita do usuário (finalizar/reabrir). Puras — nunca decidem nada
  * sobre XP/hábito Academia (orquestrado em main.js).
  */
 

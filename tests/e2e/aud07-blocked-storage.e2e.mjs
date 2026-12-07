@@ -1,6 +1,6 @@
 // AUD-07 — com o armazenamento bloqueado pelo navegador, o app nem abria.
 import assert from 'node:assert/strict';
-import { open, test } from './harness.mjs';
+import { finishOnboarding, open, test } from './harness.mjs';
 
 // Navegadores com "bloquear todos os cookies" lançam SecurityError ao acessar window.localStorage.
 const blockStorage = () => {
@@ -36,14 +36,14 @@ await test('armazenamento bloqueado: o app abre o Início completo, sem erros', 
 // + aviso de que nada será salvo (junto com o AUD-06).
 await test('armazenamento bloqueado: navegação e troca de tema funcionam na sessão', async () => {
   const { ctx, page, errors } = await openBlocked();
-  // sem dados salvos é o primeiro acesso: o seletor de classe abre por cima
-  await page.click('#class-picker-modal .class-option:has-text("Mago")');
+  // sem dados salvos é o primeiro acesso: o onboarding (O2) abre por cima
+  await finishOnboarding(page, { playerClass: 'mago' });
   for (const [view, sel] of [['saude', '#saude-view'], ['missoes', '#missions-view'], ['perfil', '#perfil-view'], ['dashboard', '#inicio-view']]) {
     await page.click(`#sidebar .nav-item[data-view="${view}"]`);
     assert.ok(await page.locator(sel).isVisible(), `tela ${view}`);
   }
   await page.click('#sidebar .nav-item[data-view="config"]');
-  assert.ok(await page.locator('#wizard').isVisible(), 'Configurações');
+  assert.ok(await page.locator('#config-view').isVisible(), 'Configurações');
   const other = (await page.getAttribute('html', 'data-theme')) === 'dark' ? 'light' : 'dark';
   await page.locator(`input[name="cfg-theme"][value="${other}"]`).check();
   assert.equal(await page.getAttribute('html', 'data-theme'), other, 'tema trocado');

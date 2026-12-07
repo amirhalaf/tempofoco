@@ -11,22 +11,16 @@ const STORAGE_KEY = 'sched_v2';
  *
  * @returns {import('../../application/ports/stateRepository.js').StateRepository}
  */
-export function createLocalStorageRepository({ onSaveError, canWrite } = {}) {
+export function createLocalStorageRepository({ onSaveError, canWrite, keyFor } = {}) {
+  // Etapa 7 (Regra #26): chave física do escopo desta página — no modo local é
+  // a chave de sempre; numa conta, `acct:<id>:` + a chave. Resolvida a cada
+  // acesso, dentro do try: escopo indisponível = nada é lido nem gravado.
+  const key = () => (keyFor ? keyFor(STORAGE_KEY) : STORAGE_KEY);
   function load() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(key());
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      // Re-hidrata Date objects em schedule[].date (JSON serializa como string)
-      if (Array.isArray(parsed.schedule)) {
-        parsed.schedule.forEach(day => {
-          if (day.date && typeof day.date === 'string') {
-            day.date = day.date.includes('T')
-              ? new Date(day.date)
-              : new Date(day.date + 'T00:00:00');
-          }
-        });
-      }
       // Anti-colisão de IDs: eleva o contador acima do máximo existente
       setUidFloor(parsed);
       return parsed;
@@ -38,17 +32,18 @@ export function createLocalStorageRepository({ onSaveError, canWrite } = {}) {
   /**
    * @returns {boolean} false se a gravação falhou (quota excedida, modo
    *   privado...) e avisa onSaveError (aviso central, AUD-06). Quem precisa
-   *   garantir consistência (conclusão de sessão, XP, nome/classe) usa o
-   *   retorno para não aplicar a mudança em memória.
+   *   garantir consistência (XP, nome/classe) usa o retorno para não aplicar
+   *   a mudança em memória.
    */
   function save(state) {
     // AUD-05: só a aba que tem o controle grava (sem aviso: a tela de pausa explica).
     if (canWrite && !canWrite()) return false;
+    let k = STORAGE_KEY;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(k = key(), JSON.stringify(state));
       return true;
     } catch {
-      onSaveError?.(STORAGE_KEY);
+      onSaveError?.(k);
       return false;
     }
   }

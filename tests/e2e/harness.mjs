@@ -67,7 +67,7 @@ export async function shutdown() {
 /**
  * Abre o app num contexto novo.
  * @param {{ storage?: Object<string, any>, timezoneId?: string, clock?: string,
- *           viewport?: {width:number,height:number}, initScript?: Function,
+ *           viewport?: {width:number,height:number}, initScript?: Function, initArg?: any,
  *           expectState?: 'ready'|'locked'|'paused'|'error' }} opts
  *   storage é gravado no localStorage só no primeiro carregamento do contexto
  *   (recarregar a página não reescreve os dados).
@@ -87,15 +87,20 @@ export async function open(opts = {}) {
       sessionStorage.setItem('__seeded', '1');
     }, opts.storage);
   }
-  if (opts.initScript) await ctx.addInitScript(opts.initScript);
+  if (opts.initScript) await ctx.addInitScript(opts.initScript, opts.initArg);
   const page = await ctx.newPage();
   const errors = [];
+  // Toda requisição do contexto (página, scripts, imagens). As que não vão
+  // para o servidor local dos testes são saída real para a rede.
+  const requests = [];
+  ctx.on('request', r => requests.push(r.url()));
   page.on('pageerror', e => errors.push(e.message));
   page.on('dialog', d => d.accept());
   if (opts.clock) await page.clock.install({ time: new Date(opts.clock) });
   await page.goto(base);
   await waitForApp(page, opts.expectState);
-  return { ctx, page, errors };
+  const externalRequests = () => requests.filter(u => !u.startsWith(base) && !u.startsWith('data:'));
+  return { ctx, page, errors, base, requests, externalRequests };
 }
 
 /**
@@ -108,6 +113,16 @@ export async function waitForApp(page, state) {
     (s) => { const v = document.documentElement.dataset.appState; return s ? v === s : ['ready', 'locked', 'paused', 'error'].includes(v); },
     state,
   );
+}
+
+/**
+ * O2 — percorre o onboarding do primeiro acesso pela interface: introdução →
+ * caminho → classe. Usado pelos testes que começam num perfil sem classe.
+ */
+export async function finishOnboarding(page, { path = 'equilibrio', playerClass = 'mago' } = {}) {
+  await page.click('#onboarding-modal .onb-start');
+  await page.click(`#onboarding-modal .onb-path[data-path="${path}"]`);
+  await page.click(`#onboarding-modal .onb-class[data-class="${playerClass}"]`);
 }
 
 /** Lê e desserializa uma chave do localStorage da página. */

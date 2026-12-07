@@ -16,70 +16,89 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 
 ## Arquivos
 
-### wizardController.js
-`createWizardController({ getState, useCases: { configUC, taskUC }, notifier, onStepRenderers, taskRenderer, routineRenderer })`
 ### keyboardActivation.js (AUD-09)
-`installKeyboardActivation(document)` — um único ouvinte de `keydown`: Enter/Espaço acionam `click()` em qualquer elemento com `role="button"` que não seja `<button>` nativo (cabeçalho do dia, células do calendário, card/linha de livro, card da meta anual), com `preventDefault()` para o Espaço não rolar a página. O `modalController` mantém `aria-expanded` dos cabeçalhos de dia; `toggleStage` mantém `aria-pressed` das etapas; a célula do calendário tem `aria-label` com a data e `aria-pressed` no dia escolhido.
+`installKeyboardActivation(document)` — um único ouvinte de `keydown`: Enter/Espaço acionam `click()` em qualquer elemento com `role="button"` que não seja `<button>` nativo (células do calendário, card/linha de livro, card da meta anual), com `preventDefault()` para o Espaço não rolar a página. A célula do calendário tem `aria-label` com a data e `aria-pressed` no dia escolhido.
 
-- `goStep(n, { validate = true })` — sincroniza DOM, valida tarefas ao avançar ("Próximo →"), chama `configUC.setCurrentStep`, mostra painel correto, chama `onStepRenderers[n]()` se definido
-- `showWizard(n)` — abre pela navegação (menu) **sem** validar tarefas (AUD-08: Configurações/tema sempre acessíveis; gerar o cronograma valida em `scheduleUC.generate`). `showSchedule()` — alterna para `#sched-view`
-- `updateStepIndicator(n)` — atualiza classes `active`/`done` nos `#stp*`
+### sidebarController.js
+`createSidebarController()` → `{ setActive, toggle, close }`
+- `setActive(view)` — marca o item do menu com `.active` e `aria-current="page"`. Toda tela tem item próprio no menu.
 
-### taskRenderer.js
-`createTaskRenderer({ getState, useCases: { taskUC } })`
-- `render()` — gera `#task-list` innerHTML com `.task-row` para cada tarefa (inputs editáveis, stage-tags com on/off)
-- `syncTasksFromDOM()` — lê todos os `.task-row` e chama `taskUC.setTasks(updated)` — chamado antes de gerar cronograma
-- **Sempre `syncTasksFromDOM()` antes de `render()`** (AUD-03): `render()` redesenha a lista a partir do estado salvo, então qualquer redesenho (entrar na etapa 1 via `onStepRenderers[1]` em `main.js`, `addTask`, `removeTask`) lê antes o que está digitado nas linhas atuais. Linhas ausentes no DOM deixam a tarefa como está — nunca apaga.
+### playerRenderer.js
+`createPlayerRenderer({ getState, useCases: { playerUC }, onNameChange })` → `{ render, showXpFeedback }`
+- Desenha `#player-card` no Início (classe, nível, barra de XP) e a edição do nome no próprio cartão.
+- `onNameChange` (F3): chamado depois de salvar um nome novo. `main.js` o liga a `_renderInicioGreeting`, então a saudação muda na hora. Testes: `tests/e2e/player-name.e2e.mjs`.
 
-### routineRenderer.js
-`createRoutineRenderer({ getState, useCases: { routineUC }, notifier })`
-- `render()` — gera `#routine-list` com blocos de rotina (ícone, nome, horário, day-chips)
-- `openForm()`, `closeForm()`, `editBlock(id)` — controla visibilidade de `#routine-form`
-- `readForm()` → `{ name, cat, start, end, days[], editId }` — lê campos do formulário
-- `toggleDay(btn)` — alterna classe `.sel` no botão de dia clicado
+### waterRenderer.js
+`createWaterRenderer({ habitUC, config, containerId })` → `{ render, openSettings, closeSettings }`
+- Cartão da Água, usado no Início e na Saúde. Os dois ficam no DOM ao mesmo tempo, então cada um tem o próprio campo de valor (`${containerId}-custom-amt`). O formulário de ajustes ainda usa o id fixo `water-settings-goal`.
 
-### energyRenderer.js
-`createEnergyRenderer({ getState, useCases: { energyUC } })`
-- `renderTimeline()` — reconstrói `#energy-timeline` como barra proporcional colorida + chama `renderRows()`
-- `renderRows()` — gera `#energy-rows` com inputs de horário e select de nível
-- `syncFromDOM()` — lê `.energy-row` do DOM, chama `energyUC.setEnergySlots(updated)`, re-renderiza
+### leituraRenderer.js
+`createLeituraRenderer({ habitUC, config, bookUC, containerId })` → `{ render }`
+- Cartão compacto do hábito Leitura no Início: livro atual e progresso diário.
 
-### configController.js
-`createConfigController({ getState, useCases: { configUC } })`
-- `updateSesDur()` — lê sliders `#ses-dur` / `#ses-break`, atualiza labels, chama `configUC.updateConfig`
-- `readForm()` → `{ start, exam, sessionMins, breakMins }` — lê todos os campos do step 4
+### habitRenderer.js
+`createHabitRenderer({ habitUC, config, containerId })` → `{ render }`
+- Cartão genérico de hábito (Academia e Creatina na Saúde), adaptado a `config.mode` (`boolean` ou `amount`).
 
-### scheduleRenderer.js
-`createScheduleRenderer({ getState, timerDriver, sessionRenderer })`
-- `render()` — renderiza stats, legenda, banner de perdidas, day-cards, exam-card, e chama `sessionRenderer.renderFeedback()`
-- `buildSessionHTML(session, state)` — usa `timerDriver.getActiveSessionId()` para renderizar estado correto do botão Pomodoro
-- Day cards colapsados por padrão exceto hoje e passados
+### missionsRenderer.js
+`createMissionsRenderer({ habitSources, annualSources, isPriority? })` → `{ render, showView }`
+- Tela de Missões: missões diárias de hábito (com resgate) e metas anuais (sem resgate).
+- O4: a ordem de `habitSources` é a ordem dentro de cada seção (`main.js` entrega já ordenada com `orderByPath`). `isPriority(habitId)` marca a missão com `.msn-card--path` e a etiqueta "🧭 Seu caminho". Cada cartão diário tem `data-habit`.
 
-### sessionRenderer.js
-`createSessionRenderer({ getState, timerDriver })`
-- `renderFeedback()` — seção de análise de desempenho: progresso por matéria, eficiência por energia, insights automáticos
-- `updateTimerDisplay(sessionId, remaining)` — atualiza apenas `#tdur-{id}` e `#tbtn-{id}` (chamado a cada segundo pelo `onTick` — sem re-render completo)
-- `resetTimerDisplay(sessionId, durMins)` — restaura badge/botão para estado idle após `stopPomodoro()`
+### diaryRenderer.js
+`createDiaryRenderer({ canWrite })` → `{ render, addEntry, deleteEntry, startEdit, saveEdit }`
+- Tela de Anotações: desenha `#notes-card` dentro de `#notes-view`. Grava direto em `diary_v1` (no escopo da página: `createDiaryRenderer({ canWrite, keyFor })`, Etapa 7) (até 100 entradas), passando por `canWrite()`; descarta entradas corrompidas ao carregar. Uma falha de gravação ainda não gera aviso (Regra #22). **Sem cópia em memória (Etapa 2a):** relê o armazenamento no início de cada desenho e de cada alteração, então nunca grava uma lista antiga por cima do que outro escritor gravou; salvar a edição de um item excluído por fora não o ressuscita, e o texto digitado vira item novo. Item antigo sem id ganha `legacyIdFor()` (`shared/utils.js`): um id derivado do conteúdo gravado, nunca da posição, então inserir, remover ou reordenar outros itens não o desloca; ele é gravado na próxima gravação da lista.
 
-### gradeRenderer.js
-`createGradeRenderer({ getState, useCases: { gradeUC } })`
-- `showView()` — alterna para `#grades-view`, inicializa `#grd-date` com hoje
-- `render()` — constrói datalist, select de filtro, cards de resumo por matéria, histórico filtrado
-- `submitForm()` — lê `#grd-subject/value/max/date`, chama `gradeUC.addGrade`, limpa campos
-- `setFilter(subject)` — muda `#grd-filter` e re-renderiza
+### calendarViewController.js
+`createCalendarViewController({ repository, onMutation, habitSources, daySummaryFn })`
+- Tela de Calendário: grade do mês, painel do dia e formulário de eventos (`selectDay`, `openAdd`, `openEdit`, `saveForm`, `deleteEvent`). **Sem cópia em memória (Etapa 2a):** relê o armazenamento no início de cada desenho e de cada alteração, então nunca grava uma lista antiga por cima do que outro escritor gravou; salvar a edição de um item excluído por fora não o ressuscita, e o texto digitado vira item novo. Item antigo sem id ganha `legacyIdFor()` (`shared/utils.js`): um id derivado do conteúdo gravado, nunca da posição, então inserir, remover ou reordenar outros itens não o desloca; ele é gravado na próxima gravação da lista.
 
-### modalController.js
-`createModalController()`
-- `openModal()`, `closeModal()` — toggle classe `.open` em `#confirm-modal`
-- `collapseAll()`, `expandAll()` — adiciona/remove `.collapsed` em todos os `.day-card`
-- `toggleDay(header)` — alterna `.collapsed` no `.day-card` pai do header clicado
+### xpMigrationRenderer.js (Etapa 5)
+`createXpMigrationRenderer({ ledgerUC, notifier, onChanged })` → `{ renderBox, renderBanner, open, cancel, setAck, confirm }`
+- `renderBox()` desenha `#xpmig-box` em Configurações: situação do livro-razão (`data-xpmig-status` = `pending`/`active`/`blocked`) e, depois de `open()` ("Revisar migração"), a prévia: tabela atual × proposto (na reconciliação, livro-razão × gravado × proposto), cada mudança em linguagem do usuário (`li[data-code]`), diferença de total, marcadores, cópia do original, link para o backup, marcação obrigatória quando há mudança (`#xpmig-ack` habilita os botões) e Confirmar/Cancelar. Todo valor gravado passa por `esc()`.
+- `renderBanner()` mostra `#inicio-xpmig-banner` no Início enquanto houver algo pendente; "Revisar" chama `window.xpMigReview` (vai para Configurações já com a prévia aberta).
+- `confirm(choice)`: prévia desatualizada → aviso e prévia refeita; falha de gravação → a prévia continua aberta (o aviso central já apareceu).
+
+### backupExporter.js (Etapa 3)
+`createBackupExporter({ readSnapshot, notifier, now?, digest?, download? })` → `{ exportBackup }`. Lê as chaves ativas, monta o backup (`backupBuilder.js`), confere o arquivo gerado e só então baixa por um Blob local. Falha de leitura, de Web Crypto, de verificação ou de download avisa e não baixa nada; dois cliques seguidos geram um arquivo só.
+
+### calendarRenderer.js
+`createCalendarRenderer({ repository })` — widget antigo. `main.js` ainda o instancia (`calRend`), mas nenhuma tela o usa.
 
 ### classEmblemRenderer.js
 `createClassEmblemRenderer({ getState })`
-- `render()`: puts the player's class emblem (hand-drawn SVG, 32×32 viewBox) into every `[data-class-emblem="<px>"]` element. Today those are the sidebar logo (28px) and the Cronograma header (30px).
+- `render()`: puts the player's class emblem (hand-drawn SVG, 32×32 viewBox) into every `[data-class-emblem="<px>"]` element. Today those are the sidebar logo (28px) and the header shown in Configurações (30px).
 - Look: gold body, dark-brown outline and one detail in the class color. That color and the label come from `PLAYER_CLASSES`, never duplicated. Mago = hat, Guerreiro = sword, Arqueiro = bow. If `hasChosenClass` is false, it shows a neutral shield.
 - Accessible: `role="img"` + `aria-label` ("Classe: Mago"). Each call generates unique gradient ids.
 - `main.js` calls it on boot and in `window.selectClass`.
+- Seletor de classe (F2, em `main.js` + `#class-picker-modal`): na troca (`hasChosenClass` true) aparece "Cancelar", e Esc ou clique no fundo fecham sem mudar a classe. Desde a O2 o `init()` não o abre mais: a primeira escolha é feita no onboarding (abaixo). Se for aberto sem classe escolhida, continua sem Cancelar. Testes: `tests/e2e/class-picker.e2e.mjs`.
+
+### onboardingRenderer.js (O2 — Onboarding RPG)
+`createOnboardingRenderer({ useCases: { playerUC }, onComplete? })` → `{ open, close, isOpen, start, choosePath, back, chooseClass }`
+- Modal `#onboarding-modal` / `#onboarding-body` (`role="dialog"`), aberto pelo `init()` só quando `hasChosenClass` é false. Quem já tem classe nunca o vê, e ele nem é desenhado.
+- Três telas (`data-step`): `intro` → `path` (os três `DEVELOPMENT_PATHS`, com o aviso de que nada fica bloqueado e de que dá para trocar depois em Configurações) → `class` (as três classes, com a `suggestedClass` do caminho destacada e o selo "Sugerida"; qualquer uma pode ser escolhida). "Voltar" anda uma tela para trás e mantém o caminho marcado (`aria-pressed`).
+- Obrigatório: sem fechar; Esc e clique fora não fazem nada. O foco vai para o botão útil de cada tela (a sugerida, na de classe).
+- Nada é gravado até a classe: `chooseClass` chama `playerUC.completeOnboarding({ path, playerClass })` (uma gravação só). Falha de gravação ou armazenamento bloqueado: aviso central, nada aplicado, o modal fecha (não prende) e volta no próximo carregamento.
+- Handlers em `main.js`: `onbStart`, `onbChoosePath`, `onbBack`, `onbChooseClass`. Reaproveita o visual de `.class-option`; cores dos caminhos só na apresentação (`PATH_COLORS`).
+- Testes: `tests/e2e/onboarding.e2e.mjs`; nos testes que começam num perfil sem classe, `finishOnboarding(page, { path, playerClass })` do `harness.mjs`.
+
+### pathSettingsRenderer.js (O3 — Caminho de desenvolvimento em Configurações)
+`createPathSettingsRenderer({ getState, useCases: { playerUC } })` → `{ render, open, choose }`
+- Desenha `#path-box` (seção de Configurações): os três caminhos como `.class-option.path-opt[data-path]`; o atual tem `aria-pressed="true"` e o selo "✓ Atual". `open()` é chamado pelo `navTo('config')`.
+- `choose(id)` (handler `window.choosePathSetting`) chama `playerUC.setPath` — grava só `player.focusPath`; classe, nome, XP, nível, hábitos e livro-razão não mudam. Clicar no caminho atual não grava nada.
+- A seção é sempre redesenhada a partir do estado: falha de gravação ou armazenamento bloqueado → aviso central, a seleção anterior continua marcada, sem mensagem de sucesso. Sucesso → "Caminho alterado para …" (`role="status"`) e o foco fica no botão escolhido.
+- Jogador antigo sem caminho: nada marcado e o texto "Você ainda não escolheu um caminho"; abrir a tela não grava nada.
+- Só a escolha e o destaque; a reordenação do Início e das Missões é feita pelo `pathPersonalizer` (O4), no próximo desenho de cada tela.
+- Testes: `tests/e2e/path-settings.e2e.mjs`.
+
+### pathPersonalizer.js (O4 — Personalização do Início e das Missões)
+`createPathPersonalizer({ getState })` → `{ applyInicio, priorities }`
+- Só apresentação: nada é gravado, nada some, nenhum hábito liga/desliga. Usa as `priorities` da O1 via `orderByPath`; Equilíbrio, sem caminho ou caminho inválido → ordem original do HTML.
+- `applyInicio()` (chamado ao fim de `_renderInicioHabits` e no `onComplete` do onboarding): reordena **no DOM** (não com `order` do CSS, para o Tab e o leitor de tela seguirem a ordem da tela) os filhos `[data-path-key]` de cada `[data-path-order]` do Início — os cartões de navegação (`biblioteca`, `musculacao`, `missoes`, `saude`) e os cartões de hábito da lateral (`water`, `leitura`; o cartão do jogador fica antes). A ordem original fica em `data-path-index`. Só mexe no DOM se a ordem mudou.
+- Destaque: `.is-path-priority` + etiqueta "🧭 Seu caminho" (texto). Nos cartões de hábito (`data-path-tag="css"`, redesenhados por innerHTML) a etiqueta vem do CSS (`::before`).
+- `#inicio-path`: com caminho, o selo "❤️ Caminho da Saúde" + "Trocar"; jogador antigo (com classe, sem caminho), um convite discreto e opcional ("Escolher caminho"); os dois levam a Configurações. Sem classe (onboarding pendente) → oculto. Some/troca no próximo desenho do Início.
+- `priorities()`: lista do caminho atual, usada no `isPriority` das Missões.
+- Testes: `tests/e2e/path-personalization.e2e.mjs`.
 
 ### readingViewController.js
 `createReadingViewController({ bookUC, habitUC, habitConfig, reviewUC, readingHistoryUC })`
@@ -91,23 +110,24 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 - `openDailySettings`/`openAnnualEdit` — edição inline das metas diária/anual (card de resumo automático, não a estante curada)
 
 ### workoutPlanController.js
-`createWorkoutPlanController({ planUC, exerciseUC, sessionVC?, progressVC? })` — Musculação, Etapa 1 (Regras #16/#17)
-- Dono do shell de 3 abas (`setTab('fichas'|'treino'|'evolucao')`) — "Treino" delega pra `sessionVC.renderBody()` (Etapa 2) e "Evolução" pra `progressVC.renderBody()` (Etapa 3), cada um só quando injetado; sem o respectivo controller, mostra placeholder. Evita duplicar a marcação das 3 abas em cada controller de área.
+`createWorkoutPlanController({ planUC, exerciseUC, sessionVC?, progressVC? })` — Musculação (Regras #16/#17)
+- Dono do shell de 3 abas (`setTab('fichas'|'treino'|'evolucao')`) — "Treino" delega pra `sessionVC.renderBody()` e "Evolução" pra `progressVC.renderBody()`, cada um só quando injetado; sem o respectivo controller, mostra placeholder. Evita duplicar a marcação das 3 abas em cada controller de área.
 - Editor de ficha (criar/editar compartilham o mesmo estado, `_editPlanId` null = criando): `openCreateForm`/`openEditForm(id)`/`cancelEditor`/`saveEditor()` → `{success, reason?}` pro handler notificar o motivo exato de uma recusa (nome vazio, sem exercícios, séries/reps inválidos).
 - Edição dos exercícios da ficha é um **rascunho em memória** (`_draftName`/`_draftExercises`) — nada é persistido até `saveEditor()`. `_syncDraftFromDOM()` lê os inputs atuais (séries/reps/carga/unidade por linha) antes de qualquer ação que force um re-render (`moveExercise`, `removeExerciseFromDraft`, `openPicker`), pra nunca perder edição em outra linha.
-- `moveExercise(idx, direction)` — reordena só o rascunho em memória; `reorderExercise` do use case só é chamado em contextos futuros (Etapa 2) onde a persistência já existe por série autossalva.
+- `moveExercise(idx, direction)` — reordena só o rascunho em memória; o `reorderExercise` do use case não é usado por este editor.
 - Seletor de exercício (`openPicker`/`closePicker`/`searchPicker`/`setPickerMuscleGroup`/`togglePickerArchived`): busca + filtro no catálogo (seed + customizados), cadastro manual inline (`openManualExerciseForm`/`saveManualExercise` — grava via `exerciseUC.addExercise` e já seleciona pra ficha), e ações de arquivar/desarquivar/excluir por exercício customizado — exercícios do catálogo seed nunca mostram essas ações (nunca são customizados).
-- Layout mobile-first desde a Etapa 1: cartões empilhados (nunca `<table>`), grid de 4 campos por linha de exercício colapsa pra 2 colunas em telas estreitas (`@media max-width:560px`).
+- Layout mobile-first: cartões empilhados (nunca `<table>`), grid de 4 campos por linha de exercício colapsa pra 2 colunas em telas estreitas (`@media max-width:560px`).
 
 ### workoutSessionController.js
-`createWorkoutSessionController({ sessionUC, planUC, exerciseUC, onChange })` — Musculação, Etapa 2 (Regra #18)
+`createWorkoutSessionController({ sessionUC, planUC, exerciseUC, onChange })` — Musculação (Regra #18)
 - Não é dono de view/DOM: expõe `renderBody()` (retorna HTML, nunca escreve no DOM) pra `workoutPlanController` embutir na aba "Treino". Toda ação mutante chama `onChange()` (injetado por `main.js` como `() => workoutPlanVC.render()`) em vez de se auto-renderizar — evita acoplamento direto entre os dois controllers.
 - Quase sem estado próprio: como cada ação já persiste imediatamente (autosave), a sessão ativa é sempre lida fresca de `sessionUC.getActiveSession()` a cada render — não existe "rascunho em memória" como no editor de fichas. Único estado local é de UI (seletor de "adicionar exercício fora do planejado" aberto/query).
 - `finishSession`/`markHabitSynced` são repassados crus pro use case, **sem** chamar `onChange()` — `main.js` orquestra a sincronização com o hábito Academia antes de disparar o render final (evita piscar a tela duas vezes). Ver Regra #18 pra idempotência completa.
 - Tela sem sessão ativa mostra fichas disponíveis pra iniciar + "Treino livre" + até 5 sessões finalizadas recentes com opção de reabrir.
+- Séries (F1): o campo de unidade vem **preenchido de verdade** (`_defaultUnit`: a da última série com carga do exercício, senão a da ficha, senão `kg`), nunca só como exemplo. `addSet`/`updateSet` recusados por valor digitado (`reps`/`load`/`unit`) **não** chamam `onChange()`: nada mudou no armazenamento e o que a pessoa digitou fica nos campos; qualquer outro resultado redesenha. `main.js` (`mscAddSet`) só envia a unidade quando há carga — série só com repetições continua `load:null, loadUnit:null`. Testes: `tests/e2e/workout-sets.e2e.mjs`.
 
 ### workoutProgressController.js
-`createWorkoutProgressController({ progressUC, onChange })` — Musculação, Etapa 3 (Regra #19)
+`createWorkoutProgressController({ progressUC, onChange })` — Musculação (Regra #19)
 - Mesmo padrão de `workoutSessionController.js`: `renderBody()` retorna HTML, nunca escreve no DOM; toda ação mutante (seleção de exercício, comparação) chama `onChange()`.
 - Lista inicial deriva de `progressUC.getExercisesWithHistory()` — mostra badge "arquivado"/"removido do catálogo" quando aplicável, sem esconder o exercício.
 - Tela de estatísticas: cartões de última/maior carga (um valor por unidade, nunca combinados), gráfico de barras por unidade (reaproveita `.bib-diary-bars`/`.bib-diary-bar` — mesmo CSS do Diário do Leitor, zero dependência nova), nota explícita quando `stats.hasActiveEdit` é true, histórico recente com datas curtas (`_fmtShortDate`, formato `dd/mm` — **não** o formato longo `_fmtDate`, que estoura a largura fixa de `.bib-diary-entry-date`).

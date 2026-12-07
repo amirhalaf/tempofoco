@@ -3,9 +3,11 @@ import { XP_CONFIG }                      from '../../../shared/constants.js';
 import { esc }                            from '../../../shared/utils.js';
 
 /**
- * @param {{ getState, useCases: { playerUC } }} ctx
+ * @param {{ getState, useCases: { playerUC }, onNameChange?: () => void }} ctx
+ *   onNameChange (F3): chamado depois de salvar um nome novo, para quem mostra
+ *   o nome fora do cartão (a saudação do Início) atualizar na hora.
  */
-export function createPlayerRenderer({ getState, useCases: { playerUC } }) {
+export function createPlayerRenderer({ getState, useCases: { playerUC }, onNameChange }) {
 
   function render() {
     const el = document.getElementById('player-card');
@@ -29,13 +31,13 @@ export function createPlayerRenderer({ getState, useCases: { playerUC } }) {
           <div class="player-name" title="Clique para editar">${esc(player.name)}</div>
           <div class="player-class">${cls.label}&ensp;<span class="player-title">${esc(title)}</span></div>
         </div>
-        <div class="player-level-badge">Nv.&nbsp;${player.level}</div>
+        <div class="player-level-badge">Nv.&nbsp;${esc(player.level)}</div>
       </div>
       <div class="player-xp-row">
         <div class="player-xp-track">
           <div class="player-xp-fill" style="width:${pct}%"></div>
         </div>
-        <span class="player-xp-label">${player.xp}&nbsp;/&nbsp;${xpNeeded}&thinsp;XP</span>
+        <span class="player-xp-label">${esc(player.xp)}&nbsp;/&nbsp;${xpNeeded}&thinsp;XP</span>
       </div>
       <button class="player-change-btn" onclick="openClassPicker()">✦ Trocar classe</button>`;
 
@@ -71,6 +73,7 @@ export function createPlayerRenderer({ getState, useCases: { playerUC } }) {
         const val = input.value.trim() || current;
         playerUC.setName(val);
         nameEl.textContent = getState().player.name;
+        onNameChange?.();
       }
       nameEl.addEventListener('click', _startNameEdit);
     });
@@ -79,7 +82,7 @@ export function createPlayerRenderer({ getState, useCases: { playerUC } }) {
   /** Shows a floating "+N XP" or "⬆ LEVEL UP!" pop over the card. */
   function showXpFeedback({ gained, didLevelUp }) {
     const el = document.getElementById('player-card');
-    if (!el) return;
+    if (!el || (!didLevelUp && !(gained > 0))) return;   // XP já recebido antes (Etapa 5): nada a mostrar
     const pop = document.createElement('div');
     pop.className = 'xp-pop' + (didLevelUp ? ' xp-pop--levelup' : '');
     pop.textContent = didLevelUp ? '⬆ LEVEL UP!' : `+${gained} XP`;

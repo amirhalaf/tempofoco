@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import { open, readLs, test, totalXp, waitForApp } from './harness.mjs';
 
 const PLAYER = { name: 'Ana', playerClass: 'mago', level: 1, xp: 0, hasChosenClass: true };
-const TASK = { id: '1', name: 'Matemática', hours: 2, priority: 'alta', difficulty: 'alta', stages: ['leitura', 'revisao'], color: '#e85d75', taskStart: '2026-10-24', deadline: '2026-10-30' };
 const SEED = {
-  sched_v2: { player: PLAYER, tasks: [TASK], cfg: { start: '2026-10-24', exam: '2026-10-30', sessionMins: 25, breakMins: 5, usePomodoro: true } },
+  sched_v2: { player: PLAYER },
   biblioteca_v1: { books: [{ id: 'b1', title: 'Conto Curto', totalPages: 10, pagesRead: 0, status: 'reading' }] },
 };
 
@@ -135,13 +134,11 @@ await test('bônus de livro com o XP falhando: conclusão desfeita, sem "+100", 
   await ctx.close();
 });
 
-await test('aviso central: falha ao salvar tarefas (fluxo sem XP) avisa explicitamente', async () => {
+await test('aviso central: falha ao salvar uma preferência (fluxo sem XP) avisa explicitamente', async () => {
   const { ctx, page } = await openApp();
   await page.click('#sidebar .nav-item[data-view="config"]');
-  await page.click('#panel-2 button:has-text("← Voltar")');
-  await page.locator('#task-list .task-name-in').first().fill('Cálculo');
-  await fail(page, ['sched_v2']);
-  await page.click('#panel-1 button:has-text("Próximo →")');
+  await fail(page, ['habit_water_v1']);
+  await page.uncheck('#cfg-water-enabled');
   const t = await toast(page);
   assert.match(t.cls, /toast-err/);
   assert.match(t.text, /salvar/i);

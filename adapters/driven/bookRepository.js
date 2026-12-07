@@ -2,12 +2,16 @@
  * Repositório de livros da Biblioteca.
  * Armazena: { books: Book[], annualGoal: number }
  */
-export function createBookRepository({ onSaveError, canWrite } = {}) {
+export function createBookRepository({ onSaveError, canWrite, keyFor } = {}) {
   const KEY = 'biblioteca_v1';
+  // Etapa 7 (Regra #26): chave física do escopo desta página — no modo local é
+  // a chave de sempre; numa conta, `acct:<id>:` + a chave. Resolvida a cada
+  // acesso, dentro do try: escopo indisponível = nada é lido nem gravado.
+  const key = () => (keyFor ? keyFor(KEY) : KEY);
 
   function load() {
     try {
-      const raw = localStorage.getItem(KEY);
+      const raw = localStorage.getItem(key());
       return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
@@ -18,11 +22,12 @@ export function createBookRepository({ onSaveError, canWrite } = {}) {
   function save(data) {
     // AUD-05: só a aba que tem o controle grava (sem aviso: a tela de pausa explica).
     if (canWrite && !canWrite()) return false;
+    let k = KEY;
     try {
-      localStorage.setItem(KEY, JSON.stringify(data));
+      localStorage.setItem(k = key(), JSON.stringify(data));
       return true;
     } catch {
-      onSaveError?.(KEY);
+      onSaveError?.(k);
       return false;
     }
   }

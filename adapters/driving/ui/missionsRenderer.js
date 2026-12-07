@@ -1,14 +1,18 @@
-import { fmtD }                          from '../../../shared/utils.js';
+import { fmtD, esc, jsArg }             from '../../../shared/utils.js';
 import { calcTodayAmount } from '../../../domain/services/habitStreakCalculator.js';
 import { calcXpReward }   from '../../../domain/services/xpCalculator.js';
 
 /**
  * Renderer da tela de Missões.
- * habitSources  — () => Array<{ config, habitUC }>  (missões diárias de hábito)
+ * habitSources  — () => Array<{ config, habitUC }>  (missões diárias de hábito;
+ *                 a ordem da lista é a ordem dentro de cada seção — O4: main.js
+ *                 já entrega ordenada pelo caminho de desenvolvimento)
  * annualSources — () => Array<AnnualStats>           (missões anuais sem claim)
  *   AnnualStats: { goal, completed, year }
+ * isPriority    — (habitId) => boolean (O4, opcional): missão priorizada pelo
+ *                 caminho ganha .msn-card--path e a etiqueta "🧭 Seu caminho".
  */
-export function createMissionsRenderer({ habitSources, annualSources = null }) {
+export function createMissionsRenderer({ habitSources, annualSources = null, isPriority = () => false }) {
 
   function _classify(config, habitUC) {
     const today     = fmtD(new Date());
@@ -26,28 +30,29 @@ export function createMissionsRenderer({ habitSources, annualSources = null }) {
 
   function _dailyCardHTML(config, st) {
     const { todayAmt, goalMet, claimed, pct, xpReward, remaining, streak, goal } = st;
+    const prio     = isPriority(config.id) === true;
     const barColor = claimed ? 'var(--success)' : goalMet ? 'var(--yellow)' : 'var(--primary)';
 
     let statusHTML;
     if (claimed) {
-      const streakLabel = streak === 1 ? '1 dia de ofensiva' : `${streak} dias de ofensiva`;
+      const streakLabel = streak === 1 ? '1 dia de ofensiva' : `${esc(streak)} dias de ofensiva`;
       statusHTML = `<div class="msn-status msn-status--done">✅ Missão concluída hoje · 🔥 ${streakLabel}</div>`;
     } else if (goalMet) {
       statusHTML = `
         <div class="msn-mission-ready">
           <span class="msn-status msn-status--ready">⚔️ Pronta para concluir · +${xpReward} XP</span>
-          <button class="btn btn-primary btn-sm msn-claim-btn" onclick="missionClaim('${config.id}')">Concluir Missão</button>
+          <button class="btn btn-primary btn-sm msn-claim-btn" onclick="missionClaim('${jsArg(config.id)}')">Concluir Missão</button>
         </div>`;
     } else {
-      statusHTML = `<div class="msn-status msn-status--pending">faltam ${remaining.toLocaleString('pt-BR')} ${config.unit} · +${xpReward} XP</div>`;
+      statusHTML = `<div class="msn-status msn-status--pending">faltam ${esc(remaining.toLocaleString('pt-BR'))} ${config.unit} · +${xpReward} XP</div>`;
     }
 
     return `
-      <div class="msn-card${claimed ? ' msn-card--done' : ''}">
+      <div class="msn-card${claimed ? ' msn-card--done' : ''}${prio ? ' msn-card--path' : ''}" data-habit="${esc(config.id)}">
         <div class="msn-card-head">
           <span class="msn-card-icon">${config.icon}</span>
-          <span class="msn-card-label">${config.label}</span>
-          <span class="msn-card-prog">${todayAmt.toLocaleString('pt-BR')} / ${goal.toLocaleString('pt-BR')} ${config.unit}</span>
+          <span class="msn-card-label">${config.label}</span>${prio ? '<span class="path-tag">🧭 Seu caminho</span>' : ''}
+          <span class="msn-card-prog">${esc(todayAmt.toLocaleString('pt-BR'))} / ${esc(goal.toLocaleString('pt-BR'))} ${config.unit}</span>
         </div>
         <div class="msn-bar-track">
           <div class="msn-bar-fill" style="width:${Math.round(pct * 100)}%;background:${barColor}"></div>
@@ -64,8 +69,8 @@ export function createMissionsRenderer({ habitSources, annualSources = null }) {
       <div class="msn-card${completed >= goal ? ' msn-card--done' : ''}">
         <div class="msn-card-head">
           <span class="msn-card-icon">📚</span>
-          <span class="msn-card-label">Ler ${goal} livros em ${year}</span>
-          <span class="msn-card-prog">${completed} / ${goal}</span>
+          <span class="msn-card-label">Ler ${esc(goal)} livros em ${year}</span>
+          <span class="msn-card-prog">${esc(completed)} / ${esc(goal)}</span>
         </div>
         <div class="msn-bar-track">
           <div class="msn-bar-fill" style="width:${Math.round(pct * 100)}%;background:${completed >= goal ? 'var(--success)' : 'var(--primary)'}"></div>

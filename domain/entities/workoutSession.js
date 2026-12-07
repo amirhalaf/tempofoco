@@ -1,4 +1,4 @@
-import { uid, fmtD } from '../../shared/utils.js';
+import { newId, fmtD } from '../../shared/utils.js';
 
 export const SESSION_STATUSES = ['em_andamento', 'finalizado'];
 
@@ -8,7 +8,7 @@ export const SESSION_STATUSES = ['em_andamento', 'finalizado'];
  */
 export function normalizeSet({ id, load, loadUnit, reps, completed, createdAt } = {}) {
   return {
-    id:        id ?? uid(),
+    id:        id ?? newId(),
     load:      Number.isFinite(load) && load >= 0 ? load : null,
     loadUnit:  loadUnit ? String(loadUnit).trim() : null,
     reps:      Number.isInteger(reps) && reps >= 0 ? reps : 0,
@@ -49,7 +49,7 @@ export function createWorkoutSession({
   academiaHabitClaimed, createdAt, updatedAt,
 } = {}) {
   return {
-    id:                    id ?? uid(),
+    id:                    id ?? newId(),
     planId:                planId ?? null,
     planName:              planName ? String(planName).trim() : null,
     date:                  date ?? fmtD(new Date()),
