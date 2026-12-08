@@ -62,6 +62,9 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 ### backupExporter.js (Etapa 3)
 `createBackupExporter({ readSnapshot, notifier, now?, digest?, download? })` → `{ exportBackup }`. Lê as chaves ativas, monta o backup (`backupBuilder.js`), confere o arquivo gerado e só então baixa por um Blob local. Falha de leitura, de Web Crypto, de verificação ou de download avisa e não baixa nada; dois cliques seguidos geram um arquivo só.
 
+### accountRenderer.js (Etapa 10)
+`createAccountRenderer({ auth, notifier, onScopeChange, onRecovered? })` → `{ render, show, submit, signOut, startRecovery, setMessage }`. Seção `#config-account` ("🔐 Conta (beta)") em Configurações, desenhada só com `?conta=1`. Telas `login`/`signup`/`forgot`/`sent`/`recovery`, conectado e sessão expirada; `auth` null = contas indisponíveis (config vazia). Entrar, cadastro que já entra e sair chamam `onScopeChange` (`main.js` fecha as gravações e recarrega). Durante a requisição o formulário fica desabilitado; erro → mensagem `role="alert"` e o e-mail digitado continua. Handlers em `main.js`: `accountShow`, `accountSubmit`, `accountSignOut`. Volta de link de recuperação: `main.js` fecha o onboarding obrigatório para a troca de senha e `onRecovered` o reabre. Testes: `tests/e2e/account.e2e.mjs` (Supabase Auth falso via `ctx.route`, sem rede real).
+
 ### calendarRenderer.js
 `createCalendarRenderer({ repository })` — widget antigo. `main.js` ainda o instancia (`calRend`), mas nenhuma tela o usa.
 

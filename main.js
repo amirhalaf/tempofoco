@@ -10,6 +10,7 @@ import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
 import { createPlayer, PLAYER_CLASSES } from './domain/index.js';
 import { resolveScope, scopedKey }      from './domain/services/storageScope.js';
 import { orderByPath, resolveFocusPath } from './domain/services/focusPath.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, ACCOUNT_FLAG_PARAM } from './shared/supabaseConfig.js';
 
 import {
   createLocalStorageRepository,
@@ -65,6 +66,7 @@ import {
   createBackupExporter,
   createXpMigrationRenderer,
   createCardioRenderer,
+  createAccountRenderer,
 } from './adapters/driving/ui/index.js';
 
 
@@ -96,7 +98,28 @@ const tabOwnership = createTabOwnership();
 // authSession.js), toda chave vira `acct:<id>:<chave>` — a conta nunca lê nem
 // grava chaves locais ou de outra conta. Sessão ilegível → `blocked`: nada é
 // resolvido e o app não abre (falha fechada, sem cair no modo local).
-const authSession  = createAuthSession();
+//
+// Etapa 10: o provedor real é o Supabase Auth, SÓ com o modo conta (beta)
+// ligado por `?conta=1` na URL e com o projeto configurado
+// (shared/supabaseConfig.js). Sem isso o app é exatamente o de antes: o módulo
+// do Supabase nem é importado e nada sai para a rede. A volta de um link de
+// e-mail (?code=…, PKCE) é lida aqui, antes de decidir o escopo.
+const _accountMode = (() => {
+  try { return new URLSearchParams(location.search).has(ACCOUNT_FLAG_PARAM); } catch { return false; }
+})();
+let accountAuth   = null;
+let _authRedirect = null;
+if (_accountMode && !globalThis.__TEMPOFOCO_TEST_AUTH__) {
+  const cfg = globalThis.__TEMPOFOCO_TEST_SUPABASE__ ?? { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY };
+  if (cfg.url && cfg.anonKey) {
+    try {
+      const { createSupabaseAuth } = await import('./adapters/driven/supabaseAuth.js');
+      accountAuth   = createSupabaseAuth({ url: cfg.url, anonKey: cfg.anonKey });
+      _authRedirect = await accountAuth.consumeRedirect();   // PKCE: troca o ?code= pela sessão
+    } catch { accountAuth = null; }   // sem o módulo: segue local, a seção Conta avisa
+  }
+}
+const authSession  = createAuthSession(globalThis.__TEMPOFOCO_TEST_AUTH__ ?? accountAuth ?? undefined);
 const storageScope = resolveScope(authSession);
 const keyFor       = (logicalKey) => scopedKey(storageScope, logicalKey);
 // Fecha as gravações deste escopo de vez (sessão trocada: a página recarrega).
@@ -196,6 +219,22 @@ const saudeWaterRend    = createWaterRenderer({ habitUC: waterUC,     config: HA
 const saudeAcademiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia, containerId: 'saude-academia-card'  });
 const saudeCreatinaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_CONFIGS.creatina, containerId: 'saude-creatina-card'  });
 const saudeCardioRend   = createCardioRenderer({ cardioUC, notifier, containerId: 'saude-cardio' });
+// Etapa 10: seção Conta (beta) em Configurações, só com ?conta=1. Entrar ou sair
+// troca o escopo do armazenamento: fecha as gravações e recarrega (Regra #26).
+const accountRend = createAccountRenderer({
+  auth: accountAuth,
+  notifier,
+  onScopeChange: () => { _scopeOpen = false; location.reload(); },
+  // depois da nova senha: o onboarding (fechado para a troca) volta se faltar
+  onRecovered: () => { if (!getState().player.hasChosenClass) onboardingRend.open(); },
+});
+// Link de e-mail aberto na MESMA aba (só o # muda, a página não recarrega):
+// recarrega para que o boot leia o token antes de decidir o escopo.
+if (accountAuth) {
+  window.addEventListener('hashchange', () => {
+    if (/[#&](access_token|error|error_code)=/.test(location.hash)) { _scopeOpen = false; location.reload(); }
+  });
+}
 const readingVC    = createReadingViewController({ bookUC, habitUC: leituraUC, habitConfig: HABIT_CONFIGS.leitura, reviewUC, readingHistoryUC });
 
 // workoutPlanVC é dono da casca de abas da Musculação e precisa de
@@ -519,6 +558,7 @@ window.navTo = (view) => {
       _syncHabitToggles();   // o hábito pode ter sido ligado/desligado em outra tela
       pathSettingsRend.open();
       xpMigrationRend.renderBox();
+      if (_accountMode) accountRend.render();
       break;
   }
 };
@@ -722,6 +762,11 @@ window.cardioEdit = (id) => { saudeCardioRend.startEdit(id); };
 window.cardioCancelEdit = () => { saudeCardioRend.cancelEdit(); };
 window.cardioDelete = (id) => { saudeCardioRend.remove(id); };
 window.cardioFilter = (type) => { saudeCardioRend.setFilter(type); };
+
+// ── Conta (beta, Etapa 10) ────────────────────────────────────────────────────
+window.accountShow    = (mode) => { accountRend.show(mode); };
+window.accountSubmit  = (kind) => { accountRend.submit(kind); };
+window.accountSignOut = () => { accountRend.signOut(); };
 
 // ── Ofensiva da Água ──────────────────────────────────────────────────────────
 window.waterAdd = (amount) => { waterUC.addAmount(amount); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
@@ -1359,6 +1404,26 @@ tabOwnership.onLost(() => {
   _showTabLock('paused');
 });
 
+// Etapa 10: depois do boot, com o modo conta ligado — volta de link de e-mail
+// e renovação do token (sem rede, nada muda).
+function _startAccount() {
+  if (_authRedirect) {
+    window.navTo('config');
+    if (_authRedirect.type === 'recovery') {
+      // A nova senha vem primeiro: o onboarding obrigatório (conta ainda sem
+      // dados neste aparelho) fecha agora e volta depois (onRecovered) ou no
+      // próximo carregamento. Nada é gravado nem pulado.
+      if (onboardingRend.isOpen()) onboardingRend.close();
+      accountRend.startRecovery();
+    }
+    else if (_authRedirect.type === 'error') accountRend.setMessage(_authRedirect.message);
+    else notifier.notify('E-mail confirmado. Você entrou na sua conta.', 'ok');
+  }
+  accountAuth?.refreshIfNeeded().then((r) => {
+    if (r?.expired && _currentView === 'config') accountRend.render();
+  });
+}
+
 (async function start() {
   _setAppState('starting');
   document.documentElement.dataset.storageScope = storageScope.mode;   // Etapa 7
@@ -1383,6 +1448,7 @@ tabOwnership.onLost(() => {
   try {
     init();
     _setAppState('ready');
+    if (_accountMode) _startAccount();
   } catch (err) {
     tabOwnership.release();                        // não bloqueia as outras abas
     _setAppState('error');

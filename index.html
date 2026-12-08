@@ -3,6 +3,10 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<!-- Etapa 10: o app só fala com a própria origem e, no modo conta (?conta=1),
+     com o Supabase. 'unsafe-inline' em script/style segue necessário pelos
+     onclick= e style= do HTML (os valores passam por esc()/jsArg(), AUD-18). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'"/>
 <title>TempoFoco</title>
 <link rel="stylesheet" href="style.css"/>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⏱️</text></svg>">
@@ -157,6 +161,7 @@
       <button type="button" class="btn btn-ghost btn-sm" onclick="exportBackup()">Baixar backup</button>
     </div>
     <div class="backup-box xpmig-box" id="xpmig-box"></div>
+    <section class="acct-box" id="config-account" aria-labelledby="acct-title" hidden></section>
     <hr class="sep"/>
     <div class="pomo-toggle-row" style="margin-bottom:4px">
       <span style="font-weight:600;font-size:.9rem">🎮 Hábitos Ativos</span>

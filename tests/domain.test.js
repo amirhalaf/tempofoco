@@ -4941,7 +4941,7 @@ console.log('\n[Etapa 7 — espaços de nomes: local × conta (Regra #26)]');
   test('modo conta: toda chave de dados ganha acct:<id>:; chaves do aparelho ficam iguais', () => {
     for (const k of DATA_KEYS) assert.equal(S.scopedKey(ACC_A, k), `acct:${A}:${k}`);
     for (const k of S.DEVICE_KEYS) assert.equal(S.scopedKey(ACC_A, k), k);
-    assert.deepEqual([...S.DEVICE_KEYS], ['tf_owner', 'theme']);
+    assert.deepEqual([...S.DEVICE_KEYS], ['tf_owner', 'theme', 'tf_auth_v1', 'tf_auth_pkce_v1']);   // Etapa 10: sessão de login e segredo PKCE são do aparelho
   });
 
   test('escopo bloqueado, desconhecido ou ausente: nenhuma chave é resolvida (lança)', () => {
@@ -5123,10 +5123,19 @@ console.log('\n[Etapa 7 — espaços de nomes: local × conta (Regra #26)]');
     assert.deepEqual(problems, []);
   });
 
-  test('estático: o app não tem nenhuma API de rede (fetch, XHR, WebSocket, EventSource, sendBeacon, import remoto)', () => {
+  test('estático: só o adaptador do Supabase usa rede, e o app só o carrega no modo conta (Etapa 10)', () => {
     const NET = /\bfetch\s*\(|XMLHttpRequest|\bWebSocket\b|\bEventSource\b|sendBeacon|import\s*\(\s*['"`]https?:|from\s+['"]https?:/;
-    const hits = appFiles().filter(([, src]) => NET.test(src)).map(([f]) => f);
-    assert.deepEqual(hits, []);
+    const all = appFiles();
+    const hits = all.filter(([, src]) => NET.test(src)).map(([f]) => f);
+    assert.deepEqual(hits, ['adapters/driven/supabaseAuth.js']);
+    // ninguém importa o adaptador de forma estática (nem o índice dos adaptadores)
+    for (const [f, src] of all) assert.ok(!/froms+['"][^'"]*supabaseAuth.js['"]/.test(src), `${f} importa supabaseAuth.js estaticamente`);
+    // main.js: import dinâmico, dentro do if do modo conta
+    const main = all.find(([f]) => f === 'main.js')[1];
+    const at = main.indexOf("await import('./adapters/driven/supabaseAuth.js')");
+    assert.ok(at > 0, 'import dinâmico');
+    const guard = main.lastIndexOf('if (_accountMode', at);
+    assert.ok(guard > 0 && at - guard < 400, 'o import fica dentro do if (_accountMode …)');
   });
 }
 
@@ -6479,6 +6488,246 @@ console.log('\n[Cardio V1 — evolução (C5)]');
     }
     assert.ok(code.includes('cardioProgress(view.activities, day, _filter)'), 'Evolução usa a mesma lista do histórico');
   });
+}
+
+// ── Etapa 10: autenticação no Supabase (cliente próprio, sem rede real) ──────
+console.log('\n[Etapa 10 — autenticação (supabaseAuth, com fetch falso)]');
+{
+  const A = await import('../adapters/driven/supabaseAuth.js');
+  const { resolveScope } = await import('../domain/services/storageScope.js');
+  const { createAuthSession } = await import('../adapters/driven/authSession.js');
+  const UID = '11111111-2222-4333-8444-555555555555';
+  const NOW = Date.UTC(2026, 11, 7, 12, 0, 0);
+  const jwt = (p) => `h.${Buffer.from(JSON.stringify(p)).toString('base64url')}.s`;
+  const TOKENS = { access_token: jwt({ sub: UID, email: 'ana@exemplo.com', exp: NOW / 1000 + 3600 }), refresh_token: 'r1', expires_in: 3600, user: { id: UID, email: 'ana@exemplo.com' } };
+  const memStorage = (seed = {}) => {
+    const m = new Map(Object.entries(seed));
+    return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+  };
+  /** routes: { '/auth/v1/token': {status, body} | (url, init) => … | 'offline' } */
+  const fakeNet = (routes = {}) => {
+    const calls = [];
+    const fetchFn = async (url, init) => {
+      const u = new URL(url);
+      calls.push({ path: u.pathname, query: Object.fromEntries(u.searchParams), method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : undefined });
+      let r = routes[u.pathname];
+      if (typeof r === 'function') r = r(u, init);
+      if (!r || r === 'offline') throw new TypeError('Failed to fetch');
+      return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => { if (r.body === undefined) throw new Error('vazio'); return r.body; } };
+    };
+    return { calls, fetchFn };
+  };
+  const make = ({ routes, seed, hash = '', search = '?conta=1' } = {}) => {
+    const net = fakeNet(routes);
+    const storage = memStorage(seed);
+    const replaced = [];
+    const auth = A.createSupabaseAuth({
+      url: 'https://proj.supabase.co/', anonKey: 'anon-publica', fetchFn: net.fetchFn, storage, now: () => NOW,
+      location: { origin: 'http://localhost:3000', pathname: '/', search, hash },
+      history: { replaceState: (...a) => replaced.push(a) }, events: { addEventListener() {} },
+    });
+    return { auth, net, storage, replaced, saved: () => JSON.parse(storage.m.get(A.AUTH_KEY) ?? 'null') };
+  };
+  const session = (f = {}) => JSON.stringify({ v: 1, access_token: TOKENS.access_token, refresh_token: 'r1', expires_at: NOW / 1000 + 3600, user: { id: UID, email: 'ana@exemplo.com' }, ...f });
+  const etests = [];
+  const etest = (name, fn) => etests.push([name, fn]);
+
+  etest('criar o cliente não faz requisição nem grava; sem sessão → getSession null', async () => {
+    const t = make();
+    assert.equal(t.auth.getSession(), null);
+    assert.equal(t.auth.user(), null);
+    assert.equal(t.net.calls.length, 0);
+    assert.equal(t.storage.m.size, 0);
+    assert.equal(t.auth.redirectTo, 'http://localhost:3000/?conta=1');
+  });
+
+  etest('entrar: POST /auth/v1/token com a chave anon; grava tf_auth_v1 e vira o escopo da conta', async () => {
+    const t = make({ routes: { '/auth/v1/token': { status: 200, body: TOKENS } } });
+    assert.deepEqual(await t.auth.signIn(' ana@exemplo.com ', 'segredo123'), { ok: true });
+    const c = t.net.calls[0];
+    assert.equal(c.method, 'POST');
+    assert.deepEqual(c.query, { grant_type: 'password' });
+    assert.deepEqual(c.body, { email: 'ana@exemplo.com', password: 'segredo123' });
+    assert.equal(c.headers.apikey, 'anon-publica');
+    assert.equal(c.headers.Authorization, undefined, 'a chave publicável nunca vai como Bearer');
+    assert.deepEqual(t.saved(), { v: 1, access_token: TOKENS.access_token, refresh_token: 'r1', expires_at: NOW / 1000 + 3600, user: { id: UID, email: 'ana@exemplo.com' } });
+    assert.deepEqual(t.auth.getSession(), { accountId: UID });
+    assert.deepEqual(resolveScope(createAuthSession(t.auth)), { mode: 'account', accountId: UID });
+  });
+
+  etest('entrar com erro: mensagens neutras e nada gravado', async () => {
+    const cases = [
+      [{ status: 400, body: { error_code: 'invalid_credentials', msg: 'Invalid login credentials' } }, A.AUTH_MESSAGES.credentials],
+      [{ status: 400, body: { error: 'invalid_grant', error_description: 'Invalid login credentials' } }, A.AUTH_MESSAGES.credentials],
+      [{ status: 400, body: { error_code: 'email_not_confirmed', msg: 'Email not confirmed' } }, A.AUTH_MESSAGES.notConfirmed],
+      [{ status: 429, body: {} }, A.AUTH_MESSAGES.rate],
+      [{ status: 500, body: {} }, A.AUTH_MESSAGES.generic],
+      ['offline', A.AUTH_MESSAGES.network],
+    ];
+    for (const [resp, msg] of cases) {
+      const t = make({ routes: { '/auth/v1/token': resp } });
+      assert.deepEqual(await t.auth.signIn('ana@exemplo.com', 'x'), { ok: false, message: msg });
+      assert.equal(t.storage.m.size, 0);
+    }
+    const t = make();
+    assert.deepEqual(await t.auth.signIn('sem-arroba', 'x'), { ok: false, message: A.AUTH_MESSAGES.email });
+    assert.equal(t.net.calls.length, 0, 'e-mail inválido nem chega à rede');
+  });
+
+  etest('criar conta: resposta neutra (e-mail novo ou já usado), redirect sempre para a própria página', async () => {
+    for (const resp of [{ status: 200, body: { id: UID, email: 'ana@exemplo.com' } }, { status: 422, body: { error_code: 'user_already_exists' } }]) {
+      const t = make({ routes: { '/auth/v1/signup': resp } });
+      assert.deepEqual(await t.auth.signUp('ana@exemplo.com', 'segredo123'), { ok: true, signedIn: false });
+      assert.deepEqual(t.net.calls[0].query, { redirect_to: 'http://localhost:3000/?conta=1' });
+      assert.equal(t.storage.m.has(A.AUTH_KEY), false, 'não entra sem confirmar');
+      // PKCE: o segredo fica neste navegador; o servidor recebe só o resumo S256
+      const pk = JSON.parse(t.storage.m.get(A.PKCE_KEY));
+      assert.equal(pk.type, 'signup');
+      assert.match(pk.verifier, /^[A-Za-z0-9_-]{43}$/);
+      assert.equal(t.net.calls[0].body.code_challenge, await A.codeChallenge(pk.verifier));
+      assert.equal(t.net.calls[0].body.code_challenge_method, 's256');
+      assert.ok(!JSON.stringify(t.net.calls[0].body).includes(pk.verifier), 'o segredo nunca vai para a rede');
+    }
+    const t = make();
+    assert.deepEqual(await t.auth.signUp('ana@exemplo.com', 'curta'), { ok: false, message: A.AUTH_MESSAGES.weak });
+    assert.equal(t.net.calls.length, 0, 'senha curta nem chega à rede');
+    const direct = make({ routes: { '/auth/v1/signup': { status: 200, body: TOKENS } } });
+    assert.deepEqual(await direct.auth.signUp('ana@exemplo.com', 'segredo123'), { ok: true, signedIn: true });
+    assert.equal(direct.saved().user.id, UID);
+    assert.equal(direct.storage.m.has(A.PKCE_KEY), false, 'entrou direto: o segredo PKCE não fica sobrando');
+  });
+
+  etest('esqueci a senha: resposta neutra; e-mail inválido não vai para a rede', async () => {
+    for (const resp of [{ status: 200, body: {} }, { status: 400, body: { msg: 'x' } }]) {
+      const t = make({ routes: { '/auth/v1/recover': resp } });
+      assert.deepEqual(await t.auth.requestPasswordReset('ana@exemplo.com'), { ok: true });
+      assert.deepEqual(t.net.calls[0].query, { redirect_to: 'http://localhost:3000/?conta=1' });
+      assert.equal(JSON.parse(t.storage.m.get(A.PKCE_KEY)).type, 'recovery');
+      assert.equal(t.net.calls[0].body.code_challenge_method, 's256');
+    }
+    assert.deepEqual(await make({ routes: { '/auth/v1/recover': { status: 429, body: {} } } }).auth.requestPasswordReset('ana@exemplo.com'), { ok: false, message: A.AUTH_MESSAGES.rate });
+    const t = make();
+    assert.equal((await t.auth.requestPasswordReset('x')).ok, false);
+    assert.equal(t.net.calls.length, 0);
+  });
+
+  etest('sair apaga só a sessão do aparelho, mesmo sem rede; os dados da conta ficam', async () => {
+    const t = make({ seed: { [A.AUTH_KEY]: session(), [`acct:${UID}:sched_v2`]: '{"player":{}}', sched_v2: '{"player":{}}' } });
+    assert.deepEqual(await t.auth.signOut(), { ok: true });
+    assert.equal(t.storage.m.has(A.AUTH_KEY), false);
+    assert.equal(t.storage.m.get(`acct:${UID}:sched_v2`), '{"player":{}}');
+    assert.equal(t.storage.m.get('sched_v2'), '{"player":{}}');
+    assert.equal(t.auth.getSession(), null);
+    assert.equal(t.net.calls[0]?.path, '/auth/v1/logout', 'tenta invalidar o token (melhor esforço)');
+  });
+
+  etest('renovar: longe de expirar não chama a rede; perto, renova; recusado → expirada, conta mantida', async () => {
+    const far = make({ seed: { [A.AUTH_KEY]: session() } });
+    assert.deepEqual(await far.auth.refreshIfNeeded(), { ok: true });
+    assert.equal(far.net.calls.length, 0);
+    const near = make({ seed: { [A.AUTH_KEY]: session({ expires_at: NOW / 1000 + 30 }) }, routes: { '/auth/v1/token': { status: 200, body: { ...TOKENS, refresh_token: 'r2' } } } });
+    assert.deepEqual(await near.auth.refreshIfNeeded(), { ok: true, refreshed: true });
+    assert.deepEqual(near.net.calls[0].body, { refresh_token: 'r1' });
+    assert.equal(near.saved().refresh_token, 'r2');
+    const denied = make({ seed: { [A.AUTH_KEY]: session({ expires_at: NOW / 1000 - 10 }) }, routes: { '/auth/v1/token': { status: 400, body: { error_code: 'refresh_token_not_found' } } } });
+    assert.deepEqual(await denied.auth.refreshIfNeeded(), { ok: false, expired: true });
+    assert.equal(denied.saved().expired, true);
+    assert.deepEqual(denied.auth.getSession(), { accountId: UID }, 'a conta (e seus dados no aparelho) continua');
+    assert.equal(denied.auth.user().expired, true);
+    const offline = make({ seed: { [A.AUTH_KEY]: session({ expires_at: NOW / 1000 - 10 }) }, routes: { '/auth/v1/token': 'offline' } });
+    const before = offline.storage.m.get(A.AUTH_KEY);
+    assert.deepEqual(await offline.auth.refreshIfNeeded(), { ok: false, offline: true });
+    assert.equal(offline.storage.m.get(A.AUTH_KEY), before, 'sem rede nada muda');
+  });
+
+  etest('nova senha: PUT /auth/v1/user com o token; mesma senha e sessão expirada têm mensagem própria', async () => {
+    const t = make({ seed: { [A.AUTH_KEY]: session() }, routes: { '/auth/v1/user': { status: 200, body: {} } } });
+    assert.deepEqual(await t.auth.updatePassword('novaSenha123'), { ok: true });
+    assert.equal(t.net.calls[0].method, 'PUT');
+    assert.equal(t.net.calls[0].headers.Authorization, `Bearer ${TOKENS.access_token}`);
+    const same = make({ seed: { [A.AUTH_KEY]: session() }, routes: { '/auth/v1/user': { status: 422, body: { error_code: 'same_password' } } } });
+    assert.deepEqual(await same.auth.updatePassword('novaSenha123'), { ok: false, message: A.AUTH_MESSAGES.samePassword });
+    const exp = make({ seed: { [A.AUTH_KEY]: session({ expired: true }) } });
+    assert.deepEqual(await exp.auth.updatePassword('novaSenha123'), { ok: false, message: A.AUTH_MESSAGES.expired });
+    assert.equal(exp.net.calls.length, 0);
+  });
+
+  etest('PKCE: link com ?code= troca pela sessão com o segredo deste navegador, limpa o endereço e diz o tipo', async () => {
+    const VER = A.newCodeVerifier();
+    const pkce = (type) => JSON.stringify({ v: 1, verifier: VER, type, createdAt: NOW });
+    const t = make({ search: '?conta=1&code=cod-123', seed: { [A.PKCE_KEY]: pkce('recovery') }, routes: { '/auth/v1/token': { status: 200, body: TOKENS } } });
+    assert.deepEqual(await t.auth.consumeRedirect(), { type: 'recovery' });
+    assert.deepEqual(t.net.calls[0].query, { grant_type: 'pkce' });
+    assert.deepEqual(t.net.calls[0].body, { auth_code: 'cod-123', code_verifier: VER });
+    assert.deepEqual(t.replaced, [[null, '', '/?conta=1']], 'o código sai da barra de endereço; ?conta=1 fica');
+    assert.equal(t.saved().user.id, UID);
+    assert.equal(t.storage.m.has(A.PKCE_KEY), false, 'o segredo é usado uma vez só');
+    const signup = make({ search: '?conta=1&code=c', seed: { [A.PKCE_KEY]: pkce('signup') }, routes: { '/auth/v1/token': { status: 200, body: TOKENS } } });
+    assert.deepEqual(await signup.auth.consumeRedirect(), { type: 'signup' });
+    assert.equal(await make().auth.consumeRedirect(), null, 'sem código nem erro: nada');
+  });
+
+  etest('PKCE: link pedido em OUTRO navegador (sem o segredo) não entra — nem chega ao servidor', async () => {
+    const t = make({ search: '?conta=1&code=cod-do-atacante' });
+    assert.deepEqual(await t.auth.consumeRedirect(), { type: 'error', message: A.AUTH_MESSAGES.otherBrowser });
+    assert.equal(t.net.calls.length, 0);
+    assert.equal(t.storage.m.has(A.AUTH_KEY), false);
+    assert.deepEqual(t.replaced, [[null, '', '/?conta=1']]);
+  });
+
+  etest('formato implícito (#access_token=…) é recusado: sem sessão (contra login forjado por link)', async () => {
+    const hash = `#access_token=${TOKENS.access_token}&refresh_token=r9&expires_in=3600&token_type=bearer&type=signup`;
+    const t = make({ hash });
+    assert.deepEqual(await t.auth.consumeRedirect(), { type: 'error', message: A.AUTH_MESSAGES.badLink });
+    assert.equal(t.storage.m.size, 0);
+    assert.equal(t.net.calls.length, 0);
+    assert.deepEqual(t.replaced, [[null, '', '/?conta=1']], 'o token também sai da barra');
+  });
+
+  etest('link com erro, código recusado ou sem rede: aviso e nada gravado; o segredo só some no sucesso', async () => {
+    const seed = { [A.PKCE_KEY]: JSON.stringify({ v: 1, verifier: A.newCodeVerifier(), type: 'signup', createdAt: NOW }) };
+    for (const [opts, msg] of [
+      [{ search: '?conta=1&error=access_denied&error_code=otp_expired' }, A.AUTH_MESSAGES.badLink],
+      [{ hash: '#error=access_denied&error_code=otp_expired&error_description=x' }, A.AUTH_MESSAGES.badLink],
+      [{ search: '?conta=1&code=c', routes: { '/auth/v1/token': { status: 400, body: { error_code: 'flow_state_not_found' } } } }, A.AUTH_MESSAGES.badLink],
+      [{ search: '?conta=1&code=c', routes: { '/auth/v1/token': 'offline' } }, A.AUTH_MESSAGES.network],
+    ]) {
+      const t = make({ seed, ...opts });
+      assert.deepEqual(await t.auth.consumeRedirect(), { type: 'error', message: msg });
+      assert.equal(t.storage.m.has(A.AUTH_KEY), false);
+    }
+  });
+
+  etest('segredo PKCE: 43 caracteres aleatórios; resumo S256 conferido com um vetor conhecido (RFC 7636)', async () => {
+    const a = A.newCodeVerifier(); const b = A.newCodeVerifier();
+    assert.match(a, /^[A-Za-z0-9_-]{43}$/);
+    assert.notEqual(a, b);
+    assert.equal(await A.codeChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'), 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM');
+  });
+
+  etest('sessão gravada ilegível: getSession lança e o escopo fica bloqueado (não cai no local)', async () => {
+    for (const raw of ['não é json', '{}', '{"v":1}', session({ user: { id: 'a:b' } }), session({ v: 2 })]) {
+      const t = make({ seed: { [A.AUTH_KEY]: raw } });
+      assert.throws(() => t.auth.getSession(), raw);
+      assert.equal(resolveScope(createAuthSession(t.auth)).mode, 'blocked', raw);
+      assert.equal(t.auth.user(), null);
+    }
+  });
+
+  etest('tf_auth_v1 e tf_auth_pkce_v1 são do aparelho e nunca entram no backup', async () => {
+    const S = await import('../domain/services/storageScope.js');
+    const { BACKUP_KEYS } = await import('../domain/services/backupBuilder.js');
+    for (const k of [A.AUTH_KEY, A.PKCE_KEY]) {
+      assert.ok(S.DEVICE_KEYS.includes(k), k);
+      assert.ok(!BACKUP_KEYS.includes(k), k);
+    }
+    assert.equal(S.scopedKey({ mode: 'account', accountId: UID }, A.AUTH_KEY), A.AUTH_KEY);
+  });
+
+  for (const [name, fn] of etests) {
+    try { await fn(); console.log(`  ✓ ${name}`); passed++; }
+    catch (err) { console.error(`  ✗ ${name}`); console.error(`    ${err.message.split('\n').slice(0, 8).join('\n    ')}`); failed++; }
+  }
 }
 
 // ── Etapa 9: SQL do Supabase alinhado com o motor (estático; o teste real de RLS

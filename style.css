@@ -491,6 +491,22 @@ body{padding-left:220px}
 .backup-box-text{flex:1 1 260px;min-width:0}
 .backup-box-title{font-weight:600;font-size:.9rem}
 .backup-box-help{margin:4px 0 0;font-size:.8rem;color:var(--muted);line-height:1.45}
+/* Etapa 10 — Conta (beta), só com ?conta=1 */
+.acct-box{padding:8px 0;border-top:1px solid var(--border);margin-top:4px}
+.acct-box[hidden]{display:none}
+.acct-head{margin-bottom:2px}
+.acct-form{display:flex;flex-direction:column;gap:8px;margin-top:8px;max-width:360px}
+.acct-field{display:flex;flex-direction:column;gap:3px}
+.acct-label{font-size:.75rem;font-weight:600;color:var(--muted)}
+.acct-actions{display:flex;gap:8px;margin-top:6px}
+.acct-links{display:flex;gap:14px;flex-wrap:wrap}
+.acct-link{background:none;border:none;padding:0;font:inherit;font-size:.78rem;color:var(--primary);cursor:pointer;text-decoration:underline}
+.acct-link:disabled{opacity:.5;cursor:default}
+.acct-link:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.acct-msg:empty{display:none}
+.acct-msg{margin:8px 0 0;font-size:.8rem;padding:7px 10px;border-radius:var(--r-sm);border:1px solid var(--border);color:var(--text)}
+.acct-msg-err{border-color:var(--warn);background:rgba(var(--primary-rgb),.06)}
+.acct-msg-ok{border-color:var(--success)}
 /* Etapa 5 — livro-razão de XP: prévia da migração */
 .xpmig-status{margin:4px 0 8px;font-size:.8rem;color:var(--muted);line-height:1.45}
 .xpmig-preview{flex:1 1 100%;min-width:0;margin-top:4px;padding:12px;border:1px solid var(--border);border-radius:var(--r-sm);background:rgba(var(--primary-rgb),.05)}

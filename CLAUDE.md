@@ -112,8 +112,10 @@ const setState = (next) => { _state = next; };
 
 **Local backup (Etapa 3):** Configurações → "Baixar backup" (`window.exportBackup`) downloads `tempofoco-backup-YYYY-MM-DD.json` through a local Blob — no network, no storage write, export only (no restore yet). It holds every key above except `tf_owner`, each as its exact raw text with a SHA-256; `sched_v2` is reduced to `{ player }`, so legacy academic fields never leave the device. The key list is closed (`BACKUP_KEYS` in `domain/services/backupBuilder.js`): a new storage key must be added there, and `tests/e2e/backup-export.e2e.mjs` fails if the app writes a key the backup misses.
 | `tf_owner` | Tab ownership fence | `tabOwnership.js` |
+| `tf_auth_v1` | Login session (Etapa 10, only with `?conta=1`): tokens + user id/email. Device key (never prefixed), never in the backup, not gated by `canWrite()` (read before the tab lock exists) | `supabaseAuth.js` |
+| `tf_auth_pkce_v1` | PKCE secret of the last sign-up / password-reset request (Etapa 10): an e-mail link only works in the browser that asked for it. Device key, never in the backup | `supabaseAuth.js` |
 
-**Namespaces (Etapa 7, Rule #26):** the table above is the **local** scope (no account) and stays exactly as it is. Data tied to an account lives under `acct:<accountId>:<key>` (`acct:<id>:biblioteca_v1`...), never in the local keys. `tf_owner` and `theme` are per device and never prefixed. Repositories, Anotações and the backup snapshot get `keyFor` from `main.js`; never call `localStorage` with a data key directly (a static test in `tests/domain.test.js` fails).
+**Namespaces (Etapa 7, Rule #26):** the table above is the **local** scope (no account) and stays exactly as it is. Data tied to an account lives under `acct:<accountId>:<key>` (`acct:<id>:biblioteca_v1`...), never in the local keys. `tf_owner`, `theme`, `tf_auth_v1` and `tf_auth_pkce_v1` are per device and never prefixed. Repositories, Anotações and the backup snapshot get `keyFor` from `main.js`; never call `localStorage` with a data key directly (a static test in `tests/domain.test.js` fails).
 
 ## Global onclick= handlers
 
