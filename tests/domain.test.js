@@ -6481,6 +6481,81 @@ console.log('\n[Cardio V1 — evolução (C5)]');
   });
 }
 
+// ── Etapa 9: SQL do Supabase alinhado com o motor (estático; o teste real de RLS
+//    é supabase/tests/rls.sql, rodado no SQL Editor do projeto) ───────────────
+console.log('\n[Etapa 9 — SQL do Supabase (estático)]');
+{
+  const { SYNC_TABLES } = await import('../domain/services/syncSchema.js');
+  const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+  const schema = read('../supabase/migrations/0001_schema.sql');
+  const rls = read('../supabase/migrations/0002_rls.sql');
+  const fns = read('../supabase/migrations/0003_functions.sql');
+  const all = [schema, rls, fns].join('\n');
+  // when 'tabela' then 'row'|'append' em tf_sync_table_kind
+  const kinds = Object.fromEntries([...schema.matchAll(/when '([a-z_]+)'\s+then '(row|append)'/g)].map((m) => [m[1], m[2]]));
+
+  test('Etapa 9: toda tabela do motor é aceita pelo SQL com o mesmo tipo (row/append)', () => {
+    for (const t of SYNC_TABLES) assert.equal(kinds[t.table], t.kind, t.table);
+  });
+
+  test('Etapa 9: o SQL só aceita a mais as tabelas previstas (cardio_activities), nada acadêmico', () => {
+    const extra = Object.keys(kinds).filter((k) => !SYNC_TABLES.some((t) => t.table === k));
+    assert.deepEqual(extra, ['cardio_activities']);
+    for (const banned of ['sched_v2', 'tasks', 'schedule', 'grades', 'routine', 'energy']) assert.ok(!(banned in kinds), banned);
+  });
+
+  test('Etapa 9: chave única de XP e FK resenha→livro, como no servidor falso', () => {
+    const xp = SYNC_TABLES.find((t) => t.table === 'xp_events');
+    assert.equal(xp.uniqueKey, 'key');
+    assert.match(schema, /where tbl = 'xp_events'/);
+    assert.match(schema, /\(fields ->> 'key'\)/);
+    const rev = SYNC_TABLES.find((t) => t.table === 'reviews');
+    assert.deepEqual(rev.parent, { table: 'books', field: 'bookId' });
+    assert.match(fns, /v_tbl = 'reviews'[\s\S]{0,200}tbl = 'books' and row_id = v_fields ->> 'bookId'/);
+  });
+
+  test('Etapa 9: RLS ligada e forçada em toda tabela criada; anon sem acesso; sem DELETE para o cliente', () => {
+    const tables = [...schema.matchAll(/create table if not exists public\.([a-z_]+)/g)].map((m) => m[1]);
+    assert.deepEqual(tables, ['sync_rows', 'sync_ops']);
+    for (const t of tables) {
+      assert.match(rls, new RegExp(`alter table public\\.${t}\\s+enable row level security`), t);
+      assert.match(rls, new RegExp(`alter table public\\.${t}\\s+force row level security`), t);
+      assert.match(rls, new RegExp(`revoke all on public\\.${t}\\s+from anon`), t);
+    }
+    assert.ok(!/grant[^;]*delete/i.test(rls), 'nenhum grant de delete');
+    assert.ok(!/for delete/i.test(rls), 'nenhuma política de delete');
+  });
+
+  test('Etapa 9: funções security invoker com search_path fixo; nenhuma security definer', () => {
+    assert.ok(!/security\s+definer/i.test(all.replace(/--.*$/gm, '')));
+    const bodies = [...all.matchAll(/create or replace function[\s\S]*?\$\$;/g)].map((m) => m[0]);
+    assert.ok(bodies.length >= 6);
+    for (const b of bodies) assert.match(b, /set search_path = ''/, b.slice(0, 80));
+    assert.match(fns, /revoke all on function public\.tf_apply_changes\(jsonb\)\s+from public, anon/);
+    assert.match(rls, /revoke all on function public\.tf_sync_table_kind\(text\) from public, anon/);
+    assert.match(rls, /grant execute on function public\.tf_sync_table_kind\(text\) to authenticated/);
+  });
+
+  test('Etapa 9: nenhum arquivo do projeto traz uma chave de serviço (service_role) ou JWT', () => {
+    const root = new URL('../', import.meta.url);
+    const files = [];
+    const walk = (dir) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (['node_modules', '.git', 'audit_screenshots'].includes(e.name)) continue;
+        const p = new URL(e.name + (e.isDirectory() ? '/' : ''), dir);
+        if (e.isDirectory()) walk(p);
+        else if (/\.(js|mjs|sql|html|json|md|css)$/.test(e.name)) files.push(p);
+      }
+    };
+    walk(root);
+    for (const f of files) {
+      const text = fs.readFileSync(f, 'utf8');
+      assert.ok(!/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/.test(text), `JWT em ${f.pathname}`);
+      assert.ok(!/sb_secret_[A-Za-z0-9]/.test(text), `chave secreta em ${f.pathname}`);
+    }
+  });
+}
+
 // ── Etapa 8: motor de mesclagem e fila (Regra #27), assíncronos, no mesmo placar ─
 console.log('\n[Etapa 8 — motor de mesclagem e fila (tests/sync/sync.test.mjs)]');
 {
