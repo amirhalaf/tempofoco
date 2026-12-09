@@ -6739,18 +6739,71 @@ console.log('\n[Etapa 9 — SQL do Supabase (estático)]');
   const schema = read('../supabase/migrations/0001_schema.sql');
   const rls = read('../supabase/migrations/0002_rls.sql');
   const fns = read('../supabase/migrations/0003_functions.sql');
-  const all = [schema, rls, fns].join('\n');
-  // when 'tabela' then 'row'|'append' em tf_sync_table_kind
-  const kinds = Object.fromEntries([...schema.matchAll(/when '([a-z_]+)'\s+then '(row|append)'/g)].map((m) => [m[1], m[2]]));
+  const m4 = read('../supabase/migrations/0004_sync_tables.sql');
+  const all = [schema, rls, fns, m4].join('\n');
+  // when 'tabela' then 'row'|'append' em tf_sync_table_kind — vale a última
+  // definição (0004 substitui a de 0001).
+  const kindsOf = (sql) => {
+    const body = sql.match(/function public\.tf_sync_table_kind[\s\S]*?\$\$;/)[0];
+    return Object.fromEntries([...body.matchAll(/when '([a-z_]+)'\s+then '(row|append)'/g)].map((m) => [m[1], m[2]]));
+  };
+  const kinds = kindsOf(m4);
 
   test('Etapa 9: toda tabela do motor é aceita pelo SQL com o mesmo tipo (row/append)', () => {
     for (const t of SYNC_TABLES) assert.equal(kinds[t.table], t.kind, t.table);
   });
 
-  test('Etapa 9: o SQL só aceita a mais as tabelas previstas (cardio_activities), nada acadêmico', () => {
-    const extra = Object.keys(kinds).filter((k) => !SYNC_TABLES.some((t) => t.table === k));
-    assert.deepEqual(extra, ['cardio_activities']);
-    for (const banned of ['sched_v2', 'tasks', 'schedule', 'grades', 'routine', 'energy']) assert.ok(!(banned in kinds), banned);
+  test('Etapa 9/11a: o SQL só aceita a mais as tabelas previstas, nada acadêmico', () => {
+    // cardio_activities (Etapa 9) e as quatro da 11a entram em SYNC_TABLES na 11b.
+    const extra = Object.keys(kinds).filter((k) => !SYNC_TABLES.some((t) => t.table === k)).sort();
+    assert.deepEqual(extra, ['cardio_activities', 'habit_days', 'habit_settings', 'profile', 'reading_goals']);
+    for (const banned of ['sched_v2', 'tasks', 'schedule', 'grades', 'routine', 'energy', 'theme', 'tf_owner', 'tf_auth_v1']) assert.ok(!(banned in kinds), banned);
+  });
+
+  test('Etapa 11a: 0004 mantém todas as tabelas de 0001 com o mesmo tipo e acrescenta as quatro novas', () => {
+    const old = kindsOf(schema);
+    for (const [t, k] of Object.entries(old)) assert.equal(kinds[t], k, t);
+    assert.deepEqual(
+      Object.fromEntries(['profile', 'habit_settings', 'reading_goals', 'habit_days'].map((t) => [t, kinds[t]])),
+      { profile: 'row', habit_settings: 'row', reading_goals: 'row', habit_days: 'append' });
+  });
+
+  test('Etapa 11a: formato de id das tabelas novas (perfil "me", hábito, hábito:data, ano)', () => {
+    const fn = m4.match(/function public\.tf_sync_row_id_ok[\s\S]*?\$\$;/)[0];
+    assert.match(fn, /when 'profile'\s+then row_id = 'me'/);
+    assert.match(fn, /when 'habit_days'\s+then row_id ~ '\^\[a-z\]\[a-z0-9_\]\{0,31\}:\[0-9\]\{4\}-\[0-9\]\{2\}-\[0-9\]\{2\}\$'/);
+    assert.match(fn, /when 'reading_goals'\s+then row_id ~ '\^\[0-9\]\{4\}\$'/);
+    assert.match(fn, /else true/);
+    // conferido no gatilho de INSERT (qualquer caminho de escrita)
+    assert.match(m4, /if not public\.tf_sync_row_id_ok\(new\.tbl, new\.row_id\) then/);
+  });
+
+  test('Etapa 11a: o cliente não grava direto (insert/update revogados; só tf_apply_changes)', () => {
+    assert.match(m4, /revoke insert, update on public\.sync_rows from authenticated;/);
+    assert.match(m4, /revoke insert on public\.sync_ops from authenticated;/);
+    assert.match(m4, /revoke usage on sequence public\.tf_sync_seq from authenticated;/);
+    assert.ok(!/grant[^;]*(insert|update)[^;]*to authenticated/i.test(m4.replace(/--.*$/gm, '')), '0004 não devolve insert/update');
+    // políticas de escrita antigas (só para authenticated) removidas; as novas filtram por auth.uid()
+    for (const p of ['sync_rows_insert', 'sync_rows_update', 'sync_ops_insert']) assert.match(m4, new RegExp(`drop policy if exists ${p}\\s+on`), p);
+    for (const p of ['sync_rows_insert_rpc', 'sync_rows_update_rpc', 'sync_ops_insert_rpc']) {
+      assert.match(m4, new RegExp(`create policy ${p} on public\\.sync_(rows|ops)[\\s\\S]{0,160}\\(select auth\\.uid\\(\\)\\)`), p);
+    }
+    assert.match(m4, /revoke all on function public\.tf_apply_one\(jsonb, uuid\)\s+from public, anon, authenticated;/);
+    assert.match(m4, /grant execute on function public\.tf_apply_changes\(jsonb\)\s+to authenticated;/);
+  });
+
+  test('Etapa 11a: ofensiva histórica no servidor — bestStreak nunca diminui; streak só cai com dia mais recente', () => {
+    const guard = m4.match(/function public\.tf_sync_rows_guard[\s\S]*?\$\$;/)[0];
+    assert.match(guard, /if old\.tbl = 'habit_settings' then/);
+    assert.match(guard, /v_best := greatest\(v_old_best, v_new_best, v_in_streak, v_old_streak\);/);
+    assert.match(guard, /v_new_day < v_old_day/);
+    // só valores válidos contam: número >= 0; dia AAAA-MM-DD
+    for (const f of ['streak', 'bestStreak']) {
+      assert.ok(guard.includes(`jsonb_typeof(old.fields -> '${f}') = 'number'\n                          and (old.fields ->> '${f}')::numeric >= 0`), f);
+    }
+    assert.equal(guard.split(`~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`).length - 1, 2, 'dia validado nos dois lados');
+    // as garantias de 0001 continuam no gatilho substituto
+    for (const s of ["exclusão é sempre lógica", "é só de inserção", "dono, tabela e id de um registro não mudam", 'new.version    := old.version + 1']) assert.ok(guard.includes(s), s);
   });
 
   test('Etapa 9: chave única de XP e FK resenha→livro, como no servidor falso', () => {
@@ -6775,11 +6828,16 @@ console.log('\n[Etapa 9 — SQL do Supabase (estático)]');
     assert.ok(!/for delete/i.test(rls), 'nenhuma política de delete');
   });
 
-  test('Etapa 9: funções security invoker com search_path fixo; nenhuma security definer', () => {
-    assert.ok(!/security\s+definer/i.test(all.replace(/--.*$/gm, '')));
+  test('Etapa 9/11a: search_path fixo em toda função; só tf_apply_changes é security definer (e checa o login)', () => {
     const bodies = [...all.matchAll(/create or replace function[\s\S]*?\$\$;/g)].map((m) => m[0]);
+    const definer = bodies.filter((b) => /security\s+definer/i.test(b.replace(/--.*$/gm, '')));
+    assert.deepEqual(definer.map((b) => b.match(/function public\.([a-z_]+)/)[1]), ['tf_apply_changes']);
+    assert.ok(definer[0].includes("if uid is null then") && definer[0].includes('auth.uid()'), 'definer exige login');
+    // definer: pg_temp por último, explícito (com '' ele seria procurado primeiro)
+    assert.match(definer[0], /set search_path = pg_catalog, pg_temp\n/);
+    assert.ok(!/security\s+definer/i.test([schema, rls, fns].join('\n').replace(/--.*$/gm, '')), 'Etapa 9 sem definer');
     assert.ok(bodies.length >= 6);
-    for (const b of bodies) assert.match(b, /set search_path = ''/, b.slice(0, 80));
+    for (const b of bodies.filter((x) => !definer.includes(x))) assert.match(b, /set search_path = ''/, b.slice(0, 80));
     assert.match(fns, /revoke all on function public\.tf_apply_changes\(jsonb\)\s+from public, anon/);
     assert.match(rls, /revoke all on function public\.tf_sync_table_kind\(text\) from public, anon/);
     assert.match(rls, /grant execute on function public\.tf_sync_table_kind\(text\) to authenticated/);
