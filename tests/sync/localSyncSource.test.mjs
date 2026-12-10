@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createLocalSyncSource } from '../../adapters/driven/localSyncSource.js';
 import { makeSyncUseCases } from '../../application/useCases/syncUseCases.js';
 import { scopedKey, LOCAL_SCOPE } from '../../domain/services/storageScope.js';
-import { createEmptyLedger, parseLedger, assessCopy } from '../../domain/services/xpLedger.js';
+import { createEmptyLedger, parseLedger, assessCopy, fromTotal } from '../../domain/services/xpLedger.js';
 import { createFakeSupabase } from '../fakes/fakeSupabase.mjs';
 import { createMemoryLocal, createMemoryStore } from '../fakes/memorySync.mjs';
 
@@ -841,4 +841,201 @@ t('XP (item 1): sched_v2 ilegível ou `player` que não é objeto → nunca regr
     assert.equal(ledgerOf(s).events.length, 2);
     assert.equal(await journalOf(store), null);
   }
+});
+
+// ═══════ Concorrência: o usuário mexe no app NO MEIO de uma sincronização ═══════
+// Cada acesso ao IndexedDB e à rede devolve o controle ao navegador, e é aí que
+// um clique do usuário entra. Estes testes põem a ação do usuário em CADA um
+// desses pontos, um por um, e conferem que nada do que ele fez se perde.
+const imm = () => new Promise((r) => setImmediate(r));
+/** Todo método assíncrono de `obj` passa a devolver o controle antes e depois. */
+function yielding(obj, hook) {
+  const out = { ...obj };
+  for (const [k, f] of Object.entries(obj)) {
+    if (typeof f !== 'function' || k === 'crashAfter') continue;
+    if (f.constructor.name !== 'AsyncFunction') continue;
+    out[k] = async (...a) => { await imm(); hook(); const r = await f(...a); await imm(); hook(); return r; };
+  }
+  return out;
+}
+/** O que o app faz ao conceder XP: livro-razão e cópia, no mesmo instante. */
+function userGainsXp(storage, id, key, amount) {
+  const L = ledgerOf(storage);
+  L.events.push(ev(id, key, amount));
+  storage.setItem(keyFor('xp_ledger_v1'), JSON.stringify(L));
+  const total = L.events.reduce((s, e) => s + e.amount, 0);
+  userEdits(storage, 'sched_v2', (d) => { d.player.level = fromTotal(total).level; d.player.xp = fromTotal(total).xp; });
+}
+/** O usuário altera um documento: lê o atual e grava, no mesmo instante. */
+function userEdits(storage, key, mutate) {
+  const d = docOf(storage, key);
+  mutate(d);
+  storage.setItem(keyFor(key), JSON.stringify(d));
+}
+const PLAYER_B = () => ({ sched_v2: { player: { name: 'Ana', playerClass: 'mago', level: 1, xp: 0, hasChosenClass: true } } });
+
+for (const op of ['receber', 'descartar']) {
+  t(`concorrência: XP e nome alterados enquanto a sincronização grava (${op} XP) → nada se perde`, async () => {
+    const s = account({ ...PLAYER_B(), xp_ledger_v1: ledger([ev('mig', 'migration:initial', 0, 'migration'), ev('velho', 'habit:water:claim:2026-12-08', 20)]) });
+    userEdits(s, 'sched_v2', (d) => { d.player.xp = 20; });
+    const store = createMemoryStore();
+    let done = false;
+    const local = source(s, { store: yielding(store, () => {
+      if (done || !store._data.meta.get('xp_copy_fix')) return;        // diário gravado, livro-razão ainda não
+      done = true;
+      userGainsXp(s, 'usuario', 'habit:water:claim:2026-12-09', 10);
+      userEdits(s, 'sched_v2', (d) => { d.player.name = 'Bia'; d.tasks = ['legado']; });
+    }) });
+    if (op === 'receber') await local.putRow('xp_events', { id: 'remoto', deleted: false, fields: { key: 'book:b1:completion', amount: 15, source: 'book_completion', createdAt: AT } });
+    else await local.discard('xp_events', 'velho');
+    assert.ok(done, 'a ação do usuário aconteceu no meio');
+    const ids = ledgerOf(s).events.map((e) => e.id);
+    assert.deepEqual(ids, op === 'receber' ? ['mig', 'velho', 'usuario', 'remoto'] : ['mig', 'usuario']);
+    const d = docOf(s, 'sched_v2');
+    assert.equal(d.player.name, 'Bia', 'a edição do jogador fica');
+    assert.deepEqual(d.tasks, ['legado']);
+    assert.equal(d.player.xp, op === 'receber' ? 45 : 10);
+    assert.equal(assessCopy(ledgerOf(s), copyOf(s)).state, 'in_sync');
+    assert.equal(await journalOf(store), null, 'nenhum diário sobrando');
+  });
+}
+
+/** Ações do usuário em B e o que tem de valer, em B, em A e no servidor, no fim. */
+const USER_ACTIONS = {
+  'XP ganho': {
+    run: (s) => userGainsXp(s, 'usuario', 'habit:leitura:claim:2026-12-09', 10),
+    check: ({ A, B, server }) => {
+      for (const D of [A, B]) assert.ok(ledgerOf(D.storage).events.some((e) => e.id === 'usuario'), 'o XP do usuário sumiu');
+      assert.equal(server.row('xp_events', 'usuario').fields.amount, 10);
+    },
+  },
+  'nome do jogador': {
+    run: (s) => userEdits(s, 'sched_v2', (d) => { d.player.name = 'Bia'; }),
+    check: ({ A, B, server }) => {
+      for (const D of [A, B]) assert.equal(D.doc('sched_v2').player.name, 'Bia');
+      assert.equal(server.row('profile', 'me').fields.name, 'Bia');
+    },
+  },
+  'livro editado (o mesmo que chega)': {
+    run: (s) => userEdits(s, 'biblioteca_v1', (d) => { d.books.find((b) => b.id === 'b1').title = 'Editado em B'; }),
+    check: ({ A, B, server }) => {
+      for (const D of [A, B]) assert.equal(D.doc('biblioteca_v1').books.find((b) => b.id === 'b1').title, 'Editado em B');
+      assert.equal(server.row('books', 'b1').fields.title, 'Editado em B');
+    },
+  },
+  'livro novo': {
+    run: (s) => userEdits(s, 'biblioteca_v1', (d) => { d.books.push({ id: 'b-novo', title: 'Novo' }); }),
+    check: ({ A, B, server }) => {
+      for (const D of [A, B]) assert.ok(D.doc('biblioteca_v1').books.some((b) => b.id === 'b-novo'));
+      assert.equal(server.row('books', 'b-novo').deleted, false);
+    },
+  },
+  'água registrada': {
+    run: (s) => userEdits(s, 'habit_water_v1', (d) => { d.logs.push({ id: 'l-b', date: TODAY, amount: 500, createdAt: AT }); d.completedDates.push(TODAY); }),
+    check: ({ A, B }) => {
+      for (const D of [A, B]) {
+        assert.deepEqual(D.doc('habit_water_v1').logs.map((l) => l.id).sort(), ['l-a', 'l-b', 'l0']);
+        assert.ok(D.doc('habit_water_v1').completedDates.includes(TODAY));
+      }
+    },
+  },
+  'meta de água': {
+    run: (s) => userEdits(s, 'habit_water_v1', (d) => { d.settings = { enabled: true, goalAmount: 3333 }; }),
+    check: ({ A, B }) => { for (const D of [A, B]) assert.equal(D.doc('habit_water_v1').settings.goalAmount, 3333); },
+  },
+};
+
+/** Dois aparelhos em dia; A altera tudo e envia; B vai receber enquanto `hook` roda em cada ponto. */
+async function concurrentPair(hook) {
+  const base = server11a();
+  let live = false;
+  const tick = () => { if (live) hook(B.storage); };
+  const docs = (mig) => ({
+    ...PLAYER_B(),
+    xp_ledger_v1: ledger([ev(mig, 'migration:initial', 0, 'migration')]),
+    biblioteca_v1: { books: [{ id: 'b1', title: 'Duna' }], annualGoal: 5 },
+    habit_water_v1: { logs: [{ id: 'l0', date: '2026-12-08', amount: 250, createdAt: AT }], completedDates: ['2026-12-08'], streak: 1, bestStreak: 1, lastCompletedDate: '2026-12-08', settings: { enabled: true, goalAmount: 2000 } },
+    habit_leitura_v1: { logs: [], completedDates: [], streak: 0, bestStreak: 0, lastCompletedDate: null },
+  });
+  const server = base;
+  const A = device(base, 'A', docs('mig'));
+  const storage = account(docs('mig'));
+  const store = createMemoryStore();
+  const local = source(storage, { store: yielding(store, tick) });
+  let n = 0;
+  const engine = makeSyncUseCases({ store: yielding(store, tick), local, server: yielding(base, tick), newId: () => `B-op-${++n}`, now: () => AT, pullLimit: 5, batchSize: 4 });
+  const B = { storage, store, local, engine, doc: (k) => docOf(storage, k) };
+  await A.engine.sync(); await B.engine.sync(); await A.engine.sync();
+  // o que chega em B: XP, nome, livro, água — e uma recompensa que B também tem, com outro valor
+  userGainsXp(A.storage, 'x-a', 'habit:water:claim:2026-12-09', 15);
+  userEdits(A.storage, 'sched_v2', (d) => { d.player.name = 'Nome de A'; });
+  userEdits(A.storage, 'biblioteca_v1', (d) => { d.books[0].title = 'Editado em A'; });
+  userEdits(A.storage, 'habit_water_v1', (d) => { d.logs.push({ id: 'l-a', date: TODAY, amount: 100, createdAt: AT }); d.streak = 2; d.bestStreak = 2; d.lastCompletedDate = TODAY; });
+  await A.engine.sync();
+  userGainsXp(B.storage, 'x-b', 'habit:water:claim:2026-12-09', 20);
+  userEdits(B.storage, 'biblioteca_v1', (d) => { d.books[0].title = 'Pendente em B'; });   // já pendente: força o conflito
+  return { A, B, server, go: async () => { live = true; try { await B.engine.sync(); } finally { live = false; } } };
+}
+
+for (const [name, { run, check }] of Object.entries(USER_ACTIONS)) {
+  t(`concorrência: "${name}" em cada ponto da sincronização → nada se perde e os aparelhos convergem`, async () => {
+    let points = 0;
+    for (let at = 1; ; at++) {
+      let n = 0, acted = false;
+      const P = await concurrentPair((storage) => { if (++n === at) { acted = true; run(storage); } });
+      try { await P.go(); } catch (e) { if (!/mudou durante a sincronização/.test(e.message)) throw e; }
+      if (!acted) break;                              // passou por todos os pontos
+      points++;
+      for (let i = 0; i < 2; i++) { await P.B.engine.sync(); await P.A.engine.sync(); }
+      try {
+        check(P);
+        for (const D of [P.A, P.B]) {
+          const L = ledgerOf(D.storage);
+          assert.ok(L.events.some((e) => e.id === 'x-a') && !L.events.some((e) => e.id === 'x-b'), 'recompensa repetida: só a do servidor');
+          assert.notEqual(assessCopy(L, copyOf(D.storage)).state, 'diverged', 'nível/XP divergente');
+          assert.equal(await journalOf(D.store), null, 'diário sobrando');
+          assert.equal((await D.engine.getStatus()).pending, 0);
+        }
+        assert.deepEqual(await allRows(P.A.local), await allRows(P.B.local));
+        assert.equal(P.server.maxApplyCount(), 1);
+      } catch (e) { e.message = `ponto ${at}: ${e.message}`; throw e; }
+    }
+    assert.ok(points > 50, `só ${points} pontos exercitados`);
+  });
+}
+
+t('concorrência: 200 sequências aleatórias de ações durante a sincronização → nada se perde, tudo converge', async () => {
+  for (let seed = 1; seed <= 200; seed++) {
+    let a = seed;
+    const rnd = () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; };
+    const gained = []; const books = []; let name = 'Nome de A'; let k = 0;
+    const P = await concurrentPair((s) => {
+      if (rnd() > 0.12) return;
+      const r = rnd(); k++;
+      if (r < 0.4) { userGainsXp(s, `u${k}`, `chave:${k}`, 1 + Math.floor(rnd() * 9)); gained.push(`u${k}`); }
+      else if (r < 0.7) { name = `Nome ${k}`; userEdits(s, 'sched_v2', (d) => { d.player.name = name; }); }
+      else { books.push(`bk${k}`); userEdits(s, 'biblioteca_v1', (d) => { d.books.push({ id: `bk${k}`, title: 'x' }); }); }
+    });
+    try { await P.go(); } catch (e) { if (!/mudou durante a sincronização/.test(e.message)) throw e; }
+    for (let i = 0; i < 2; i++) { await P.B.engine.sync(); await P.A.engine.sync(); }
+    for (const D of [P.A, P.B]) {
+      const ids = ledgerOf(D.storage).events.map((e) => e.id);
+      assert.deepEqual(gained.filter((g) => !ids.includes(g)), [], `semente ${seed}: XP perdido`);
+      assert.equal(D.doc('sched_v2').player.name, name, `semente ${seed}: nome perdido`);
+      const bk = D.doc('biblioteca_v1').books.map((b) => b.id);
+      assert.deepEqual(books.filter((b) => !bk.includes(b)), [], `semente ${seed}: livro perdido`);
+      assert.notEqual(assessCopy(ledgerOf(D.storage), copyOf(D.storage)).state, 'diverged', `semente ${seed}`);
+      assert.equal(await journalOf(D.store), null);
+    }
+  }
+});
+
+t('concorrência: se a linha muda sem parar, a sincronização desiste sem gravar por cima (e a próxima termina)', async () => {
+  let k = 0;
+  const P = await concurrentPair((s) => userEdits(s, 'sched_v2', (d) => { d.player.name = `muda ${++k}`; }));
+  try { await P.go(); } catch (e) { assert.match(e.message, /mudou durante a sincronização/); }
+  const last = `muda ${k}`;
+  assert.equal(P.B.doc('sched_v2').player.name, last);
+  for (let i = 0; i < 2; i++) { await P.B.engine.sync(); await P.A.engine.sync(); }
+  for (const D of [P.A, P.B]) assert.equal(D.doc('sched_v2').player.name, last);
 });

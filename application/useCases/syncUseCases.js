@@ -8,7 +8,7 @@ import { SYNC_TABLES, tableOrder, tableSpec } from '../../domain/services/syncSc
  * Não é ligado ao app nesta etapa (Etapa 11); o modo local não o usa.
  *
  * Portas (todas assíncronas):
- *  - local:  { listKeys(): [{table,id}], getRow(table,id), putRow(table,row), discard(table,id) }
+ *  - local:  { listKeys(): [{table,id}], getRow(table,id), putRow(table,row,{expected}?), discard(table,id) }
  *            — os dados que o aparelho mostra; exclusão é sempre lógica (`deleted:true`).
  *  - store:  { getBase, listBaseKeys, listOps, getMeta, listConflicts, listAdjustments,
  *              commit({ bases, ops, deleteOps, conflicts, adjustments, meta }) }
@@ -28,6 +28,7 @@ import { SYNC_TABLES, tableOrder, tableSpec } from '../../domain/services/syncSc
  *  - versões monotônicas: resposta velha ou fora de ordem é ignorada.
  */
 export function makeSyncUseCases({ store, local, server, tables = SYNC_TABLES, newId, now = () => new Date().toISOString(), pullLimit = 500, batchSize = 100 }) {
+  const MAX_ATTEMPTS = 20;
   // Uma operação de sincronização por vez.
   let chain = Promise.resolve();
   const exclusive = (fn) => {
@@ -66,23 +67,32 @@ export function makeSyncUseCases({ store, local, server, tables = SYNC_TABLES, n
     const spec = tableSpec(tables, remote.table);
     const base = await store.getBase(remote.table, remote.id);
     if (!isNewer(base, remote)) return { stale: true, conflicts: 0 };
-    const l = await local.getRow(remote.table, remote.id);
+    // O usuário pode editar a linha entre a leitura e a gravação (cada `await`
+    // devolve o controle ao navegador): `putRow` com `expected` só grava se ela
+    // ainda é a que foi lida. Mudou → a mesclagem é refeita sobre a edição nova.
     let conflicts = [];
-    if (spec.kind === 'row' && isPending(base, l)) {
-      const m = merge3(spec, base, l, remote);
-      conflicts = m.conflicts.map((c) => ({
-        id: conflictId(remote.table, remote.id, remote.version, c),
-        table: remote.table, row_id: remote.id, remote_version: remote.version, at: now(), ...c,
-      }));
-      // Ordem de gravação (aba fechada entre quaisquer duas não perde nada):
-      //  1. o conflito — o lado que não prevaleceu fica guardado ANTES de sumir da linha;
-      //  2. a linha local mesclada;
-      //  3. a base (por último: até aqui, refazer só repete a mesclagem; o id do conflito não duplica).
-      if (conflicts.length) await store.commit({ conflicts });
-      await local.putRow(remote.table, m.row);
-    } else {
-      await local.putRow(remote.table, { id: remote.id, deleted: remote.deleted === true, fields: remote.fields ?? {} });
+    let written = false;
+    for (let attempt = 0; attempt < MAX_ATTEMPTS && !written; attempt++) {
+      const l = await local.getRow(remote.table, remote.id);
+      let row = { id: remote.id, deleted: remote.deleted === true, fields: remote.fields ?? {} };
+      conflicts = [];
+      if (spec.kind === 'row' && isPending(base, l)) {
+        const m = merge3(spec, base, l, remote);
+        row = m.row;
+        conflicts = m.conflicts.map((c) => ({
+          id: conflictId(remote.table, remote.id, remote.version, c),
+          table: remote.table, row_id: remote.id, remote_version: remote.version, at: now(), ...c,
+        }));
+        // Ordem de gravação (aba fechada entre quaisquer duas não perde nada):
+        //  1. o conflito — o lado que não prevaleceu fica guardado ANTES de sumir da linha;
+        //  2. a linha local mesclada;
+        //  3. a base (por último: até aqui, refazer só repete a mesclagem; o id do conflito não duplica).
+        if (conflicts.length) await store.commit({ conflicts });
+      }
+      written = (await local.putRow(remote.table, row, { expected: l })) !== false;
     }
+    // Muda sem parar: desiste sem gravar por cima. Base e cursor não avançam; a próxima sincronização refaz.
+    if (!written) throw new Error('a linha local mudou durante a sincronização');
     await store.commit({ bases: [baseRecord(remote)] });
     return { stale: false, conflicts: conflicts.length };
   }
@@ -104,7 +114,7 @@ export function makeSyncUseCases({ store, local, server, tables = SYNC_TABLES, n
       // Linha local antes da base (mesma ordem do recebimento).
       if (newer && !sameContent(op, res.row)) {
         const l = await local.getRow(op.table, op.row_id);
-        if (l && sameContent(l, op)) await local.putRow(op.table, { id: op.row_id, deleted: res.row.deleted === true, fields: res.row.fields ?? {} });
+        if (l && sameContent(l, op)) await local.putRow(op.table, { id: op.row_id, deleted: res.row.deleted === true, fields: res.row.fields ?? {} }, { expected: l });
       }
       await store.commit({ bases: newer ? [baseRecord(res.row)] : [], deleteOps: [op.key] });
       tally.applied++;

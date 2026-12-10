@@ -3,7 +3,7 @@ import { fmtD } from '../../shared/utils.js';
 import { classifyKey } from '../../domain/services/storageScope.js';
 import { SYNC_TABLES, tableSpec } from '../../domain/services/syncSchema.js';
 import { parseLedger, isValidEvent, assessCopy, fromTotal, ledgerTotal } from '../../domain/services/xpLedger.js';
-import { canonical } from '../../domain/services/syncMerge.js';
+import { canonical, sameContent } from '../../domain/services/syncMerge.js';
 import { isCardioDocument, CARDIO_DOC_VERSION } from './cardioRepository.js';
 
 /**
@@ -29,6 +29,11 @@ import { isCardioDocument, CARDIO_DOC_VERSION } from './cardioRepository.js';
  *    última versão conhecida do servidor (a base), com o conteúdo dela (D16).
  *    Só para tabelas editáveis e só com o documento legível e presente — um
  *    documento ausente nunca apaga nada no servidor;
+ *  - concorrência: o usuário pode mexer no app a cada `await` (IndexedDB, rede).
+ *    Por isso nada lido ANTES de um `await` é usado para gravar depois dele:
+ *    `getRow` lê o documento por último, `putRow(…, { expected })` só grava se a
+ *    linha ainda é a que o motor leu (senão devolve `false` e o motor refaz a
+ *    mesclagem), e a mudança de XP relê tudo depois de gravar o diário;
  *  - id repetido dentro de um documento (dado antigo) fica fora da
  *    sincronização, intacto;
  *  - o que o app não sabe representar e é só de inserção (log de hábito de um
@@ -49,6 +54,7 @@ const HABIT_SETTING_KEYS = ['settings', 'streak', 'bestStreak', 'lastCompletedDa
 const DATE_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const YEAR_RE = /^[0-9]{4}$/;
 const MAX_ID = 200;
+const MAX_ATTEMPTS = 20;   // linha que muda sem parar: desiste sem gravar (a próxima sincronização refaz)
 
 const COLLECTIONS = Object.freeze({
   books:             { key: 'biblioteca_v1',            path: 'books',      empty: () => ({ books: [] }) },
@@ -223,17 +229,41 @@ export function createLocalSyncSource({ keyFor, canWrite, store, storage = globa
   function writeCopy(doc, to) {
     write('sched_v2', { ...doc, player: { ...doc.player, level: to.level, xp: to.xp } });
   }
-  async function xpWrite(before, next) {
-    const p = readPlayer();
-    const shown = p ? { level: p.player.level ?? 1, xp: p.player.xp ?? 0 } : null;   // padrões de createPlayer
-    const coherent = !!shown && assessCopy(before, shown).state !== 'diverged';
-    const to = fromTotal(ledgerTotal(next));
-    if (!coherent || sameC(rawCopy(p.player), to)) { write('xp_ledger_v1', next); return; }
-    const journal = { v: 1, at: new Date().toISOString(), ledgerBefore: ledgerPrint(before), ledgerAfter: ledgerPrint(next), copyBefore: rawCopy(p.player), copyAfter: { level: to.level, xp: to.xp } };
-    await store.commit({ meta: { [JOURNAL]: journal } });
-    write('xp_ledger_v1', next);
-    writeCopy(p.doc, to);
-    await store.commit({ meta: { [JOURNAL]: null } });
+  const rawXp = () => [storage.getItem(keyFor('xp_ledger_v1')), storage.getItem(keyFor('sched_v2'))];
+  /**
+   * Muda o livro-razão (`change(livro) → novo livro`, ou null = nada a fazer) e
+   * a cópia. Gravar o diário devolve o controle ao navegador: se nesse meio o
+   * usuário ganhou XP ou editou o jogador, o que foi lido antes está velho —
+   * nada é gravado e tudo é refeito sobre o estado atual. Depois da conferência
+   * não há mais `await` até as duas gravações, então nada entra no meio.
+   */
+  async function changeLedger(change) {
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      const [rawLedger, rawSched] = rawXp();
+      const L = readLedger();
+      // Sem livro-razão legível não há onde pôr o evento: falha fechada (a
+      // conta cria o livro-razão no boot, antes de sincronizar — 11c).
+      if (L.state !== 'ok') throw new Error('tf: livro-razão de XP ausente ou ilegível');
+      const before = L.doc;
+      const next = change(before);
+      if (!next) return;
+      const p = readPlayer();
+      const shown = p ? { level: p.player.level ?? 1, xp: p.player.xp ?? 0 } : null;   // padrões de createPlayer
+      const coherent = !!shown && assessCopy(before, shown).state !== 'diverged';
+      const to = fromTotal(ledgerTotal(next));
+      if (!coherent || sameC(rawCopy(p.player), to)) { write('xp_ledger_v1', next); return; }
+      const journal = { v: 1, at: new Date().toISOString(), ledgerBefore: ledgerPrint(before), ledgerAfter: ledgerPrint(next), copyBefore: rawCopy(p.player), copyAfter: { level: to.level, xp: to.xp } };
+      await store.commit({ meta: { [JOURNAL]: journal } });
+      const now = rawXp();
+      if (now[0] === rawLedger && now[1] === rawSched) {
+        write('xp_ledger_v1', next);
+        writeCopy(p.doc, to);
+        await store.commit({ meta: { [JOURNAL]: null } });
+        return;
+      }
+      await store.commit({ meta: { [JOURNAL]: null } });
+    }
+    throw new Error('tf: o XP mudou durante a sincronização — nada foi gravado por cima');
   }
   /**
    * Termina (ou descarta) uma mudança de XP interrompida. Só age quando o que
@@ -304,18 +334,28 @@ export function createLocalSyncSource({ keyFor, canWrite, store, storage = globa
       const { byId, dup } = indexItems(itemsOf(c, r.doc));
       if (dup.has(id)) return null;
       const hit = byId.get(id);
-      return hit ? itemRow(id, hit.item) : tombstone(table, id);
+      if (hit) return itemRow(id, hit.item);
+      const gone = await tombstone(table, id);
+      // O documento pode ter mudado enquanto a base era lida: vale o de agora.
+      const again = read(c.key, collValid(c));
+      if (again.state !== 'ok') return null;
+      const ix = indexItems(itemsOf(c, again.doc));
+      if (ix.dup.has(id)) return null;
+      return ix.byId.has(id) ? itemRow(id, ix.byId.get(id).item) : gone;
     }
     if (table === 'profile') {
+      if (id !== 'me') return null;
+      const extras = await serverExtras(table, id, PROFILE_KEYS);           // antes: a leitura local é a última
       const r = read('sched_v2', isObj);
-      if (id !== 'me' || r.state !== 'ok' || !hasProfile(r.doc)) return null;
-      return { id, deleted: false, fields: { ...(await serverExtras(table, id, PROFILE_KEYS)), ...clone(pick(r.doc.player, PROFILE_KEYS)) } };
+      if (r.state !== 'ok' || !hasProfile(r.doc)) return null;
+      return { id, deleted: false, fields: { ...extras, ...clone(pick(r.doc.player, PROFILE_KEYS)) } };
     }
     if (table === 'habit_settings') {
       if (!isHabit(id)) return null;
+      const extras = await serverExtras(table, id, HABIT_SETTING_KEYS);
       const r = habitDoc(id);
       if (r.state !== 'ok') return null;
-      return { id, deleted: false, fields: { ...(await serverExtras(table, id, HABIT_SETTING_KEYS)), ...clone(pick(r.doc, HABIT_SETTING_KEYS)) } };
+      return { id, deleted: false, fields: { ...extras, ...clone(pick(r.doc, HABIT_SETTING_KEYS)) } };
     }
     if (table === 'habit_days') {
       const p = parseDayId(id);
@@ -333,19 +373,33 @@ export function createLocalSyncSource({ keyFor, canWrite, store, storage = globa
       return e ? { id, deleted: false, fields: clone(omit(e, 'id')) } : null;
     }
     if (table === 'reading_goals') {
+      if (!YEAR_RE.test(id)) return null;
+      const extras = await serverExtras(table, id, goalKeys(id));
+      const gone = await tombstone(table, id);
       const r = read('biblioteca_v1', bibValid);
-      if (!YEAR_RE.test(id) || r.state !== 'ok') return null;
+      if (r.state !== 'ok') return null;
       const shelf = (r.doc.goalBooksByYear ?? {})[id];
       const fields = {};
       if (Array.isArray(shelf)) fields.bookIds = clone(shelf);
       if (id === year() && validGoal(r.doc.annualGoal)) fields.goal = r.doc.annualGoal;
-      if (!Object.keys(fields).length) return tombstone(table, id);
-      return { id, deleted: false, fields: { ...(await serverExtras(table, id, goalKeys(id))), ...fields } };
+      if (!Object.keys(fields).length) return gone;
+      return { id, deleted: false, fields: { ...extras, ...fields } };
     }
     return null;
   }
 
-  async function putRow(table, row) {
+  /**
+   * Grava uma linha. Com `expected` (a linha que o motor leu, ou null), só
+   * grava se ela ainda é a mesma: devolve `false`, sem gravar, se o usuário a
+   * mudou nesse meio. Entre a conferência e a gravação não há `await` real.
+   */
+  async function putRow(table, row, { expected } = {}) {
+    if (expected !== undefined && !sameContent(await getRow(table, row?.id), expected)) return false;
+    await applyRow(table, row);
+    return true;
+  }
+
+  async function applyRow(table, row) {
     tableSpec(tables, table);
     if (!row || typeof row.id !== 'string' || !isObj(row.fields)) throw new Error(`tf: linha inválida para ${table}`);
     const { id } = row;
@@ -426,21 +480,19 @@ export function createLocalSyncSource({ keyFor, canWrite, store, storage = globa
     if (table === 'xp_events') {
       if (deleted) return;
       await recoverXpCopy();
-      const L = readLedger();
-      // Sem livro-razão legível não há onde pôr o evento: falha fechada (a
-      // conta cria o livro-razão no boot, antes de sincronizar — 11c).
-      if (L.state !== 'ok') throw new Error('tf: livro-razão de XP ausente ou ilegível');
       const event = { id, ...omit(clone(row.fields), 'id') };
-      if (!isValidEvent(event)) { issue(table, id, 'invalid_event'); return; }
-      // A mesma chave com outro id (o mesmo XP registrado em outro aparelho):
-      // vale a do servidor — o XP nunca é contado duas vezes.
-      const events = L.doc.events.filter((e) => e.id !== id && e.key !== event.key);
-      const at = L.doc.events.findIndex((e) => e.id === id);
-      if (at >= 0 && same(L.doc.events[at], event)) return;
-      const nextEvents = at >= 0 ? L.doc.events.map((e) => (e.id === id ? event : e)).filter((e) => e.id === id || e.key !== event.key) : [...events, event];
-      const next = { ...L.doc, events: nextEvents };
-      if (!parseLedger(JSON.stringify(next)).ok) { issue(table, id, 'invalid_total'); return; }
-      await xpWrite(L.doc, next);
+      await changeLedger((doc) => {
+        if (!isValidEvent(event)) { issue(table, id, 'invalid_event'); return null; }
+        // A mesma chave com outro id (o mesmo XP registrado em outro aparelho):
+        // vale a do servidor — o XP nunca é contado duas vezes.
+        const events = doc.events.filter((e) => e.id !== id && e.key !== event.key);
+        const at = doc.events.findIndex((e) => e.id === id);
+        if (at >= 0 && same(doc.events[at], event)) return null;
+        const nextEvents = at >= 0 ? doc.events.map((e) => (e.id === id ? event : e)).filter((e) => e.id === id || e.key !== event.key) : [...events, event];
+        const next = { ...doc, events: nextEvents };
+        if (!parseLedger(JSON.stringify(next)).ok) { issue(table, id, 'invalid_total'); return null; }
+        return next;
+      });
       return;
     }
     if (table === 'reading_goals') {
@@ -465,10 +517,7 @@ export function createLocalSyncSource({ keyFor, canWrite, store, storage = globa
     if (c) return putRow(table, { id, deleted: true, fields: {} });
     if (table === 'xp_events') {
       await recoverXpCopy();
-      const L = readLedger();
-      if (L.state !== 'ok') throw new Error('tf: livro-razão de XP ausente ou ilegível');
-      if (!L.doc.events.some((e) => e.id === id)) return;
-      await xpWrite(L.doc, { ...L.doc, events: L.doc.events.filter((e) => e.id !== id) });
+      await changeLedger((doc) => (doc.events.some((e) => e.id === id) ? { ...doc, events: doc.events.filter((e) => e.id !== id) } : null));
       return;
     }
     if (table === 'habit_logs') {
