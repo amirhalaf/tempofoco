@@ -309,7 +309,10 @@ t('hábitos: dia concluído recebido entra uma vez; id fora do formato e hábito
   await local.putRow('habit_days', { id: 'water:2026-12-09', deleted: false, fields: {} });
   assert.deepEqual(docOf(s, 'habit_water_v1').completedDates.filter((d) => d === '2026-12-09'), ['2026-12-09']);
   await local.putRow('habit_days', { id: 'creatina:2026-12-09', deleted: false, fields: {} });
-  assert.deepEqual(docOf(s, 'habit_creatina_v1'), { completedDates: ['2026-12-09'] }, 'documento novo só com o dia (o app completa o padrão ao ler)');
+  assert.deepEqual(docOf(s, 'habit_creatina_v1'), { completedDates: ['2026-12-09'], claimedDate: '2026-12-09' }, 'documento novo só com o dia (o app completa o padrão ao ler)');
+  // concluído em outro aparelho = resgatado: só anda para a frente
+  await local.putRow('habit_days', { id: 'creatina:2026-12-01', deleted: false, fields: {} });
+  assert.equal(docOf(s, 'habit_creatina_v1').claimedDate, '2026-12-09', 'um dia antigo não volta o resgate');
   const before = new Map(s.map);
   await local.putRow('habit_days', { id: 'natacao:2026-12-09', deleted: false, fields: {} });
   await local.putRow('habit_logs', { id: 'l9', deleted: false, fields: { habit: 'natacao', amount: 1 } });

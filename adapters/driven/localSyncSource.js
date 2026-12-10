@@ -80,7 +80,7 @@ function idOf(item) {
   return id && id.length <= MAX_ID ? id : null;
 }
 
-export function createLocalSyncSource({ keyFor, canWrite, store, storage = globalThis.localStorage, today = () => fmtD(new Date()), tables = SYNC_TABLES } = {}) {
+export function createLocalSyncSource({ keyFor, canWrite, store, storage = globalThis.localStorage, today = () => fmtD(new Date()), tables = SYNC_TABLES, onWrite = () => {} } = {}) {
   if (typeof keyFor !== 'function' || typeof canWrite !== 'function') throw new Error('keyFor e canWrite são obrigatórios');
   if (!store || typeof store.getBase !== 'function' || typeof store.getMeta !== 'function' || typeof store.commit !== 'function') throw new Error('store (base e meta) é obrigatório');
   // Só o escopo de conta: no modo local (ou com escopo indisponível) a porta nem existe.
@@ -102,6 +102,9 @@ export function createLocalSyncSource({ keyFor, canWrite, store, storage = globa
   function write(logical, doc) {
     if (!canWrite()) throw new Error('tf: esta aba não tem o controle da gravação');
     storage.setItem(keyFor(logical), JSON.stringify(doc));
+    // No mesmo instante (sem await): quem guarda cópia em memória (o jogador, em
+    // main.js) relê já, antes que um clique grave o valor velho por cima.
+    onWrite(logical);
   }
   /** Documento para gravar: o atual, ou um novo se não existe; ilegível lança. */
   function forWrite(logical, valid, empty) {
@@ -457,7 +460,11 @@ export function createLocalSyncSource({ keyFor, canWrite, store, storage = globa
       if (doc.completedDates !== undefined && !Array.isArray(doc.completedDates)) throw new Error(`tf: ${habitKey(p.h)}.completedDates ilegível`);
       const days = doc.completedDates ?? [];
       if (days.includes(p.d)) return;
-      write(habitKey(p.h), { ...doc, completedDates: [...days, p.d] });
+      // Dia concluído em outro aparelho = missão já resgatada nesse dia: sem isto
+      // a tela daqui a mostraria pendente (o XP não pagaria de novo, mas confunde).
+      // `claimedDate` só anda para a frente e nunca é enviado.
+      const claimed = typeof doc.claimedDate === 'string' && DATE_RE.test(doc.claimedDate) && doc.claimedDate > p.d ? doc.claimedDate : p.d;
+      write(habitKey(p.h), { ...doc, completedDates: [...days, p.d], claimedDate: claimed });
       return;
     }
     if (table === 'habit_logs') {

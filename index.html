@@ -29,6 +29,8 @@
     <button type="button" class="nav-item" data-view="anotacoes"         onclick="navTo('anotacoes')">📝 Anotações</button>
     <button type="button" class="nav-item" data-view="config"            onclick="navTo('config')">⚙️ Configurações</button>
   </nav>
+  <!-- Etapa 11c: estado da sincronização (só no modo conta, com login) -->
+  <button type="button" class="sync-chip" id="sync-status" onclick="navTo('config')" hidden></button>
 </aside>
 
 <div class="wrap">
@@ -232,7 +234,7 @@
     <h3 id="tab-lock-title"></h3>
     <p id="tab-lock-text"></p>
     <div class="modal-actions" id="tab-lock-actions">
-      <button class="btn btn-primary" onclick="takeOverTab()">Usar nesta aba</button>
+      <button class="btn btn-primary" id="tab-lock-btn" onclick="takeOverTab()">Usar nesta aba</button>
     </div>
   </div>
 </div>

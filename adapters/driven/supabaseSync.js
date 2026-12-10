@@ -60,7 +60,8 @@ export function isServerRow(r) {
 export function createSupabaseSync({
   url, anonKey, accountId, auth,
   storage = globalThis.localStorage,
-  fetchFn = (...a) => globalThis.fetch(...a),
+  // 15 s sem resposta = sem conexão (nada sai da fila; tenta de novo depois)
+  fetchFn = (u, init) => globalThis.fetch(u, { ...init, signal: AbortSignal.timeout(15000) }),
   tables = SYNC_TABLES,
 } = {}) {
   if (!url || !anonKey) throw new Error('url e chave publicável são obrigatórias');

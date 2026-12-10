@@ -16,7 +16,7 @@ import { esc, jsArg } from '../../../shared/utils.js';
  *
  * `auth` null = modo conta ligado, mas sem projeto configurado (config vazia).
  */
-export function createAccountRenderer({ auth, notifier, onScopeChange, onRecovered = () => {}, containerId = 'config-account' }) {
+export function createAccountRenderer({ auth, notifier, onScopeChange, onRecovered = () => {}, syncText = () => null, containerId = 'config-account' }) {
   let _mode = 'login';            // login | signup | forgot | recovery | sent
   let _message = null;            // { text, kind: 'ok'|'err' }
   let _busy = false;
@@ -81,9 +81,10 @@ export function createAccountRenderer({ auth, notifier, onScopeChange, onRecover
     if (user && !user.expired && _mode !== 'recovery') {
       el.innerHTML = `${title}
         <p class="backup-box-help" data-acct-state="signed-in">Conectado como <strong id="acct-user">${esc(user.email || 'sua conta')}</strong>.</p>
-        <p class="backup-box-help">Os dados desta conta ficam separados dos dados locais deste aparelho, que continuam guardados. A sincronização e a importação dos dados locais chegam nas próximas versões.</p>
+        <p class="backup-box-help">Os dados desta conta ficam separados dos dados locais deste aparelho, que continuam guardados. A importação dos dados locais chega numa próxima versão.</p>
+        ${syncText() === null ? '' : `<p class="acct-msg" role="status" id="acct-sync">${esc(syncText())}</p>`}
         ${msgHTML()}
-        <div class="acct-actions"><button type="button" class="btn btn-ghost btn-sm" id="acct-signout" onclick="accountSignOut()"${dis()}>Sair</button></div>`;
+        <div class="acct-actions">${syncText() === null ? '' : '<button type="button" class="btn btn-primary btn-sm" id="acct-sync-now" onclick="syncNow()">Sincronizar agora</button>'}<button type="button" class="btn btn-ghost btn-sm" id="acct-signout" onclick="accountSignOut()"${dis()}>Sair</button></div>`;
       return;
     }
     const intro = user?.expired

@@ -11,6 +11,7 @@ import { createPlayer, PLAYER_CLASSES } from './domain/index.js';
 import { resolveScope, scopedKey }      from './domain/services/storageScope.js';
 import { orderByPath, resolveFocusPath } from './domain/services/focusPath.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, ACCOUNT_FLAG_PARAM } from './shared/supabaseConfig.js';
+import { createSyncController, syncLabel } from './adapters/driving/syncController.js';
 
 import {
   createLocalStorageRepository,
@@ -28,6 +29,8 @@ import {
   createXpLedgerRepository,
   createAuthSession,
   createCardioRepository,
+  createIndexedDbSyncStore,
+  createLocalSyncSource,
 } from './adapters/driven/index.js';
 
 import {
@@ -42,6 +45,7 @@ import {
   makeWorkoutSessionUseCases,
   makeWorkoutProgressUseCases,
   makeCardioUseCases,
+  makeSyncUseCases,
 } from './application/index.js';
 
 import {
@@ -125,12 +129,20 @@ const keyFor       = (logicalKey) => scopedKey(storageScope, logicalKey);
 // Fecha as gravações deste escopo de vez (sessão trocada: a página recarrega).
 let _scopeOpen = storageScope.mode !== 'blocked';
 const canWrite = () => _scopeOpen && tabOwnership.canWrite();
+// Etapa 11c: sincronização da conta (null no modo local e sem login). Toda
+// gravação do app passa pelo portão, então é ele que avisa "há algo a enviar".
+let _sync = null;
+const canWriteAndSync = () => {
+  const ok = canWrite();
+  if (ok) _sync?.controller.soon();
+  return ok;
+};
 
 // AUD-06: todo repositório avisa (uma vez por operação) quando o navegador
 // recusa uma gravação — nenhuma falha de gravação fica silenciosa.
 const storage     = {
   onSaveError: createStorageFailureAlert(notifier).onSaveError,
-  canWrite,
+  canWrite: canWriteAndSync,
   keyFor,
 };
 const repository  = createLocalStorageRepository(storage);
@@ -224,7 +236,8 @@ const saudeCardioRend   = createCardioRenderer({ cardioUC, notifier, containerId
 const accountRend = createAccountRenderer({
   auth: accountAuth,
   notifier,
-  onScopeChange: () => { _scopeOpen = false; location.reload(); },
+  onScopeChange: () => { _scopeOpen = false; _sync?.controller.stop(); location.reload(); },
+  syncText: () => (_sync ? syncLabel(_sync.controller.status()).text : null),
   // depois da nova senha: o onboarding (fechado para a troca) volta se faltar
   onRecovered: () => { if (!getState().player.hasChosenClass) onboardingRend.open(); },
 });
@@ -271,7 +284,7 @@ const missionsRend = createMissionsRenderer({
   isPriority: (habitId) => pathPersonalizer.priorities().includes(habitId),
 });
 
-const diaryRend = createDiaryRenderer({ canWrite, keyFor });
+const diaryRend = createDiaryRenderer({ canWrite: canWriteAndSync, keyFor });
 // Defensivo: as Anotações não devem conseguir travar a navegação caso algo
 // inesperado aconteça aqui — mesmo com diary_v1 já endurecido contra formato
 // corrompido, mais vale perder só a lista do que travar a tela.
@@ -767,6 +780,7 @@ window.cardioFilter = (type) => { saudeCardioRend.setFilter(type); };
 window.accountShow    = (mode) => { accountRend.show(mode); };
 window.accountSubmit  = (kind) => { accountRend.submit(kind); };
 window.accountSignOut = () => { accountRend.signOut(); };
+window.syncNow        = () => { _sync?.controller.run(); };
 
 // ── Ofensiva da Água ──────────────────────────────────────────────────────────
 window.waterAdd = (amount) => { waterUC.addAmount(amount); _renderSaudeIfActive(); _renderInicioHabitsIfActive(); };
@@ -1336,9 +1350,14 @@ function _raiseUidFloorFromAuxStorage() {
 
 // Inicialização com efeitos persistentes (migração, recuperação, padrões).
 // Só roda depois que a aba obteve o controle (start(), AUD-05).
-function init() {
+/** Jogador em memória = o gravado. */
+function _loadState() {
   const saved = repository.load();
   if (saved) setState({ ..._state, ...saved, player: { ...createPlayer(), ...saved.player } });
+}
+
+function init() {
+  _loadState();
   // Etapa 5: com o livro-razão ativo, nível/XP vêm dele (antes de qualquer
   // concessão do boot). Erro inesperado aqui → segue no modo antigo.
   try { xpLedgerUC.boot(); } catch { /* modo antigo: nada foi gravado pelo livro-razão */ }
@@ -1364,6 +1383,12 @@ const _TAB_LOCK_TEXT = {
     'Para não perder progresso, só uma aba pode usar o TempoFoco por vez. Continue na outra aba ou use esta — a outra será pausada.'],
   paused: ['Esta aba foi pausada',
     'O TempoFoco foi aberto em outra aba, e esta parou de salvar para não apagar o que for feito lá. Para voltar a usar aqui, a página será recarregada com os dados atuais.'],
+  opening: ['Abrindo a sua conta',
+    'Buscando os seus dados na nuvem…'],
+  noSync: ['Não foi possível buscar os dados da sua conta',
+    'Este aparelho ainda não tem os dados da conta, e a busca na nuvem não funcionou. Confira a internet e tente de novo. Nada foi gravado.'],
+  unreadable: ['Os dados da conta neste aparelho estão ilegíveis',
+    'Para não apagar nada, o TempoFoco não abriu esta conta aqui. Nada foi gravado nem enviado.'],
   session: ['Não foi possível abrir a conta',
     'A sessão da conta neste aparelho está ilegível. Para proteger os seus dados, o TempoFoco não abriu nem os dados da conta nem os do modo local, e nada foi gravado.'],
 };
@@ -1376,9 +1401,11 @@ function _showTabLock(kind) {
   document.getElementById('tab-lock-text').textContent  = text;
   const el = document.getElementById('tab-lock');
   // Sessão ilegível (Etapa 7): sem "Usar nesta aba" — assumir não resolve.
-  document.getElementById('tab-lock-actions').style.display = kind === 'session' ? 'none' : '';
+  const noButton = ['session', 'opening', 'unreadable'].includes(kind);
+  document.getElementById('tab-lock-actions').style.display = noButton ? 'none' : '';
+  document.getElementById('tab-lock-btn').textContent = kind === 'noSync' ? 'Tentar de novo' : 'Usar nesta aba';
   el.hidden = false;
-  if (kind !== 'session') el.querySelector('button')?.focus();
+  if (!noButton) el.querySelector('button')?.focus();
 }
 
 window.takeOverTab = () => {
@@ -1394,12 +1421,14 @@ authSession.onChange(() => {
   const next = resolveScope(authSession);
   if (next.mode === storageScope.mode && next.accountId === storageScope.accountId) return;
   _scopeOpen = false;
+  _sync?.controller.stop();
   location.reload();
 });
 
 // Perdeu o controle: o portão canWrite() já recusa qualquer gravação, inclusive
 // de callbacks atrasados.
 tabOwnership.onLost(() => {
+  _sync?.controller.stop();
   _setAppState('paused');
   _showTabLock('paused');
 });
@@ -1424,6 +1453,112 @@ function _startAccount() {
   });
 }
 
+// ── Sincronização da conta (Etapa 11c, Regra #27) ────────────────────────────
+// Só com ?conta=1, login e o projeto configurado, e só na aba dona. As três
+// portas nascem aqui, da MESMA conta (storageScope.accountId, fixa até a
+// página recarregar); a porta do servidor ainda confere, a cada requisição,
+// que o token é dessa conta.
+
+const INITIAL_SYNC_MS = 12000;
+let _repaint = false;     // chegaram dados: falta redesenhar a tela
+
+async function _openSync() {
+  const accountId = storageScope.accountId;
+  const cfg = globalThis.__TEMPOFOCO_TEST_SUPABASE__ ?? { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY };
+  const { createSupabaseSync } = await import('./adapters/driven/supabaseSync.js');
+  const store  = createIndexedDbSyncStore({ accountId });
+  const local  = createLocalSyncSource({ keyFor, canWrite, store, onWrite: (key) => {
+    if (key === 'sched_v2') _loadState();   // já, no mesmo instante: ver localSyncSource
+    _repaint = true;
+  } });
+  const server = createSupabaseSync({ url: cfg.url, anonKey: cfg.anonKey, accountId, auth: accountAuth });
+  const engine = makeSyncUseCases({ store, local, server, newId });
+  const controller = createSyncController({
+    engine, server,
+    canRun: canWrite,                       // escopo aberto e aba dona
+    onStatus: _showSyncStatus,
+    onRun: () => { if (_ready) _applySynced(); },
+  });
+  return { accountId, local, controller };
+}
+
+function _showSyncStatus(status) {
+  const { icon, text, kind } = syncLabel(status);
+  document.documentElement.dataset.syncState = status.phase;
+  const chip = document.getElementById('sync-status');
+  chip.hidden = false;
+  chip.dataset.kind = kind;
+  chip.textContent = `${icon} ${text}`;
+  const line = document.getElementById('acct-sync');
+  if (line) line.textContent = text;
+}
+
+/** O usuário está digitando ou com uma janela aberta? Então a tela espera. */
+function _userIsBusy() {
+  const TYPED = 'input:not([type=radio]):not([type=checkbox]), textarea, select, [contenteditable="true"]';
+  if (document.activeElement?.matches?.(TYPED)) return true;
+  if ([...document.querySelectorAll('.overlay')].some((el) => getComputedStyle(el).display !== 'none')) return true;
+  // Digitado e ainda não salvo (o formulário do Cardio não é refeito ao redesenhar).
+  return [...document.querySelectorAll('input:not([type=radio]):not([type=checkbox]), textarea')]
+    .some((el) => el.offsetParent !== null && !el.closest('#cardio-form') && el.value !== el.defaultValue);
+}
+
+/** Redesenha a tela com o que chegou, sem atrapalhar quem está usando. */
+function _applySynced() {
+  if (!_repaint) return;
+  xpLedgerUC.refresh();
+  if (onboardingRend.isOpen() && getState().player.hasChosenClass) onboardingRend.close();   // classe escolhida em outro aparelho
+  if (_userIsBusy()) { setTimeout(() => { if (canWrite()) _applySynced(); }, 1000); return; }
+  _repaint = false;
+  const y = window.scrollY;
+  playerRend.render();
+  emblemRend.render();
+  switch (_currentView) {
+    case 'dashboard':  _renderInicioHub(); break;
+    case 'calendario': calViewController.render(); break;
+    case 'missoes':    missionsRend.render(); break;
+    case 'saude':      _renderSaudeView(); break;
+    case 'biblioteca': readingVC.render(); break;
+    case 'musculacao': workoutPlanVC.render(); break;
+    case 'perfil':     _renderPerfilView(); break;
+    case 'anotacoes':  _renderDiarySafely(); break;
+    case 'config':     _syncHabitToggles(); pathSettingsRend.open(); xpMigrationRend.renderBox(); break;
+  }
+  window.scrollTo(0, y);
+}
+
+/**
+ * Abre a conta: recupera o XP interrompido, garante o livro-razão e faz a
+ * primeira sincronização, tudo ANTES do onboarding.
+ * @returns {Promise<'ok'|'noSync'|'unreadable'|'expired'>}
+ */
+async function _bootAccount() {
+  const snap = readStorageSnapshot(['sched_v2'], keyFor);
+  if (snap.ok && snap.raw.sched_v2 != null) {
+    let ok = false;
+    try { const d = JSON.parse(snap.raw.sched_v2); const obj = (v) => !!v && typeof v === 'object' && !Array.isArray(v); ok = obj(d) && (d.player === undefined || obj(d.player)); } catch { /* ilegível */ }
+    if (!ok) return 'unreadable';           // abrir levaria ao onboarding, que gravaria por cima
+  }
+  let result = { ok: false };
+  try {
+    _sync = await _openSync();
+    await _sync.local.recoverXpCopy();      // antes de qualquer verificação do livro-razão
+    _loadState();
+    xpLedgerUC.boot();                      // aparelho novo: cria o livro-razão onde o XP vai entrar
+    result = await Promise.race([
+      _sync.controller.run(),
+      new Promise((r) => setTimeout(() => r({ ok: false, reason: 'timeout' }), INITIAL_SYNC_MS)),
+    ]);
+  } catch {
+    _showSyncStatus({ phase: 'error' });     // ex.: navegador sem IndexedDB
+  }
+  _loadState();
+  if (result.ok || getState().player.hasChosenClass) return 'ok';
+  return result.phase === 'expired' ? 'expired' : 'noSync';
+}
+
+let _ready = false;
+
 (async function start() {
   _setAppState('starting');
   document.documentElement.dataset.storageScope = storageScope.mode;   // Etapa 7
@@ -1446,9 +1581,26 @@ function _startAccount() {
   }
   if (!tabOwnership.isProtected) document.getElementById('tab-unprotected').hidden = false;
   try {
+    let opened = 'ok';
+    if (storageScope.mode === 'account' && accountAuth) {
+      const slow = setTimeout(() => _showTabLock('opening'), 400);
+      try { opened = await _bootAccount(); } finally { clearTimeout(slow); }
+      if (!canWrite()) return;                     // perdeu a aba ou trocou de conta no meio
+      document.getElementById('tab-lock').hidden = true;
+      if (opened === 'noSync' || opened === 'unreadable') {
+        _sync?.controller.stop();
+        _setAppState('error');
+        _showTabLock(opened);
+        return;
+      }
+    }
     init();
+    if (opened === 'expired') { onboardingRend.close(); window.navTo('config'); }   // entra de novo antes
+    _ready = true;
     _setAppState('ready');
     if (_accountMode) _startAccount();
+    _repaint = false;
+    _sync?.controller.start();
   } catch (err) {
     tabOwnership.release();                        // não bloqueia as outras abas
     _setAppState('error');
