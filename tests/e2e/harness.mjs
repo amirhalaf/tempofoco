@@ -6,6 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { install, beginTest, passTest, failTest, finish } from './diagnostics.mjs';
+
+install(chromium);   // trace e estado da máquina quando um teste falha
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -62,6 +65,7 @@ export async function shutdown() {
   if (_browser) await _browser.close();
   if (_server) await new Promise(resolve => _server.close(resolve));
   _browser = null; _server = null; _baseUrl = null;
+  finish();
 }
 
 /**
@@ -136,14 +140,17 @@ let passed = 0;
 let failed = 0;
 
 export async function test(name, fn) {
+  beginTest();
   try {
     await fn();
     console.log(`  ✓ ${name}`);
     passed++;
+    passTest();
   } catch (err) {
     console.error(`  ✗ ${name}`);
     console.error(`    ${err.message.split('\n').join('\n    ')}`);
     failed++;
+    await failTest(name, err);
   }
 }
 

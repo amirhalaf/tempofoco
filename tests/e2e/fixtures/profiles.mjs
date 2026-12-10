@@ -147,7 +147,8 @@ export function inMemoryOnlyRepairs() {
  * observado no código atual (caracterização, não desejo).
  */
 export const CORRUPT_VARIANTS = [
-  { name: 'sched_v2 com JSON inválido', patch: { sched_v2: '{"player": ' } },
+  // sem jogador legível, o app abre no onboarding obrigatório (não dá para navegar)
+  { name: 'sched_v2 com JSON inválido', patch: { sched_v2: '{"player": ' }, onboarding: true },
   { name: 'jogador com nível e XP em texto', patch: { sched_v2: { ...LEGACY_ACADEMIC, player: { ...PLAYER, level: '7', xp: '50' } } } },
   { name: 'jogador com XP negativo', patch: { sched_v2: { ...LEGACY_ACADEMIC, player: { ...PLAYER, level: 5, xp: -30 } } } },
   { name: 'jogador com XP acima do nível', patch: { sched_v2: { ...LEGACY_ACADEMIC, player: { ...PLAYER, level: 2, xp: 950 } } } },
