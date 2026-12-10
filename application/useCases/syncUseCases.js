@@ -1,5 +1,5 @@
 import {
-  buildOp, conflictId, isNewer, isPending, merge3, opFingerprint, rowKey,
+  buildOp, conflictId, isNewer, isPending, merge3, opFingerprint, rowKey, sameContent,
 } from '../../domain/services/syncMerge.js';
 import { SYNC_TABLES, tableOrder, tableSpec } from '../../domain/services/syncSchema.js';
 
@@ -95,7 +95,18 @@ export function makeSyncUseCases({ store, local, server, tables = SYNC_TABLES, n
     if (wrongRow) res = { status: 'error', code: 'bad_response', permanent: false };
     if (!wrongRow && (status === 'applied' || status === 'duplicate')) {
       const base = await store.getBase(op.table, op.row_id);
-      await store.commit({ bases: isNewer(base, res.row) ? [baseRecord(res.row)] : [], deleteOps: [op.key] });
+      const newer = isNewer(base, res.row);
+      // Etapa 11b: o servidor pode devolver a linha diferente do que foi
+      // enviado (ex.: recorde de ofensiva que nunca diminui; reenvio de linha
+      // só de inserção que já existia). Adota a do servidor — mas só se a
+      // linha local ainda é exatamente a enviada: uma edição local mais nova
+      // nunca é sobrescrita (continua pendente e sobe na próxima vez).
+      // Linha local antes da base (mesma ordem do recebimento).
+      if (newer && !sameContent(op, res.row)) {
+        const l = await local.getRow(op.table, op.row_id);
+        if (l && sameContent(l, op)) await local.putRow(op.table, { id: op.row_id, deleted: res.row.deleted === true, fields: res.row.fields ?? {} });
+      }
+      await store.commit({ bases: newer ? [baseRecord(res.row)] : [], deleteOps: [op.key] });
       tally.applied++;
       return;
     }

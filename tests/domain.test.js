@@ -5123,13 +5123,46 @@ console.log('\n[Etapa 7 — espaços de nomes: local × conta (Regra #26)]');
     assert.deepEqual(problems, []);
   });
 
-  test('estático: só o adaptador do Supabase usa rede, e o app só o carrega no modo conta (Etapa 10)', () => {
+  // Etapa 11b: import ESTÁTICO de um arquivo com rede (import … from, export …
+  // from, import 'x' só pelo efeito), inclusive em várias linhas. `import()`
+  // dinâmico não conta. (Antes da 11b a expressão tinha `froms+` sem a barra e
+  // nunca encontrava nada.)
+  const NET_FILES = ['supabaseAuth.js', 'supabaseSync.js'];
+  const staticNetImports = (src) => {
+    const found = [];
+    const re = /(?:^|[;\s}])(?:import|export)\s*(?:[\w*${}\s,]+?\s*from\s*)?['"]([^'"]+)['"]/g;
+    for (const m of src.matchAll(re)) if (NET_FILES.some((n) => m[1].endsWith(`/${n}`) || m[1] === n)) found.push(m[1]);
+    return found;
+  };
+
+  test('estático (11b): a regra de import estático pega todas as formas e deixa passar o import() dinâmico', () => {
+    const bad = [
+      "import { createSupabaseSync } from './adapters/driven/supabaseSync.js';",
+      "import {\n  createSupabaseAuth,\n  AUTH_KEY,\n} from \"./adapters/driven/supabaseAuth.js\";",
+      "export { createSupabaseSync } from './supabaseSync.js';",
+      "export * from './supabaseAuth.js';",
+      "import './adapters/driven/supabaseSync.js';",
+      "import * as net from '../driven/supabaseSync.js'",
+      "import def, { x } from './supabaseSync.js'",
+    ];
+    for (const src of bad) assert.equal(staticNetImports(src).length, 1, src);
+    const ok = [
+      "const { createSupabaseSync } = await import('./adapters/driven/supabaseSync.js');",
+      "const m = await import(\"./adapters/driven/supabaseAuth.js\");",
+      "import { createLocalSyncSource } from './localSyncSource.js';",
+      "import { SYNC_TABLES } from '../../domain/services/syncSchema.js';",
+      "// importar supabaseSync.js só por import() dinâmico",
+    ];
+    for (const src of ok) assert.deepEqual(staticNetImports(src), [], src);
+  });
+
+  test('estático: só os adaptadores do Supabase usam rede, e nenhum é importado de forma estática (Etapas 10 e 11b)', () => {
     const NET = /\bfetch\s*\(|XMLHttpRequest|\bWebSocket\b|\bEventSource\b|sendBeacon|import\s*\(\s*['"`]https?:|from\s+['"]https?:/;
     const all = appFiles();
     const hits = all.filter(([, src]) => NET.test(src)).map(([f]) => f);
-    assert.deepEqual(hits, ['adapters/driven/supabaseAuth.js']);
-    // ninguém importa o adaptador de forma estática (nem o índice dos adaptadores)
-    for (const [f, src] of all) assert.ok(!/froms+['"][^'"]*supabaseAuth.js['"]/.test(src), `${f} importa supabaseAuth.js estaticamente`);
+    assert.deepEqual(hits, ['adapters/driven/supabaseAuth.js', 'adapters/driven/supabaseSync.js']);
+    // ninguém importa os adaptadores com rede de forma estática (nem o índice dos adaptadores)
+    for (const [f, src] of all) assert.deepEqual(staticNetImports(src), [], `${f} importa um adaptador com rede estaticamente`);
     // main.js: import dinâmico, dentro do if do modo conta
     const main = all.find(([f]) => f === 'main.js')[1];
     const at = main.indexOf("await import('./adapters/driven/supabaseAuth.js')");
@@ -5137,6 +5170,26 @@ console.log('\n[Etapa 7 — espaços de nomes: local × conta (Regra #26)]');
     const guard = main.lastIndexOf('if (_accountMode', at);
     assert.ok(guard > 0 && at - guard < 400, 'o import fica dentro do if (_accountMode …)');
   });
+
+  test('estático (11b): a regra acusaria um import estático posto no índice dos adaptadores ou no main.js de hoje', () => {
+    const all = Object.fromEntries(appFiles());
+    assert.deepEqual(staticNetImports(all['adapters/driven/index.js']), []);
+    assert.equal(staticNetImports(`${all['adapters/driven/index.js']}\nexport { createSupabaseSync } from './supabaseSync.js';\n`).length, 1);
+    assert.equal(staticNetImports(`import { createSupabaseSync } from './adapters/driven/supabaseSync.js';\n${all['main.js']}`).length, 1);
+    assert.equal(staticNetImports(`${all['main.js']}\nimport './adapters/driven/supabaseAuth.js';\n`).length, 1);
+  });
+
+  test('estático (11b): a porta local só acessa o armazenamento pela chave da conta; a do servidor só lê a sessão', () => {
+    const all = Object.fromEntries(appFiles());
+    const calls = (src) => [...src.matchAll(/storage\.(getItem|setItem|removeItem)\(([^,)]*)/g)].map((m) => [m[1], m[2].trim()]);
+    const local = calls(all['adapters/driven/localSyncSource.js']);
+    assert.ok(local.length >= 3);
+    for (const [, arg] of local) assert.match(arg, /^keyFor\(/, arg);
+    assert.deepEqual(calls(all['adapters/driven/supabaseSync.js']), [['getItem', 'SESSION_KEY']]);
+    assert.ok(!/localStorage/.test(all['adapters/driven/localSyncSource.js'].replace(/globalThis\.localStorage/g, '')));
+    assert.ok(!/service_role|sb_secret_/.test(all['adapters/driven/supabaseSync.js']));
+  });
+
 }
 
 // ── Etapa 3: backup local em JSON (só exportação) ────────────────────────────
@@ -6753,10 +6806,11 @@ console.log('\n[Etapa 9 — SQL do Supabase (estático)]');
     for (const t of SYNC_TABLES) assert.equal(kinds[t.table], t.kind, t.table);
   });
 
-  test('Etapa 9/11a: o SQL só aceita a mais as tabelas previstas, nada acadêmico', () => {
-    // cardio_activities (Etapa 9) e as quatro da 11a entram em SYNC_TABLES na 11b.
+  test('Etapa 9/11a/11b: o SQL e o motor aceitam exatamente as mesmas tabelas, nada acadêmico', () => {
+    // 11b: cardio_activities (Etapa 9) e as quatro da 11a entraram em SYNC_TABLES.
     const extra = Object.keys(kinds).filter((k) => !SYNC_TABLES.some((t) => t.table === k)).sort();
-    assert.deepEqual(extra, ['cardio_activities', 'habit_days', 'habit_settings', 'profile', 'reading_goals']);
+    assert.deepEqual(extra, []);
+    assert.deepEqual(SYNC_TABLES.map((t) => t.table).sort(), Object.keys(kinds).sort());
     for (const banned of ['sched_v2', 'tasks', 'schedule', 'grades', 'routine', 'energy', 'theme', 'tf_owner', 'tf_auth_v1']) assert.ok(!(banned in kinds), banned);
   });
 
@@ -6878,6 +6932,95 @@ console.log('\n[Etapa 8 — motor de mesclagem e fila (tests/sync/sync.test.mjs)
       failed++;
     }
   }
+}
+
+// ── Etapa 11b: portas local e do servidor, no mesmo placar ───────────────────
+for (const [title, file, name] of [
+  ['Etapa 11b — porta local e motor (tests/sync/localSyncSource.test.mjs)', './sync/localSyncSource.test.mjs', 'localSyncTests'],
+  ['Etapa 11b — porta do servidor (tests/sync/supabaseSync.test.mjs)', './sync/supabaseSync.test.mjs', 'supabaseSyncTests'],
+]) {
+  console.log(`\n[${title}]`);
+  const list = (await import(file))[name];
+  for (const [n, fn] of list) {
+    try {
+      await fn();
+      console.log(`  ✓ ${n}`);
+      passed++;
+    } catch (err) {
+      console.error(`  ✗ ${n}`);
+      console.error(`    ${err.message.split('\n').slice(0, 8).join('\n    ')}`);
+      failed++;
+    }
+  }
+}
+
+// ── Etapa 11b (achado 3): importação REAL do índice dos adaptadores ─────────
+// Num processo Node novo (nenhum módulo já carregado por outro teste mascara o
+// resultado), os globais do navegador viram armadilhas que registram qualquer
+// acesso: ler o objeto, chamar um método, abrir banco, usar rede ou agendar
+// trabalho. Importar o índice não pode tocar em nenhum deles.
+console.log('\n[Etapa 11b — importar o índice dos adaptadores não tem efeito colateral]');
+{
+  const { spawnSync } = await import('node:child_process');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  const probeImport = (moduleUrl) => {
+    const code = `
+      const hits = [];
+      const trap = (name) => new Proxy(function () {}, {
+        get(_, k) { hits.push(name + '.' + String(k)); return trap(name + '.' + String(k)); },
+        apply() { hits.push(name + '()'); return trap(name + '()'); },
+        construct() { hits.push('new ' + name); return {}; },
+      });
+      for (const name of ['localStorage', 'sessionStorage', 'indexedDB', 'fetch', 'XMLHttpRequest', 'WebSocket', 'document', 'window', 'location', 'navigator']) {
+        try { Object.defineProperty(globalThis, name, { configurable: true, get() { hits.push(name); return trap(name); } }); } catch (e) { hits.push('sem armadilha: ' + name); }
+      }
+      for (const name of ['setTimeout', 'setInterval', 'queueMicrotask']) {
+        const orig = globalThis[name];
+        globalThis[name] = (...a) => { hits.push(name); return orig(...a); };
+      }
+      let error = null;
+      try { await import(process.argv[1]); } catch (e) { error = String((e && e.message) || e); }
+      process.stdout.write(JSON.stringify({ hits, error }));
+    `;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, moduleUrl], { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`sonda falhou: ${r.stderr}`);
+    return JSON.parse(r.stdout);
+  };
+  const run = (name, fn) => {
+    try { fn(); console.log(`  ✓ ${name}`); passed++; }
+    catch (err) { console.error(`  ✗ ${name}`); console.error(`    ${err.message.split('\n').slice(0, 8).join('\n    ')}`); failed++; }
+  };
+
+  run('importar de verdade adapters/driven/index.js não abre banco, não lê dados, não usa rede nem agenda trabalho', () => {
+    const r = probeImport(new URL('../adapters/driven/index.js', import.meta.url).href);
+    assert.equal(r.error, null);
+    assert.deepEqual(r.hits, [], `acessos durante a importação: ${r.hits.join(', ')}`);
+  });
+
+  run('a sonda acusa um módulo que lê dados, abre banco, usa rede ou agenda trabalho ao ser importado (e deixa passar acesso só dentro de função)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tf-sonda-'));
+    try {
+      const cases = {
+        'le.mjs': "const x = localStorage.getItem('acct:a:sched_v2'); export const a = x;",
+        'banco.mjs': "indexedDB.open('tempofoco-sync:a'); export const a = 1;",
+        'rede.mjs': "fetch('https://exemplo.invalid'); export const a = 1;",
+        'global.mjs': 'export const s = globalThis.localStorage;',
+        'timer.mjs': 'setTimeout(() => {}, 0); export const a = 1;',
+        'reexporta.mjs': "export * from './le.mjs';",
+      };
+      for (const [f, src] of Object.entries(cases)) fs.writeFileSync(path.join(dir, f), src);
+      for (const f of Object.keys(cases)) {
+        const r = probeImport(pathToFileURL(path.join(dir, f)).href);
+        assert.ok(r.hits.length > 0, `${f} passou sem ser acusado`);
+      }
+      fs.writeFileSync(path.join(dir, 'limpo.mjs'), 'export function f() { return globalThis.localStorage; }');
+      assert.deepEqual(probeImport(pathToFileURL(path.join(dir, 'limpo.mjs')).href).hits, [], 'acesso só dentro de função não conta');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 }
 
 // ── Sumário ──────────────────────────────────────────────────────────────────
