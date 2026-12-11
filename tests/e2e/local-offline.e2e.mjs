@@ -3,11 +3,11 @@
 // site e do localStorage. E, sem conexão nenhuma depois de carregado, cada
 // funcionalidade continua gravando normalmente.
 import assert from 'node:assert/strict';
-import { open, readLs, test } from './harness.mjs';
+import { open, openMusculacao, readLs, test } from './harness.mjs';
 import { CLOCK, fullProfile } from './fixtures/profiles.mjs';
 
 const nav = (page, view) => page.click(`#sidebar .nav-item[data-view="${view}"]`);
-const ALL_VIEWS = ['calendario', 'missoes', 'saude', 'biblioteca', 'musculacao', 'perfil', 'anotacoes', 'config', 'dashboard'];
+const ALL_VIEWS = ['calendario', 'missoes', 'saude', 'biblioteca', 'treino', 'perfil', 'anotacoes', 'config', 'dashboard'];
 
 await test('abrir e navegar por todas as telas não faz nenhuma requisição externa', async () => {
   const { ctx, page, errors, externalRequests, requests } = await open({ storage: fullProfile(), clock: CLOCK });
@@ -38,9 +38,9 @@ await test('sem conexão depois de carregar: hábitos, livros, treino, calendár
   // Água (Início)
   await page.locator('#inicio-water-card .wh-preset-btn').first().click();
   // Academia (Saúde)
-  await nav(page, 'saude');
-  await page.click('#saude-academia-card .wh-claim-btn');
-  await page.waitForSelector('#saude-academia-card .wh-goal-met');
+  await nav(page, 'treino');
+  await page.click('#treino-academia-card .wh-claim-btn');
+  await page.waitForSelector('#treino-academia-card .wh-goal-met');
   // Biblioteca: páginas no livro em leitura
   await nav(page, 'biblioteca');
   await page.click('.bib-shelf-card:has-text("Duna")');
@@ -48,7 +48,7 @@ await test('sem conexão depois de carregar: hábitos, livros, treino, calendár
   await page.click('#bib-pages-30 ~ button:has-text("Adicionar")');
   await page.click('[onclick^="bibCloseDetail"]');
   // Musculação: treino livre com uma série
-  await nav(page, 'musculacao');
+  await openMusculacao(page);
   await page.click(`[onclick="mscSetTab('treino')"]`);
   await page.click('[onclick^="mscStartSessionFromPlan"]');
   await page.locator('[onclick^="mscAddSet"]').first().click();

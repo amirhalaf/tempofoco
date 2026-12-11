@@ -196,7 +196,7 @@ await test('armazenamento bloqueado: o onboarding aparece, conclui sem prender e
   await page.click(`${MODAL} .onb-path[data-path="inteligencia"]`);
   await page.click(`${MODAL} .onb-class[data-class="mago"]`);
   assert.equal(await shown(page), false, 'não prende');
-  for (const [view, sel] of [['saude', '#saude-view'], ['musculacao', '#musculacao-view'], ['dashboard', '#inicio-view']]) {
+  for (const [view, sel] of [['saude', '#saude-view'], ['treino', '#treino-view'], ['dashboard', '#inicio-view']]) {
     await page.click(`#sidebar .nav-item[data-view="${view}"]`);
     assert.ok(await page.isVisible(sel), view);
   }

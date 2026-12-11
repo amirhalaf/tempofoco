@@ -5,7 +5,7 @@
 // corrompidos. As próximas etapas (UUID, livro-razão de XP, espaços de nomes,
 // sincronização) não podem quebrar isto sem uma mudança planejada.
 import assert from 'node:assert/strict';
-import { open, readLs, test, waitForApp } from './harness.mjs';
+import { open, openMusculacao, readLs, test, waitForApp } from './harness.mjs';
 import { CLOCK, fullProfile, inMemoryOnlyRepairs, CORRUPT_VARIANTS } from './fixtures/profiles.mjs';
 
 const RUNTIME_KEYS = ['tf_owner'];   // gravada no boot pela trava de aba (Regra #23)
@@ -64,7 +64,8 @@ function tourSteps({ mobile }) {
     ['Biblioteca: aba Diário', click(`[onclick="bibSetTab('diario')"]`)],
     ['Biblioteca: aba Resenhas', click(`[onclick="bibSetTab('resenhas')"]`)],
     ['Biblioteca: aba Estante', click(`[onclick="bibSetTab('estante')"]`)],
-    ['Musculação', nav('musculacao')],
+    ['Treino', nav('treino')],
+    ['Musculação (fora do menu)', openMusculacao],
     ['Musculação: abrir e cancelar ficha', async page => { await click('[onclick^="mscOpenEditForm"]')(page); await click('[onclick="mscCancelEditor()"]')(page); }],
     ['Musculação: aba Treino', click(`[onclick="mscSetTab('treino')"]`)],
     ['Musculação: aba Evolução', click(`[onclick="mscSetTab('evolucao')"]`)],

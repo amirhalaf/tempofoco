@@ -5,6 +5,7 @@ export { installKeyboardActivation }    from './keyboardActivation.js';
 export { createDiaryRenderer }          from './diaryRenderer.js';
 export { createCalendarRenderer }       from './calendarRenderer.js';
 export { createCalendarViewController } from './calendarViewController.js';
+export { pickGoalPreset, syncGoalPresets } from './goalPresets.js';
 export { createWaterRenderer }          from './waterRenderer.js';
 export { createMissionsRenderer }       from './missionsRenderer.js';
 export { createLeituraRenderer }        from './leituraRenderer.js';

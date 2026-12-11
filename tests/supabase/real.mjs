@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { SUPABASE_URL } from '../../shared/supabaseConfig.js';
 import { createSupabaseAuth } from '../../adapters/driven/supabaseAuth.js';
 import { createSupabaseSync } from '../../adapters/driven/supabaseSync.js';
-import { open, test, waitForApp, finishOnboarding, readLs, results, shutdown } from '../e2e/harness.mjs';
+import { open, openMusculacao, test, waitForApp, finishOnboarding, readLs, results, shutdown } from '../e2e/harness.mjs';
 
 const url = (process.env.SUPABASE_TEST_URL ?? '').replace(/\/+$/, '');
 const anonKey = process.env.SUPABASE_TEST_KEY ?? '';
@@ -239,6 +239,96 @@ await test('SITE + SUPABASE: outra conta no mesmo navegador começa vazia; a pri
   await d.ctx.close();
 });
 
+// ── Metas personalizadas ─────────────────────────────────────────────────────
+await test('METAS: água e livros mudam num navegador, chegam ao Supabase, aparecem no outro, voltam e não vazam para outra conta', async () => {
+  const email = mail('metas');
+  const a = await site();
+  await login(a, email, { signup: true });
+  await finishOnboarding(a.page);
+  const id = await a.page.evaluate(() => JSON.parse(localStorage.getItem('tf_auth_v1')).user.id);
+  const year = String(new Date().getFullYear());
+  const setGoals = async (d, water, books) => {
+    await nav(d.page, 'saude');
+    await d.page.click('#saude-water-card .wh-goal-edit');
+    await d.page.fill('#saude-water-card-goal', String(water));
+    await d.page.click('#saude-water-card [onclick="waterSaveSettings()"]');
+    await nav(d.page, 'biblioteca');
+    await d.page.click('[onclick="bibOpenAnnualEdit()"]');
+    await d.page.fill('#bib-annual-goal', String(books));
+    await d.page.click('[onclick="bibSaveAnnualGoal()"]');
+    await d.page.waitForTimeout(2500);
+    await phase(d.page, 'ok');
+  };
+  const inCloud = async (d, water, books) => {
+    const rows = await cloudRows(d);
+    assert.equal(rows.find((r) => r.tbl === 'habit_settings' && r.row_id === 'water').fields.settings.goalAmount, water, 'água no banco');
+    assert.equal(rows.find((r) => r.tbl === 'reading_goals' && r.row_id === year).fields.goal, books, 'livros no banco');
+  };
+  const onScreen = async (d, water, books) => {
+    const w = water.toLocaleString('pt-BR');
+    await nav(d.page, 'dashboard');
+    assert.ok((await d.page.textContent('#inicio-water-card')).includes(`/ ${w} ml`), 'Início');
+    await nav(d.page, 'saude');
+    assert.ok((await d.page.textContent('#saude-water-card')).includes(`/ ${w} ml`), 'Saúde');
+    await nav(d.page, 'missoes');
+    const m = await d.page.textContent('#missions-content');
+    assert.ok(m.includes(`/ ${w} ml`) && m.includes(`Ler ${books} livros em ${year}`), 'Missões');
+    await nav(d.page, 'biblioteca');
+    assert.ok((await d.page.textContent('#biblioteca-content')).includes(`${books} livros em ${year}`), 'Biblioteca');
+    await nav(d.page, 'perfil');
+    assert.ok((await d.page.textContent('#perfil-content')).includes(`/ ${books} livros`), 'Perfil');
+  };
+  const receive = async (d, water, books) => {
+    await nav(d.page, 'config');
+    await d.page.click('#acct-sync-now');
+    await d.page.waitForFunction(({ id, water, books }) => {
+      const g = (k) => JSON.parse(localStorage.getItem(`acct:${id}:${k}`) ?? '{}');
+      return g('habit_water_v1').settings?.goalAmount === water && g('biblioteca_v1').annualGoal === books;
+    }, { id, water, books }, { timeout: 30000 });
+  };
+
+  await setGoals(a, 2500, 24);
+  await inCloud(a, 2500, 24);
+  const b = await site();
+  await login(b, email);
+  await onScreen(b, 2500, 24);
+
+  // volta, com valores livres: B muda, A (já aberto) recebe
+  await setGoals(b, 1750, 17);
+  await inCloud(b, 1750, 17);
+  await receive(a, 1750, 17);
+  await onScreen(a, 1750, 17);
+
+  // sem internet: a meta fica pendente e sobe ao voltar
+  await a.ctx.setOffline(true);
+  await nav(a.page, 'saude');
+  await a.page.click('#saude-water-card .wh-goal-edit');
+  await a.page.click('#saude-water-card .goal-preset[data-goal="3000"]');
+  await a.page.click('#saude-water-card [onclick="waterSaveSettings()"]');
+  await phase(a.page, 'offline');
+  await a.ctx.setOffline(false);
+  await phase(a.page, 'ok');
+  await inCloud(a, 3000, 17);
+  await receive(b, 3000, 17);
+
+  // recarregar mantém; outra conta no mesmo navegador começa com o padrão
+  await b.page.reload();
+  await waitForApp(b.page, 'ready');
+  await onScreen(b, 3000, 17);
+  await nav(b.page, 'config');
+  await b.page.click('#acct-signout');
+  await b.page.waitForFunction(() => document.documentElement.dataset.storageScope === 'local' && document.documentElement.dataset.appState === 'ready');
+  await login(b, mail('metas2'), { signup: true });
+  await finishOnboarding(b.page);
+  await onScreen(b, 2000, 12);
+
+  for (const d of [a, b]) {
+    assert.deepEqual(d.errors, [], 'erro de JavaScript');
+    assert.deepEqual(d.warnings.filter((w) => !/ERR_INTERNET_DISCONNECTED/.test(w)), [], 'erro no console');
+    await d.ctx.close();
+  }
+});
+
 // ── Auditoria: cada módulo do site com a sincronização ligada ────────────────
 await test('AUDITORIA: todos os módulos funcionam com o Supabase ligado e chegam iguais ao segundo navegador; console limpo', async () => {
   const email = mail('auditoria');
@@ -264,6 +354,9 @@ await test('AUDITORIA: todos os módulos funcionam com o Supabase ligado e chega
   // Saúde: creatina e cardio
   await nav(page, 'saude');
   await page.click('#saude-creatina-card .wh-claim-btn');
+  // Treino: cardio e Academia
+  await nav(page, 'treino');
+  await page.click('#treino-academia-card .wh-claim-btn');
   await page.fill('#cardio-distance', '5,25');
   await page.fill('#cardio-minutes', '27');
   await page.click('#cardio-submit');
@@ -283,15 +376,15 @@ await test('AUDITORIA: todos os módulos funcionam com o Supabase ligado e chega
   await page.click(`[onclick="bibSetTab('meta')"]`);
   await page.getByRole('button', { name: '+ Adicionar livro à meta' }).click();
   await page.click('.bib-goal-picker-item:has-text("O Pequeno Príncipe")');
-  // Musculação: ficha, treino com séries, finalizar (marca a Academia)
-  await nav(page, 'musculacao');
+  // Musculação (fora do menu, dados preservados): ficha, treino com séries, finalizar (marca a Academia)
+  await openMusculacao(page);
   await page.getByRole('button', { name: '+ Nova ficha' }).click();
   await page.fill('#msc-plan-name', 'Treino A');
   await page.locator('#msc-plan-editor button', { hasText: /Adicionar exerc/ }).click();
   await page.locator('#msc-exercise-picker .msc-picker-item', { hasText: 'Supino reto' }).getByRole('button', { name: 'Selecionar' }).click();
   await page.locator('#msc-plan-editor button', { hasText: 'Salvar ficha' }).click();
   const planId = (await doc(a, 'musculacao_fichas_v1')).plans[0].id;
-  await page.getByRole('button', { name: /Treino$/ }).click();
+  await page.locator('#musculacao-content').getByRole('button', { name: /Treino$/ }).click();
   await page.click(`[onclick="mscStartSessionFromPlan('${planId}')"]`);
   await page.fill('#msc-set-new-load-0', '40');
   await page.fill('#msc-set-new-reps-0', '10');
@@ -320,11 +413,13 @@ await test('AUDITORIA: todos os módulos funcionam com o Supabase ligado e chega
   await see('dashboard', '#inicio-view', /Ana Souza/);
   await see('dashboard', '#inicio-water-card', /2[.,]?000/);
   await see('missoes', '#missions-view', /Missão concluída hoje/);
-  await see('saude', '#cardio-history', /5,25 km/);
+  await see('treino', '#cardio-history', /5,25 km/);
+  await see('treino', '#treino-academia-card', /Missão concluída hoje/);
   await see('biblioteca', '#biblioteca-view', /O Pequeno Príncipe/);
   await b.page.click(`[onclick="bibSetTab('meta')"]`);
   assert.match(await b.page.textContent('.bib-goal-shelf'), /1 \/ 1 selecionados concluídos/);
-  await see('musculacao', '#musculacao-content', /Treino A/);
+  await openMusculacao(b.page);
+  assert.match(await b.page.textContent('#musculacao-content'), /Treino A/);
   await b.page.getByRole('button', { name: /Evolução/ }).click();
   assert.match(await b.page.textContent('#musculacao-content'), /Supino reto/);
   await nav(b.page, 'calendario');
@@ -346,7 +441,7 @@ await test('AUDITORIA: todos os módulos funcionam com o Supabase ligado e chega
   const shots = process.env.E2E_SHOTS;
   for (const [name, vp] of [['desktop', { width: 1366, height: 768 }], ['celular', { width: 390, height: 844 }]]) {
     await b.page.setViewportSize(vp);
-    for (const v of ['dashboard', 'calendario', 'missoes', 'saude', 'biblioteca', 'musculacao', 'perfil', 'anotacoes', 'config']) {
+    for (const v of ['dashboard', 'calendario', 'missoes', 'saude', 'treino', 'biblioteca', 'perfil', 'anotacoes', 'config']) {
       if (name === 'celular') await b.page.click('#menu-toggle');
       await nav(b.page, v);
       await b.page.waitForTimeout(400);

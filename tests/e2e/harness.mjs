@@ -130,6 +130,11 @@ export async function finishOnboarding(page, { path = 'equilibrio', playerClass 
 }
 
 /** Lê e desserializa uma chave do localStorage da página. */
+/**
+ * Abre o antigo módulo Musculação. Ele saiu da navegação (virou Treino), mas o
+ * código e os dados ficaram: os testes que o protegem entram por aqui.
+ */
+export const openMusculacao = (page) => page.evaluate(() => window.navTo('musculacao'));
 export const readLs = (page, key) => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? 'null'), key);
 
 /** XP acumulado total (níveis anteriores + XP do nível atual). */

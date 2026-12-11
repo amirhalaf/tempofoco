@@ -77,9 +77,10 @@ Each module has a `CLAUDE.md` with its own rules and responsibilities:
 | `dashboard` | `#inicio-view` | Início hub (landing screen); path badge or old-player invite, order by path (Rule #28) |
 | `calendario` | `#calendar-view` | Visual calendar |
 | `missoes` | `#missions-view` | Daily habit missions (ordered by path, Rule #28) + annual reading goal |
-| `saude` | `#saude-view` | Water, Academia, Creatina |
+| `saude` | `#saude-view` | Water, Creatina |
+| `treino` | `#treino-view` | Cardio + the Academia habit card |
 | `biblioteca` | `#biblioteca-view` | Books, reviews, annual shelf, reader's diary |
-| `musculacao` | `#musculacao-view` | Workout plans, sessions, evolution |
+| `musculacao` | `#musculacao-view` | Workout plans, sessions, evolution — **no navigation entry** (replaced by Treino); code, data and sync are kept. E2E opens it with `openMusculacao(page)` from the harness |
 | `perfil` | `#perfil-view` | Player summary, streaks |
 | `anotacoes` | `#notes-view` | Free notes (`diaryRenderer`, `diary_v1`) |
 | `config` | `#config-view` | Theme, development path (Rule #28), backup, XP ledger status, habit toggles |

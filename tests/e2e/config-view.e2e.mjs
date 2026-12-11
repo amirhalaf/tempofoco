@@ -6,7 +6,7 @@ const PLAYER = { name: 'Ana', playerClass: 'mago', level: 7, xp: 42, hasChosenCl
 const HABITS = { water: 'habit_water_v1', leitura: 'habit_leitura_v1', academia: 'habit_academia_v1', creatina: 'habit_creatina_v1' };
 const VIEWS = {
   dashboard: '#inicio-view', calendario: '#calendar-view', missoes: '#missions-view', saude: '#saude-view',
-  biblioteca: '#biblioteca-view', musculacao: '#musculacao-view', perfil: '#perfil-view', anotacoes: '#notes-view',
+  biblioteca: '#biblioteca-view', treino: '#treino-view', perfil: '#perfil-view', anotacoes: '#notes-view',
 };
 
 const nav = (page, view) => page.click(`#sidebar .nav-item[data-view="${view}"]`);
@@ -99,7 +99,7 @@ await test('hábito desligado em outra tela aparece desmarcado ao abrir Configur
 
   await nav(page, 'saude');
   await page.click('#saude-water-card .tool-card-head-btn');
-  await page.uncheck('#water-settings-enabled');
+  await page.uncheck('#saude-water-card-enabled');
   await page.click('button[onclick="waterSaveSettings()"]');
 
   await nav(page, 'config');

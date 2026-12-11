@@ -4,9 +4,11 @@
 
 import { fmtD, raiseUidFloor, esc, newId } from './shared/index.js';
 import { calcTodayAmount, sessionHabitDate } from './domain/services/habitStreakCalculator.js';
+import { xpBarPct }                      from './domain/services/xpCalculator.js';
 import { calcPagesToApply }              from './domain/services/bookProgressCalculator.js';
+import { validateGoal }                  from './domain/services/goalValidator.js';
 import { validateManualAmount }          from './domain/services/manualAmountValidator.js';
-import { XP_CONFIG, HABIT_CONFIGS }       from './shared/constants.js';
+import { XP_CONFIG, HABIT_CONFIGS, ANNUAL_BOOK_GOAL } from './shared/constants.js';
 import { createPlayer, PLAYER_CLASSES } from './domain/index.js';
 import { resolveScope, scopedKey }      from './domain/services/storageScope.js';
 import { orderByPath, resolveFocusPath } from './domain/services/focusPath.js';
@@ -60,6 +62,8 @@ import {
   createCalendarRenderer,
   createCalendarViewController,
   createWaterRenderer,
+  pickGoalPreset,
+  syncGoalPresets,
   createMissionsRenderer,
   createLeituraRenderer,
   createReadingViewController,
@@ -228,9 +232,10 @@ const inicioLeituraRend = createLeituraRenderer({ habitUC: leituraUC, config: HA
 
 // Instâncias da tela Saúde — mesmo renderer, containerId diferente
 const saudeWaterRend    = createWaterRenderer({ habitUC: waterUC,     config: HABIT_CONFIGS.water,    containerId: 'saude-water-card'    });
-const saudeAcademiaRend = createHabitRenderer({ habitUC: academiaUC,  config: HABIT_CONFIGS.academia, containerId: 'saude-academia-card'  });
 const saudeCreatinaRend = createHabitRenderer({ habitUC: creatinhaUC, config: HABIT_CONFIGS.creatina, containerId: 'saude-creatina-card'  });
-const saudeCardioRend   = createCardioRenderer({ cardioUC, notifier, containerId: 'saude-cardio' });
+// Instâncias da tela Treino (Cardio e o hábito Academia)
+const treinoAcademiaRend = createHabitRenderer({ habitUC: academiaUC, config: HABIT_CONFIGS.academia, containerId: 'treino-academia-card' });
+const treinoCardioRend   = createCardioRenderer({ cardioUC, notifier, containerId: 'treino-cardio' });
 // Etapa 10: seção Conta (beta) em Configurações, só com ?conta=1. Entrar ou sair
 // troca o escopo do armazenamento: fecha as gravações e recarrega (Regra #26).
 const accountRend = createAccountRenderer({
@@ -327,7 +332,7 @@ function _setHeaderVisible(show) {
 // ── Início (hub) ──────────────────────────────────────────────────────────
 // Água e Leitura reaproveitam waterUC/leituraUC (mesma fonte de dados da
 // Saúde) — só a superfície de renderização muda. Mesmo padrão de
-// saudeWaterRend/saudeAcademiaRend/saudeCreatinaRend.
+// saudeWaterRend/saudeCreatinaRend.
 function _renderInicioHabits() {
   [
     { cardId: 'inicio-water-card',   uc: waterUC,   rend: inicioWaterRend   },
@@ -367,7 +372,7 @@ function _renderInicioStats() {
     .filter((data) => data.enabled);
 
   const totalEnabled = enabledHabits.length;
-  const metToday      = enabledHabits.filter((data) => calcTodayAmount(data.logs, today) >= data.goalAmount).length;
+  const metToday      = enabledHabits.filter((data) => data.claimedDate === today || calcTodayAmount(data.logs, today) >= data.goalAmount).length;
   const bestCurrentStreak = enabledHabits.reduce((max, data) => Math.max(max, data.streak ?? 0), 0);
 
   el.innerHTML = `
@@ -394,7 +399,12 @@ function _renderInicioStats() {
 }
 
 function _renderInicioHabitsIfActive() {
-  if (_currentView === 'dashboard') { _renderInicioHabits(); _renderInicioStats(); }
+  if (_currentView !== 'dashboard') return;
+  _renderInicioHabits();
+  _renderInicioStats();
+  // O XP pode ter mudado (água, páginas): a barra acompanha o número. Não
+  // interrompe quem está editando o nome no próprio cartão.
+  if (!document.querySelector('#player-card .player-name-input')) playerRend.render();
 }
 
 function _greetingPeriod(hour) {
@@ -425,7 +435,6 @@ function _renderInicioHub() {
 function _renderSaudeView() {
   [
     { uc: waterUC,     rend: saudeWaterRend,    cardId: 'saude-water-card'    },
-    { uc: academiaUC,  rend: saudeAcademiaRend, cardId: 'saude-academia-card' },
     { uc: creatinhaUC, rend: saudeCreatinaRend, cardId: 'saude-creatina-card' },
   ].forEach(({ uc, rend, cardId }) => {
     const card    = document.getElementById(cardId);
@@ -433,18 +442,29 @@ function _renderSaudeView() {
     if (card) card.style.display = enabled ? '' : 'none';
     if (enabled) rend.render();
   });
-  // Cardio V1: seção própria abaixo dos cards de hábito (não é hábito: não
-  // some quando um hábito é desativado). Só lê; o formulário não é refeito.
-  saudeCardioRend.render();
 }
 
+// Treino: Cardio (não é hábito: não some quando um hábito é desativado; só lê,
+// o formulário não é refeito) e o hábito Academia. O antigo módulo Musculação
+// (fichas, sessões, evolução) continua no código e nos dados, sem entrada na
+// navegação — a rota 'musculacao' ainda existe, só não há botão para ela.
+function _renderTreinoView() {
+  treinoCardioRend.render();
+  const card    = document.getElementById('treino-academia-card');
+  const enabled = academiaUC.getData().enabled;
+  if (card) card.style.display = enabled ? '' : 'none';
+  if (enabled) treinoAcademiaRend.render();
+}
+
+// Telas com cartões de hábito além do Início e das Missões.
 function _renderSaudeIfActive() {
-  if (_currentView === 'saude') _renderSaudeView();
+  if (_currentView === 'saude')  _renderSaudeView();
+  if (_currentView === 'treino') _renderTreinoView();
 }
 
 // Oculta todas as views principais antes de mostrar a nova
 function _hideAllViews() {
-  ['inicio-view', 'missions-view', 'calendar-view', 'saude-view', 'biblioteca-view', 'musculacao-view', 'perfil-view', 'notes-view', 'config-view'].forEach(id => {
+  ['inicio-view', 'missions-view', 'calendar-view', 'saude-view', 'treino-view', 'biblioteca-view', 'musculacao-view', 'perfil-view', 'notes-view', 'config-view'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
   });
@@ -456,7 +476,8 @@ function _renderPerfilView() {
   if (!el) return;
   const p      = getState().player || createPlayer();
   const xpNeed = p.level * XP_CONFIG.XP_PER_LEVEL;
-  const pct    = Math.min(p.xp / xpNeed, 1);
+  // A barra usa a cor da classe, como no cartão do Início (lá as variáveis ficam no próprio cartão).
+  const cls    = PLAYER_CLASSES[p.playerClass] || PLAYER_CLASSES.mago;
   const wData  = waterUC.getData();
   const lData  = leituraUC.getData();
   const aData  = academiaUC.getData();
@@ -480,8 +501,8 @@ function _renderPerfilView() {
         <div style="display:flex;justify-content:space-between;font-size:.78rem;color:var(--muted);margin-bottom:5px">
           <span>Nível ${esc(p.level)}</span><span>${esc(p.xp)} / ${xpNeed} XP</span>
         </div>
-        <div class="player-xp-track" style="margin-bottom:14px">
-          <div class="player-xp-fill" style="width:${Math.round(pct*100)}%"></div>
+        <div class="player-xp-track" style="margin-bottom:14px;--cls-fill:${cls.colorFill}">
+          <div class="player-xp-fill" style="width:${xpBarPct(p)}%"></div>
         </div>
         <button class="btn btn-ghost btn-sm" onclick="openClassPicker()">Trocar classe</button>
       </div>
@@ -513,6 +534,9 @@ window.toggleSidebar = () => sidebarCtrl.toggle();
 
 window.navTo = (view) => {
   _currentView = view;
+  // Formulário da Água aberto em outra tela não sobrevive à troca (guardaria um valor velho).
+  inicioWaterRend.resetSettings();
+  saudeWaterRend.resetSettings();
   sidebarCtrl.setActive(view);
   sidebarCtrl.close();
   _hideAllViews();
@@ -541,6 +565,12 @@ window.navTo = (view) => {
       _setHeaderVisible(false);
       document.getElementById('saude-view').style.display = 'block';
       _renderSaudeView();
+      break;
+
+    case 'treino':
+      _setHeaderVisible(false);
+      document.getElementById('treino-view').style.display = 'block';
+      _renderTreinoView();
       break;
 
     case 'biblioteca':
@@ -675,6 +705,23 @@ window.calVSaveForm   = ()     => {
 window.calVDelete = (id) => calViewController.deleteEvent(id);
 
 // ── Configurações do card de Água ─────────────────────────────────────────────
+// Metas personalizadas: valor inválido → aviso, nada é gravado e o formulário
+// continua aberto. Manter a meta atual sempre vale, mesmo fora dos limites de
+// hoje (ex.: uma meta antiga menor que o mínimo).
+function _readGoal(input, limits, current) {
+  if (Number(input.value) === current && input.value !== '') return current;
+  const r = validateGoal(input.value, { ...limits, badInput: input.validity?.badInput === true });
+  if (!r.ok) {
+    notifier.notify(r.message, 'err');
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+    return null;
+  }
+  return r.value;
+}
+window.goalPick = (inputId, value) => pickGoalPreset(inputId, value);
+window.goalSync = (inputId) => syncGoalPresets(inputId);
+
 // Roteado por _currentView: o cartão só existe na Saúde e no Início.
 function _activeWaterRend() {
   return _currentView === 'saude' ? saudeWaterRend : inicioWaterRend;
@@ -682,10 +729,15 @@ function _activeWaterRend() {
 window.waterOpenSettings  = () => _activeWaterRend().openSettings();
 window.waterCloseSettings = () => _activeWaterRend().closeSettings();
 window.waterSaveSettings  = () => {
-  const goal    = parseInt(document.getElementById('water-settings-goal')?.value, 10);
-  const enabled = document.getElementById('water-settings-enabled')?.checked ?? true;
-  if (goal > 0) waterUC.setGoal(goal);
-  waterUC.setEnabled(enabled);
+  const inputs  = _activeWaterRend().settingsInputs();   // sempre do cartão da tela atual
+  if (!inputs.goal) return;
+  const data    = waterUC.getData();
+  const goal    = _readGoal(inputs.goal, { min: HABIT_CONFIGS.water.goalMin, max: HABIT_CONFIGS.water.goalMax, unit: 'ml' }, data.goalAmount);
+  if (goal === null) return;
+  const enabled = inputs.enabled?.checked ?? true;
+  // Falha ao gravar: o aviso já apareceu e o formulário continua aberto.
+  if (goal !== data.settings?.goalAmount && !waterUC.setGoal(goal)) return;
+  if (enabled !== data.enabled && !waterUC.setEnabled(enabled)) return;
   _activeWaterRend().closeSettings();
   const mv = document.getElementById('missions-view');
   if (mv && mv.style.display !== 'none') missionsRend.render();
@@ -769,12 +821,12 @@ function _readManualAmount(input, cfg) {
   return r.value;
 }
 
-// ── Cardio V1 (Saúde) ─────────────────────────────────────────────────────────
-window.cardioSubmit = () => { saudeCardioRend.submit(); };
-window.cardioEdit = (id) => { saudeCardioRend.startEdit(id); };
-window.cardioCancelEdit = () => { saudeCardioRend.cancelEdit(); };
-window.cardioDelete = (id) => { saudeCardioRend.remove(id); };
-window.cardioFilter = (type) => { saudeCardioRend.setFilter(type); };
+// ── Cardio V1 (Treino) ────────────────────────────────────────────────────────
+window.cardioSubmit = () => { treinoCardioRend.submit(); };
+window.cardioEdit = (id) => { treinoCardioRend.startEdit(id); };
+window.cardioCancelEdit = () => { treinoCardioRend.cancelEdit(); };
+window.cardioDelete = (id) => { treinoCardioRend.remove(id); };
+window.cardioFilter = (type) => { treinoCardioRend.setFilter(type); };
 
 // ── Conta (beta, Etapa 10) ────────────────────────────────────────────────────
 window.accountShow    = (mode) => { accountRend.show(mode); };
@@ -802,20 +854,23 @@ window.waterClaim = () => {
 };
 
 // ── Ofensiva de Leitura ───────────────────────────────────────────────────────
+// Páginas sempre pertencem a um livro em leitura: o cartão registra no livro
+// atual, pelo mesmo caminho da Biblioteca (bibAddPages).
 window.leituraAdd = (amount) => {
-  leituraUC.addAmount(amount);
-  _renderInicioHabitsIfActive();
-  // Também atualiza missões se estiver visível
-  const mv = document.getElementById('missions-view');
-  if (mv && mv.style.display !== 'none') missionsRend.render();
+  const book = bookUC.getCurrentBook();
+  if (!book) {
+    notifier.notify('Adicione um livro em leitura para registrar páginas.', 'err');
+    _renderInicioHabitsIfActive();
+    return;
+  }
+  window.bibAddPages(book.id, amount);
 };
 window.leituraAddManual = () => {
   const input  = document.getElementById('leitura-custom-amt');
   const amount = _readManualAmount(input, HABIT_CONFIGS.leitura);
   if (amount === null) return;
-  leituraUC.addAmount(amount);
   if (input) input.value = '';
-  _renderInicioHabitsIfActive();
+  window.leituraAdd(amount);
 };
 window.leituraClaim = () => {
   const { success, xpResult } = leituraUC.claimReward();
@@ -918,6 +973,12 @@ window.bibAddPages = (bookId, pages) => {
   // (bookProgressCalculator.js) é a mesma conta que applyPages() usa pra
   // limitar pagesRead — fonte única de verdade sobre progresso real.
   const book      = bookUC.getBooks().find((b) => b.id === bookId);
+  if (book?.status !== 'reading') {
+    notifier.notify('Só dá para registrar páginas em um livro em leitura.', 'err');
+    readingVC.render();
+    _renderInicioHabitsIfActive();
+    return;
+  }
   const realPages = calcPagesToApply(book, pages);
 
   // AUD-06: o livro é gravado primeiro. Se a gravação do livro (ou do bônus)
@@ -973,7 +1034,10 @@ window.bibSaveDailySettings  = () => {
 window.bibOpenAnnualEdit  = () => readingVC.openAnnualEdit();
 window.bibCloseAnnualEdit = () => readingVC.closeAnnualEdit();
 window.bibSaveAnnualGoal  = () => {
-  const n = parseInt(document.getElementById('bib-annual-goal')?.value, 10);
+  const input = document.getElementById('bib-annual-goal');
+  if (!input) return;
+  const n = _readGoal(input, ANNUAL_BOOK_GOAL, bookUC.getAnnualStats().goal);
+  if (n === null) return;
   readingVC.saveAnnualGoal(n);
   const mv = document.getElementById('missions-view');
   if (mv && mv.style.display !== 'none') missionsRend.render();
@@ -1518,6 +1582,7 @@ function _applySynced() {
     case 'calendario': calViewController.render(); break;
     case 'missoes':    missionsRend.render(); break;
     case 'saude':      _renderSaudeView(); break;
+    case 'treino':     _renderTreinoView(); break;
     case 'biblioteca': readingVC.render(); break;
     case 'musculacao': workoutPlanVC.render(); break;
     case 'perfil':     _renderPerfilView(); break;

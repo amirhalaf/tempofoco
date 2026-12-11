@@ -15,7 +15,7 @@ import { CLOCK, fullProfile } from './fixtures/profiles.mjs';
 const A = '3f2a9c1e-0b7d-4e55-9a1f-2c4d6e8f0a1b';
 const B = 'conta-b';
 const DEVICE = ['tf_owner', 'theme'];
-const ALL_VIEWS = ['calendario', 'missoes', 'saude', 'biblioteca', 'musculacao', 'perfil', 'anotacoes', 'config', 'dashboard'];
+const ALL_VIEWS = ['calendario', 'missoes', 'saude', 'biblioteca', 'treino', 'perfil', 'anotacoes', 'config', 'dashboard'];
 const nav = (page, view) => page.click(`#sidebar .nav-item[data-view="${view}"]`);
 
 /** Chaves de um perfil dentro do espaço de nomes de uma conta. */

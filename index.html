@@ -24,7 +24,7 @@
     <button type="button" class="nav-item" data-view="missoes"           onclick="navTo('missoes')">⚔️ Missões</button>
     <button type="button" class="nav-item" data-view="saude"             onclick="navTo('saude')">❤️ Saúde</button>
     <button type="button" class="nav-item" data-view="biblioteca"        onclick="navTo('biblioteca')">📚 Biblioteca</button>
-    <button type="button" class="nav-item" data-view="musculacao"        onclick="navTo('musculacao')">🏋️ Musculação</button>
+    <button type="button" class="nav-item" data-view="treino"            onclick="navTo('treino')">🏋️ Treino</button>
     <button type="button" class="nav-item" data-view="perfil"            onclick="navTo('perfil')">👤 Perfil</button>
     <button type="button" class="nav-item" data-view="anotacoes"         onclick="navTo('anotacoes')">📝 Anotações</button>
     <button type="button" class="nav-item" data-view="config"            onclick="navTo('config')">⚙️ Configurações</button>
@@ -51,10 +51,10 @@
           <span class="inicio-nav-card-title">Biblioteca</span>
           <span class="inicio-nav-card-sub">Registre suas leituras →</span>
         </button>
-        <button type="button" class="inicio-nav-card" data-path-key="musculacao" onclick="navTo('musculacao')">
+        <button type="button" class="inicio-nav-card" data-path-key="treino" onclick="navTo('treino')">
           <span class="inicio-nav-card-badge" aria-hidden="true">🏋</span>
-          <span class="inicio-nav-card-title">Musculação</span>
-          <span class="inicio-nav-card-sub">Acompanhe seus treinos →</span>
+          <span class="inicio-nav-card-title">Treino</span>
+          <span class="inicio-nav-card-sub">Cardio e academia →</span>
         </button>
         <button type="button" class="inicio-nav-card" data-path-key="missoes" onclick="navTo('missoes')">
           <span class="inicio-nav-card-badge" aria-hidden="true">⚔️</span>
@@ -106,9 +106,18 @@
   </div>
   <div class="saude-inner">
     <div class="tool-card" id="saude-water-card"></div>
-    <div class="tool-card" id="saude-academia-card"></div>
     <div class="tool-card" id="saude-creatina-card"></div>
-    <section class="tool-card cardio-card" id="saude-cardio" aria-labelledby="saude-cardio-title"></section>
+  </div>
+</div>
+
+<!-- ── TREINO VIEW (Cardio + hábito Academia) ── -->
+<div id="treino-view" style="display:none">
+  <div class="sched-header">
+    <h2>🏋️ Treino</h2>
+  </div>
+  <div class="treino-inner">
+    <section class="tool-card cardio-card" id="treino-cardio" aria-labelledby="treino-cardio-title"></section>
+    <div class="tool-card" id="treino-academia-card"></div>
   </div>
 </div>
 
@@ -117,7 +126,7 @@
   <div id="biblioteca-content"></div>
 </div>
 
-<!-- ── MUSCULAÇÃO VIEW ── -->
+<!-- ── MUSCULAÇÃO VIEW (fora da navegação; dados preservados) ── -->
 <div id="musculacao-view" style="display:none">
   <div id="musculacao-content"></div>
 </div>

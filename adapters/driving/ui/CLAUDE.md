@@ -30,15 +30,15 @@ export function createFooRenderer({ getState, useCases: { fooUC }, notifier }) {
 
 ### waterRenderer.js
 `createWaterRenderer({ habitUC, config, containerId })` → `{ render, openSettings, closeSettings }`
-- Cartão da Água, usado no Início e na Saúde. Os dois ficam no DOM ao mesmo tempo, então cada um tem o próprio campo de valor (`${containerId}-custom-amt`). O formulário de ajustes ainda usa o id fixo `water-settings-goal`.
+- Cartão da Água, usado no Início e na Saúde. Os dois ficam no DOM ao mesmo tempo, então cada um tem o próprio campo de valor (`${containerId}-custom-amt`). O formulário de ajustes também tem ids por cartão (`${containerId}-goal`, `-enabled`), lidos por `settingsInputs()`; trocar de tela o fecha (`resetSettings`). Metas prontas em `goalPresets.js` (também usado na meta anual da Biblioteca); limites em `HABIT_CONFIGS.water`/`ANNUAL_BOOK_GOAL`, validados por `domain/services/goalValidator.js`.
 
 ### leituraRenderer.js
 `createLeituraRenderer({ habitUC, config, bookUC, containerId })` → `{ render }`
-- Cartão compacto do hábito Leitura no Início: livro atual e progresso diário.
+- Cartão compacto do hábito Leitura no Início: livro atual e progresso diário. Páginas só com livro em leitura (vão para o livro atual, pelo `bibAddPages`); sem livro, só a opção de adicionar um.
 
 ### habitRenderer.js
 `createHabitRenderer({ habitUC, config, containerId })` → `{ render }`
-- Cartão genérico de hábito (Academia e Creatina na Saúde), adaptado a `config.mode` (`boolean` ou `amount`).
+- Cartão genérico de hábito (Academia no Treino, Creatina na Saúde), adaptado a `config.mode` (`boolean` ou `amount`).
 
 ### missionsRenderer.js
 `createMissionsRenderer({ habitSources, annualSources, isPriority? })` → `{ render, showView }`

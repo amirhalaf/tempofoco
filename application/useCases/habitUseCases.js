@@ -256,17 +256,17 @@ export function makeHabitUseCases({ repository, config, playerUC, notifier }) {
     return { success: true, xp: gained, xpResult, saved: true };
   }
 
-  /** Persiste meta diária personalizada dentro de settings. */
+  /** Persiste meta diária personalizada dentro de settings. @returns {boolean} false se não gravou */
   function setGoal(amount) {
     const n    = Math.max(1, Number(amount) || 1);
     const data = _load();
-    repository.save({ ...data, settings: { ...(data.settings ?? {}), goalAmount: n } });
+    return repository.save({ ...data, settings: { ...(data.settings ?? {}), goalAmount: n } }) !== false;
   }
 
-  /** Ativa ou desativa o hábito dentro de settings. */
+  /** Ativa ou desativa o hábito dentro de settings. @returns {boolean} false se não gravou */
   function setEnabled(bool) {
     const data = _load();
-    repository.save({ ...data, settings: { ...(data.settings ?? {}), enabled: !!bool } });
+    return repository.save({ ...data, settings: { ...(data.settings ?? {}), enabled: !!bool } }) !== false;
   }
 
   return { getData, addAmount, removeLog, claimReward, claimForDate, setGoal, setEnabled };

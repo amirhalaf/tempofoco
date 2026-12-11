@@ -4,6 +4,8 @@ import { calcBookPct }         from '../../../domain/services/bookProgressCalcul
 import { filterBooks, sortBooks } from '../../../domain/services/bookFilter.js';
 import { BOOK_STATUSES }       from '../../../domain/entities/book.js';
 import { sortReviewsByPage, sortReviewsByDate } from '../../../domain/services/reviewValidator.js';
+import { ANNUAL_BOOK_GOAL } from '../../../shared/constants.js';
+import { goalPresetsHTML }  from './goalPresets.js';
 
 const STATUS_META = {
   quero_ler:  { icon: '🔖', label: 'Quero ler' },
@@ -131,11 +133,13 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
         <div class="bib-summary-label">🏆 Meta Anual</div>
         <div class="bib-form" style="margin-top:8px;background:transparent;padding:0;border:none">
           <div class="field">
-            <label class="lbl">Livros em ${stats.year}</label>
+            <label class="lbl" for="bib-annual-goal">Livros em ${stats.year}</label>
             <input id="bib-annual-goal" type="number" class="calv-form-input"
-              min="1" max="999" value="${esc(stats.goal)}"
+              min="${ANNUAL_BOOK_GOAL.min}" max="${ANNUAL_BOOK_GOAL.max}" step="1" inputmode="numeric" value="${esc(stats.goal)}"
+              oninput="goalSync('bib-annual-goal')"
               onkeydown="if(event.key==='Enter'){bibSaveAnnualGoal();event.preventDefault()}"/>
           </div>
+          ${goalPresetsHTML({ inputId: 'bib-annual-goal', presets: ANNUAL_BOOK_GOAL.presets, current: stats.goal, unit: ANNUAL_BOOK_GOAL.unit })}
           <div class="bib-form-actions">
             <button class="btn btn-ghost btn-sm" onclick="bibCloseAnnualEdit()">Cancelar</button>
             <button class="btn btn-primary btn-sm" onclick="bibSaveAnnualGoal()">Salvar</button>
@@ -147,9 +151,9 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
     return `<div class="bib-summary-card">
       <div style="display:flex;justify-content:space-between;align-items:center">
         <div class="bib-summary-label">🏆 Meta Anual</div>
-        <button class="bib-annual-edit-btn" onclick="bibOpenAnnualEdit()" title="Editar meta">✏️</button>
+        <button class="bib-annual-edit-btn" onclick="bibOpenAnnualEdit()" title="Editar meta" aria-label="Editar meta anual">✏️</button>
       </div>
-      <div class="bib-summary-value">${esc(stats.goal)} livros em ${stats.year}</div>
+      <div class="bib-summary-value">${esc(stats.goal)} ${stats.goal === 1 ? 'livro' : 'livros'} em ${stats.year}</div>
       <div class="wh-progress-bar" style="margin:8px 0 4px">
         <div class="wh-progress-fill" style="width:${Math.round(pct*100)}%;background:var(--success)"></div>
       </div>
@@ -663,7 +667,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
       <div class="bib-book-meta">${esc(book.pagesRead)} / ${esc(book.totalPages)} pág · ${pct}% concluído</div>
       ${doneNote}
 
-      ${!isDone ? `
+      ${book.status === 'reading' ? `
         <div class="wh-actions" style="margin:12px 0 6px">
           ${habitConfig.presets.map((p) =>
             `<button class="btn btn-ghost btn-sm wh-preset-btn" onclick="bibAddPages('${jsArg(book.id)}',${p})">+${p}</button>`
@@ -675,7 +679,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
             onkeydown="if(event.key==='Enter'){bibAddPagesManual('${jsArg(book.id)}');event.preventDefault()}"/>
           <span class="wh-custom-unit">pág</span>
           <button class="btn btn-primary btn-sm" onclick="bibAddPagesManual('${jsArg(book.id)}')">Adicionar</button>
-        </div>` : ''}
+        </div>` : (isDone ? '' : '<p class="bib-book-meta" style="margin:12px 0 6px">Para registrar páginas, mude o status para “Lendo”.</p>')}
 
       <div class="bib-form-actions" style="margin-top:16px">
         <button class="calv-action-btn" onclick="bibEditBook('${jsArg(book.id)}')">Editar</button>
@@ -923,7 +927,7 @@ export function createReadingViewController({ bookUC, habitUC, habitConfig, revi
   }
   function closeAnnualEdit() { _annualEditOpen = false; render(); }
   function saveAnnualGoal(n) {
-    if (n > 0) bookUC.setAnnualGoal(n);
+    if (n > 0 && !bookUC.setAnnualGoal(n)) return;   // não gravou: o aviso já apareceu e o formulário fica aberto
     _annualEditOpen = false;
     render();
   }

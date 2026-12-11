@@ -3,7 +3,7 @@
 // Cada área cria um registro novo pela interface, ao lado dos antigos do
 // perfil completo, e edita/exclui os dois formatos na mesma coleção.
 import assert from 'node:assert/strict';
-import { open, readLs, test } from './harness.mjs';
+import { open, openMusculacao, readLs, test } from './harness.mjs';
 import { CLOCK, fullProfile } from './fixtures/profiles.mjs';
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -127,7 +127,7 @@ await test('Água: lançamento novo ganha UUID; remover o novo e o antigo pelo i
 
 await test('Musculação: treino da ficha antiga cria sessão e séries com UUID; sessões antigas intactas', async () => {
   const o = await openFull(); const { page } = o;
-  await nav(page, 'musculacao');
+  await openMusculacao(page);
   await page.click(`[onclick="mscSetTab('treino')"]`);
   await page.click(`[onclick="mscStartSessionFromPlan('42')"]`);
   for (const reps of ['8', '6']) {

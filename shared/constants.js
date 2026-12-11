@@ -38,6 +38,9 @@ export const HABIT_CONFIGS = {
     unit:       'ml',
     mode:       'amount',
     goalAmount: 2000,
+    goalPresets: [1500, 2000, 2500, 3000],   // metas prontas; o usuário também pode digitar a sua
+    goalMin:     250,
+    goalMax:     10000,
     presets:    [250, 500, 1000],
     manualMax:  5000,   // F4: teto de cada registro digitado à mão
     manualUnit: 'ml',   // como a unidade aparece nas mensagens de validação
@@ -102,6 +105,9 @@ export const HABIT_CONFIGS = {
     xpDailyProgressCap: 0,
   },
 };
+
+// Meta anual de livros: opções prontas e limites do valor digitado.
+export const ANNUAL_BOOK_GOAL = { presets: [6, 12, 20, 24, 30], min: 1, max: 999, unit: 'livros' };
 
 // Grupos musculares usados pra marcar exercícios e filtrar o catálogo (Musculação, Regra #16).
 export const MUSCLE_GROUPS = {

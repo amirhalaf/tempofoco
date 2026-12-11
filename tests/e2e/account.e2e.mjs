@@ -37,7 +37,7 @@ await test('modo local (sem ?conta=1): sem seção Conta, sem o módulo do Supab
     document.addEventListener('securitypolicyviolation', e => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
   } });
   o.page.setDefaultTimeout(6000);
-  for (const v of ['saude', 'missoes', 'biblioteca', 'musculacao', 'perfil', 'anotacoes', 'calendario', 'config', 'dashboard']) {
+  for (const v of ['saude', 'missoes', 'biblioteca', 'treino', 'perfil', 'anotacoes', 'calendario', 'config', 'dashboard']) {
     await o.page.click(`#sidebar .nav-item[data-view="${v}"]`);
   }
   await o.page.click('#sidebar .nav-item[data-view="config"]');

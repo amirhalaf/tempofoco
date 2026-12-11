@@ -266,7 +266,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .player-level-badge{font-size:.82rem;font-weight:700;color:var(--cls-color);white-space:nowrap;background:var(--cls-bg);border:1px solid var(--cls-border);border-radius:99px;padding:3px 10px}
 .player-xp-row{display:flex;align-items:center;gap:10px}
 .player-xp-track{flex:1;height:8px;background:var(--track-bg);border-radius:99px;overflow:hidden}
-.player-xp-fill{height:100%;background:var(--cls-fill);border-radius:99px;transition:width .5s cubic-bezier(.4,0,.2,1)}
+.player-xp-fill{height:100%;background:var(--cls-fill,var(--primary));border-radius:99px;transition:width .5s cubic-bezier(.4,0,.2,1)}
 .player-xp-label{font-size:.7rem;color:var(--muted);white-space:nowrap}
 .player-change-btn{align-self:flex-start;background:none;border:none;font-size:.68rem;color:var(--muted);cursor:pointer;padding:0;font-family:inherit;opacity:.7;transition:opacity .15s}
 .player-change-btn:hover{opacity:1;color:var(--cls-color)}
@@ -398,6 +398,10 @@ body{padding-left:220px}
 .perfil-inner { max-width:480px; margin:0 auto; }
 
 /* ── Saúde view ── */
+/* Treino: lado a lado quando cabe; Academia desligada → o Cardio ocupa tudo */
+.treino-inner { max-width:900px; margin:0 auto; display:flex; flex-wrap:wrap; align-items:flex-start; gap:16px; }
+#treino-cardio { flex:3 1 420px; min-width:0; }
+#treino-academia-card { flex:2 1 300px; min-width:0; }
 .saude-inner { max-width:480px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }
 /* ── Cardio V1 (Saúde) ── */
 .cardio-title{margin:0;font-size:inherit;font-weight:inherit}
@@ -905,6 +909,10 @@ select.calv-form-input option{background:var(--card-solid);color:var(--text)}
   border-radius:var(--r-sm);background:var(--card);color:var(--text);
   font-size:.82rem;text-align:right;
 }
+.goal-presets { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 10px; }
+.goal-preset { flex:1 1 auto; }
+.goal-preset[aria-pressed="true"] { background:var(--primary); color:var(--on-primary); border-color:var(--primary); }
+:where(button.wh-goal-edit) { background:none; border:0; padding:4px 0; margin-top:4px; font:inherit; font-size:.74rem; color:var(--primary); text-decoration:underline; cursor:pointer; }
 .wh-settings-actions { display:flex;gap:6px;justify-content:flex-end;margin-top:10px; }
 .wh-settings-row input[type="checkbox"],
 .bib-form .wh-settings-row input[type="checkbox"] {

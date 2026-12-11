@@ -6,7 +6,7 @@ import { finishOnboarding, open, readLs, test, waitForApp } from './harness.mjs'
 const PLAYER = { name: 'Ana', playerClass: 'mago', level: 7, xp: 42, hasChosenClass: true };
 const VIEWS = {
   dashboard: '#inicio-view', calendario: '#calendar-view', missoes: '#missions-view', saude: '#saude-view',
-  biblioteca: '#biblioteca-view', musculacao: '#musculacao-view', perfil: '#perfil-view',
+  biblioteca: '#biblioteca-view', treino: '#treino-view', perfil: '#perfil-view',
   anotacoes: '#notes-view', config: '#config-view',
 };
 const REMOVED_ELEMENTS = '#wizard, #sched-view, #sched-aside, #aside-tab, #confirm-modal, .steps, #config-open-wizard';

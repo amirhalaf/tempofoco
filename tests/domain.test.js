@@ -3289,6 +3289,17 @@ console.log('\n[AUD-06 falhas de gravação / integridade do XP]');
     assert.match(p.notes.at(-1).m, /inconsist/i);
   });
 
+  test('addPages: só livro em leitura recebe páginas (concluído, na fila e abandonado não mudam)', () => {
+    for (const status of ['done', 'quero_ler', 'abandonado', 'reading']) {
+      const p = playerCtx();
+      const uc = bookWith(fakeRepo({ books: [{ id: 'b1', title: 'X', totalPages: 100, pagesRead: 10, status, xpBonusClaimed: true }] }), p);
+      const r = uc.addPages('b1', 20);
+      assert.equal(uc.getBooks()[0].pagesRead, status === 'reading' ? 30 : 10, status);
+      assert.equal(r.saved, status === 'reading', status);
+      assert.equal(uc.getBooks()[0].status, status);
+    }
+  });
+
   test('bônus de conclusão: gravação normal concede uma vez', () => {
     const p = playerCtx();
     const repo = fakeRepo(null);
@@ -5467,7 +5478,26 @@ const asyncTests = [];
 
 // ── F4: validação do registro manual (água e leitura) ─────────────────────────
 {
-  console.log('\n[F4 — validateManualAmount]');
+  console.log('\\n[Metas e barra de XP]');
+  const { validateGoal } = await import('../domain/services/goalValidator.js');
+  const { xpBarPct }     = await import('../domain/services/xpCalculator.js');
+
+  test('validateGoal: aceita inteiros dentro dos limites, recusa o resto sem arredondar', () => {
+    const W = { min: 250, max: 10000, unit: 'ml' };
+    for (const [raw, v] of [['250', 250], [' 2000 ', 2000], ['10000', 10000]]) assert.deepEqual(validateGoal(raw, W), { ok: true, value: v });
+    for (const [raw, reason] of [['', 'empty'], [null, 'empty'], ['abc', 'format'], ['2,5', 'decimal'], ['2000.5', 'decimal'], ['249', 'range'], ['10001', 'range'], ['0', 'range'], ['-1', 'range'], ['Infinity', 'format']]) {
+      assert.equal(validateGoal(raw, W).reason, reason, String(raw));
+    }
+    assert.equal(validateGoal('2000', { ...W, badInput: true }).reason, 'format');
+  });
+
+  test('xpBarPct: fração do nível atual, de 0 a 100, nunca NaN', () => {
+    for (const [level, xp, pct] of [[1, 0, 0], [1, 50, 50], [2, 50, 25], [3, 299, 100], [1, 500, 100], [1, -5, 0], [0, 0, 0], ['x', 1, 0], [1, undefined, 0]]) {
+      assert.equal(xpBarPct({ level, xp }), pct, `${level}/${xp}`);
+    }
+  });
+
+  console.log('\\n[F4 — validateManualAmount]');
   const { validateManualAmount } = await import('../domain/services/manualAmountValidator.js');
   const WATER = { max: HABIT_CONFIGS.water.manualMax, unit: HABIT_CONFIGS.water.manualUnit };
   const PAGES = { max: HABIT_CONFIGS.leitura.manualMax, unit: HABIT_CONFIGS.leitura.manualUnit };
@@ -5539,7 +5569,7 @@ for (const [name, fn] of asyncTests) {
   const OLD = { name: 'Ana', playerClass: 'mago', level: 7, xp: 340, hasChosenClass: true };   // sem focusPath
   const ids = (list) => list.map((x) => x.id);
   // Ordem atual do app: cartões do Início, cartões laterais e missões diárias.
-  const NAV   = [{ id: 'biblioteca' }, { id: 'musculacao' }, { id: 'missoes' }, { id: 'saude' }];
+  const NAV   = [{ id: 'biblioteca' }, { id: 'treino' }, { id: 'missoes' }, { id: 'saude' }];
   const HABIT = [{ id: 'water' }, { id: 'leitura' }, { id: 'academia' }, { id: 'creatina' }];
 
   /** sched_v2 falso: guarda o texto gravado; failAll faz toda gravação falhar. */
@@ -5583,9 +5613,9 @@ for (const [name, fn] of asyncTests) {
   });
 
   test('orderByPath: saude e inteligencia sobem as prioridades; equilibrio mantém a ordem atual', () => {
-    assert.deepEqual(ids(orderByPath(NAV, 'saude')), ['musculacao', 'saude', 'biblioteca', 'missoes']);
+    assert.deepEqual(ids(orderByPath(NAV, 'saude')), ['treino', 'saude', 'biblioteca', 'missoes']);
     assert.deepEqual(ids(orderByPath(HABIT, 'saude')), ['water', 'academia', 'creatina', 'leitura']);
-    assert.deepEqual(ids(orderByPath(NAV, 'inteligencia')), ['biblioteca', 'musculacao', 'missoes', 'saude']);
+    assert.deepEqual(ids(orderByPath(NAV, 'inteligencia')), ['biblioteca', 'treino', 'missoes', 'saude']);
     assert.deepEqual(ids(orderByPath(HABIT, 'inteligencia')), ['leitura', 'water', 'academia', 'creatina']);
     assert.deepEqual(ids(orderByPath(NAV, 'equilibrio')), ids(NAV));
     assert.deepEqual(ids(orderByPath(HABIT, 'equilibrio')), ids(HABIT));

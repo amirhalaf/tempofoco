@@ -10,6 +10,16 @@ export function xpForNextLevel(level) {
 }
 
 /**
+ * Quanto da barra de XP está cheia (0 a 100). Fonte única das telas que a
+ * mostram; dado inválido vale 0 (nunca NaN).
+ * @param {{ level:number, xp:number }} player
+ */
+export function xpBarPct(player) {
+  const pct = Math.round((player.xp / xpForNextLevel(player.level)) * 100);
+  return Number.isFinite(pct) ? Math.min(100, Math.max(0, pct)) : 0;
+}
+
+/**
  * Soma XP ao jogador e aplica os level ups (pura — quem chama decide quando
  * gravar). Usada por playerUseCases.addXp.
  * @param {{ level:number, xp:number }} player

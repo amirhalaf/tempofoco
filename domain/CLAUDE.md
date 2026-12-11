@@ -129,7 +129,7 @@ Puro, só leitura — deriva tudo de sessões `finalizado` já persistidas (nenh
 
   | id | Caminho | Classe sugerida | `priorities` (ids de tela do `navTo` e de hábito do `HABIT_CONFIGS`) |
   |---|---|---|---|
-  | `saude` | ❤️ Saúde | Guerreiro | `musculacao`, `saude`, `water`, `academia`, `creatina` |
+  | `saude` | ❤️ Saúde | Guerreiro | `treino`, `saude`, `water`, `academia`, `creatina` |
   | `inteligencia` | 📘 Inteligência | Mago | `biblioteca`, `leitura` |
   | `equilibrio` | ⚖️ Equilíbrio | Arqueiro | nenhuma (ordem atual) |
 - **Caminho × classe:** a classe é a identidade do personagem (ícone, cor, títulos, emblema); o caminho é só o que aparece primeiro. São independentes: a sugestão de classe é só uma sugestão (qualquer classe pode ser escolhida), trocar a classe mantém o caminho e trocar o caminho mantém a classe. Nenhum dos dois mexe em XP, níveis, recompensas, títulos, hábitos ou livro-razão.
