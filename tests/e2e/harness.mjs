@@ -6,6 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { install, beginTest, passTest, failTest, finish } from './diagnostics.mjs';
+
+install(chromium);   // trace e estado da máquina quando um teste falha
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -62,6 +65,7 @@ export async function shutdown() {
   if (_browser) await _browser.close();
   if (_server) await new Promise(resolve => _server.close(resolve));
   _browser = null; _server = null; _baseUrl = null;
+  finish();
 }
 
 /**
@@ -126,6 +130,11 @@ export async function finishOnboarding(page, { path = 'equilibrio', playerClass 
 }
 
 /** Lê e desserializa uma chave do localStorage da página. */
+/**
+ * Abre o antigo módulo Musculação. Ele saiu da navegação (virou Treino), mas o
+ * código e os dados ficaram: os testes que o protegem entram por aqui.
+ */
+export const openMusculacao = (page) => page.evaluate(() => window.navTo('musculacao'));
 export const readLs = (page, key) => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? 'null'), key);
 
 /** XP acumulado total (níveis anteriores + XP do nível atual). */
@@ -136,14 +145,17 @@ let passed = 0;
 let failed = 0;
 
 export async function test(name, fn) {
+  beginTest();
   try {
     await fn();
     console.log(`  ✓ ${name}`);
     passed++;
+    passTest();
   } catch (err) {
     console.error(`  ✗ ${name}`);
     console.error(`    ${err.message.split('\n').join('\n    ')}`);
     failed++;
+    await failTest(name, err);
   }
 }
 

@@ -5,7 +5,7 @@
 // registro, hoje aparecia concluído sem treino (bloqueando o resgate de hoje)
 // e a ofensiva via um buraco no dia real.
 import assert from 'node:assert/strict';
-import { open, readLs, test, totalXp, waitForApp } from './harness.mjs';
+import { open, openMusculacao, readLs, test, totalXp, waitForApp } from './harness.mjs';
 
 const CLOCK = '2026-11-16T10:00:00-03:00';   // hoje = 16/11
 const PLAYER = { name: 'Ana', playerClass: 'mago', level: 1, xp: 0, hasChosenClass: true };
@@ -48,9 +48,9 @@ await test('recuperação: treino de ontem é creditado ontem, não hoje', async
 
 await test('recuperação: hoje continua livre — a Academia de hoje ainda pode ser concluída na Saúde', async () => {
   const o = await boot({ musculacao_sessoes_v1: { sessions: [pending('s1', '2026-11-15')] } });
-  await nav(o.page, 'saude');
-  await o.page.click('#saude-academia-card .wh-claim-btn');
-  await o.page.waitForSelector('#saude-academia-card .wh-goal-met');
+  await nav(o.page, 'treino');
+  await o.page.click('#treino-academia-card .wh-claim-btn');
+  await o.page.waitForSelector('#treino-academia-card .wh-goal-met');
   const h = await o.habit();
   assert.deepEqual(h.completedDates, ['2026-11-15', '2026-11-16']);
   assert.equal(h.streak, 2, 'ontem + hoje = ofensiva 2');
@@ -105,7 +105,7 @@ await test('recuperação: sessões pendentes em dias diferentes creditam cada u
 
 await test('finalizar um treino hoje continua creditando hoje (comportamento de sempre)', async () => {
   const o = await boot({});
-  await nav(o.page, 'musculacao');
+  await openMusculacao(o.page);
   await o.page.click(`[onclick="mscSetTab('treino')"]`);
   await o.page.click('[onclick^="mscStartAdhocSession"]');
   await o.page.click('[onclick^="mscFinishSession"]');
@@ -120,7 +120,7 @@ await test('finalizar um treino hoje continua creditando hoje (comportamento de 
 await test('treino começado ontem e finalizado hoje (virou a meia-noite) conta para o dia em que começou', async () => {
   const active = { ...pending('s1', '2026-11-15'), status: 'em_andamento', finishedAt: null, startedAt: '2026-11-16T02:40:00.000Z' };
   const o = await boot({ musculacao_sessoes_v1: { sessions: [active] } }, '2026-11-16T00:20:00-03:00');
-  await nav(o.page, 'musculacao');
+  await openMusculacao(o.page);
   await o.page.click(`[onclick="mscSetTab('treino')"]`);
   await o.page.click('[onclick^="mscFinishSession"]');
   const h = await o.habit();

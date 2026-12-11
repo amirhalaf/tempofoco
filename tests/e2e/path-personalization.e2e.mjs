@@ -11,19 +11,19 @@ const WATER_OFF = '{"logs":[],"streak":0,"bestStreak":0,"lastCompletedDate":null
 // Ordem esperada (O1): prioridades sobem na ordem do caminho; o resto fica como no HTML.
 const EXPECT = {
   saude: {
-    nav: ['musculacao', 'saude', 'biblioteca', 'missoes'], navPrio: ['musculacao', 'saude'],
+    nav: ['treino', 'saude', 'biblioteca', 'missoes'], navPrio: ['treino', 'saude'],
     aside: ['player-card', 'inicio-water-card', 'inicio-leitura-card'], asidePrio: ['water'],
     missions: ['water', 'academia', 'creatina', 'leitura'], missionsPrio: ['water', 'academia', 'creatina'],
     badge: /Caminho da Saúde/,
   },
   inteligencia: {
-    nav: ['biblioteca', 'musculacao', 'missoes', 'saude'], navPrio: ['biblioteca'],
+    nav: ['biblioteca', 'treino', 'missoes', 'saude'], navPrio: ['biblioteca'],
     aside: ['player-card', 'inicio-leitura-card', 'inicio-water-card'], asidePrio: ['leitura'],
     missions: ['leitura', 'water', 'academia', 'creatina'], missionsPrio: ['leitura'],
     badge: /Caminho da Inteligência/,
   },
   equilibrio: {
-    nav: ['biblioteca', 'musculacao', 'missoes', 'saude'], navPrio: [],
+    nav: ['biblioteca', 'treino', 'missoes', 'saude'], navPrio: [],
     aside: ['player-card', 'inicio-water-card', 'inicio-leitura-card'], asidePrio: [],
     missions: ['water', 'leitura', 'academia', 'creatina'], missionsPrio: [],
     badge: /Caminho do Equilíbrio/,
@@ -181,7 +181,7 @@ await test('teclado: a ordem do Tab segue a ordem da tela, e "Trocar" leva a Con
   const boxes = await page.locator('#inicio-view .inicio-nav-grid > .inicio-nav-card').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.left)]; }));
   const sorted = boxes.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   assert.deepEqual(boxes, sorted, 'ordem do DOM igual à visual');
-  await page.focus('#inicio-view .inicio-nav-card[data-path-key="musculacao"]');
+  await page.focus('#inicio-view .inicio-nav-card[data-path-key="treino"]');
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.pathKey), 'saude', 'Tab vai do 1º ao 2º cartão priorizado');
   await page.keyboard.press('Tab');

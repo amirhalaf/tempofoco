@@ -3,6 +3,10 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<!-- Etapa 10: o app só fala com a própria origem e, no modo conta (?conta=1),
+     com o Supabase. 'unsafe-inline' em script/style segue necessário pelos
+     onclick= e style= do HTML (os valores passam por esc()/jsArg(), AUD-18). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'"/>
 <title>TempoFoco</title>
 <link rel="stylesheet" href="style.css"/>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⏱️</text></svg>">
@@ -20,11 +24,13 @@
     <button type="button" class="nav-item" data-view="missoes"           onclick="navTo('missoes')">⚔️ Missões</button>
     <button type="button" class="nav-item" data-view="saude"             onclick="navTo('saude')">❤️ Saúde</button>
     <button type="button" class="nav-item" data-view="biblioteca"        onclick="navTo('biblioteca')">📚 Biblioteca</button>
-    <button type="button" class="nav-item" data-view="musculacao"        onclick="navTo('musculacao')">🏋️ Musculação</button>
+    <button type="button" class="nav-item" data-view="treino"            onclick="navTo('treino')">🏋️ Treino</button>
     <button type="button" class="nav-item" data-view="perfil"            onclick="navTo('perfil')">👤 Perfil</button>
     <button type="button" class="nav-item" data-view="anotacoes"         onclick="navTo('anotacoes')">📝 Anotações</button>
     <button type="button" class="nav-item" data-view="config"            onclick="navTo('config')">⚙️ Configurações</button>
   </nav>
+  <!-- Etapa 11c: estado da sincronização (só no modo conta, com login) -->
+  <button type="button" class="sync-chip" id="sync-status" onclick="navTo('config')" hidden></button>
 </aside>
 
 <div class="wrap">
@@ -45,10 +51,10 @@
           <span class="inicio-nav-card-title">Biblioteca</span>
           <span class="inicio-nav-card-sub">Registre suas leituras →</span>
         </button>
-        <button type="button" class="inicio-nav-card" data-path-key="musculacao" onclick="navTo('musculacao')">
+        <button type="button" class="inicio-nav-card" data-path-key="treino" onclick="navTo('treino')">
           <span class="inicio-nav-card-badge" aria-hidden="true">🏋</span>
-          <span class="inicio-nav-card-title">Musculação</span>
-          <span class="inicio-nav-card-sub">Acompanhe seus treinos →</span>
+          <span class="inicio-nav-card-title">Treino</span>
+          <span class="inicio-nav-card-sub">Cardio e academia →</span>
         </button>
         <button type="button" class="inicio-nav-card" data-path-key="missoes" onclick="navTo('missoes')">
           <span class="inicio-nav-card-badge" aria-hidden="true">⚔️</span>
@@ -100,9 +106,18 @@
   </div>
   <div class="saude-inner">
     <div class="tool-card" id="saude-water-card"></div>
-    <div class="tool-card" id="saude-academia-card"></div>
     <div class="tool-card" id="saude-creatina-card"></div>
-    <section class="tool-card cardio-card" id="saude-cardio" aria-labelledby="saude-cardio-title"></section>
+  </div>
+</div>
+
+<!-- ── TREINO VIEW (Cardio + hábito Academia) ── -->
+<div id="treino-view" style="display:none">
+  <div class="sched-header">
+    <h2>🏋️ Treino</h2>
+  </div>
+  <div class="treino-inner">
+    <section class="tool-card cardio-card" id="treino-cardio" aria-labelledby="treino-cardio-title"></section>
+    <div class="tool-card" id="treino-academia-card"></div>
   </div>
 </div>
 
@@ -111,7 +126,7 @@
   <div id="biblioteca-content"></div>
 </div>
 
-<!-- ── MUSCULAÇÃO VIEW ── -->
+<!-- ── MUSCULAÇÃO VIEW (fora da navegação; dados preservados) ── -->
 <div id="musculacao-view" style="display:none">
   <div id="musculacao-content"></div>
 </div>
@@ -157,6 +172,7 @@
       <button type="button" class="btn btn-ghost btn-sm" onclick="exportBackup()">Baixar backup</button>
     </div>
     <div class="backup-box xpmig-box" id="xpmig-box"></div>
+    <section class="acct-box" id="config-account" aria-labelledby="acct-title" hidden></section>
     <hr class="sep"/>
     <div class="pomo-toggle-row" style="margin-bottom:4px">
       <span style="font-weight:600;font-size:.9rem">🎮 Hábitos Ativos</span>
@@ -227,7 +243,7 @@
     <h3 id="tab-lock-title"></h3>
     <p id="tab-lock-text"></p>
     <div class="modal-actions" id="tab-lock-actions">
-      <button class="btn btn-primary" onclick="takeOverTab()">Usar nesta aba</button>
+      <button class="btn btn-primary" id="tab-lock-btn" onclick="takeOverTab()">Usar nesta aba</button>
     </div>
   </div>
 </div>

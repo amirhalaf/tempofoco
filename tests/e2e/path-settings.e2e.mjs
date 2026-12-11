@@ -89,7 +89,7 @@ await test('novo jogador: três opções, o atual em destaque, troca entre os tr
   assert.deepEqual(await snapshot(page), before, 'clicar no atual não grava');
 
   // Nenhuma área escondida
-  for (const view of ['dashboard', 'missoes', 'calendario', 'saude', 'biblioteca', 'musculacao', 'perfil', 'anotacoes', 'config']) {
+  for (const view of ['dashboard', 'missoes', 'calendario', 'saude', 'biblioteca', 'treino', 'perfil', 'anotacoes', 'config']) {
     assert.ok(await page.isVisible(`#sidebar .nav-item[data-view="${view}"]`), `menu: ${view}`);
   }
 

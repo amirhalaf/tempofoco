@@ -39,7 +39,10 @@ uc.doSomething(params); // carrega do repositório, aplica o domínio e grava
 ### syncUseCases.js (Etapa 8, Regra #27)
 - `makeSyncUseCases({ store, local, server, tables?, newId, now?, pullLimit?, batchSize? })` → `{ rebuildOutbox, push, pull, sync, retryFailed, getStatus }`, todos assíncronos e em série (uma operação por vez). Portas: `local` (`listKeys/getRow/putRow/discard`), `store` (base, fila, conflitos, ajustes, cursor; `commit` atômico), `server` (`apply(ops)`, `pull(since, limit)`; lança sem rede).
 - `sync()` = envia, recebe, envia de novo (o que a mesclagem gerou). Sem rede devolve `{ ok:false, offline:true }` e a fila fica intacta.
-- Não é instanciado pelo `main.js` nesta etapa: o modo local não carrega o motor nem abre o IndexedDB.
+- **Etapa 11b — linha devolvida pelo servidor:** numa operação aplicada (`applied`/`duplicate`) cuja resposta é mais nova que a base e diferente do que foi enviado (ex.: recorde de ofensiva que o servidor nunca deixa cair; reenvio de linha só de inserção que já existia), a linha do servidor é gravada na porta `local` — **só se a linha local ainda é exatamente a enviada**. Uma edição local mais nova nunca é sobrescrita: continua pendente e sobe na próxima vez. Linha local antes da base; se a gravação local falhar, a operação fica na fila. Sem isso o aparelho reenviaria a mesma operação para sempre.
+- Portas reais (Etapa 11b, `adapters/driven/`): `local` = `localSyncSource.js`, `server` = `supabaseSync.js`, `store` = `indexedDbSyncStore.js` — ver adapters/CLAUDE.md. As três precisam ser da MESMA conta aberta (requisito da 11c).
+- **Edição durante a sincronização:** `putRow(…, { expected })` só grava se a linha local ainda é a lida; `false` → o motor refaz a mesclagem (até 20 vezes; depois lança sem gravar por cima).
+- Instanciado por `main.js` só no modo conta com login (11c); o modo local não abre o IndexedDB nem usa a rede.
 
 ### xpCompensation.js
 `compensateFailedXp({ repository, previous, notifier, undone })` — regrava o registro anterior quando o XP não foi salvo; se isso também falhar, avisa da inconsistência (Regra #22).

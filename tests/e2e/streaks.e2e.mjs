@@ -103,14 +103,17 @@ await test('os quatro hábitos: resgate de hoje soma 1 à ofensiva derivada de c
     habit_leitura_v1:  habit(yd, { streak: 3, bestStreak: 3, settings: { enabled: true, goalAmount: 1 } }),
     habit_academia_v1: habit(yd, { streak: 3, bestStreak: 3 }),
     habit_creatina_v1: habit(yd, { streak: 3, bestStreak: 3 }),
+    biblioteca_v1:     { books: [{ id: 'b1', title: 'Livro', totalPages: 300, pagesRead: 0, status: 'reading' }] },
   }, '2026-11-16T10:00:00-03:00');
   const { page } = o;
   for (const id of ['water', 'leitura']) {                   // Início: lança (meta baixa) e resgata
     await page.locator(`#inicio-${id}-card .wh-preset-btn`).first().click();
     await page.click(`#inicio-${id}-card .wh-claim-btn`);
   }
-  await nav(page, 'saude');
-  for (const id of ['academia', 'creatina']) await page.click(`#saude-${id}-card .wh-claim-btn`);
+  for (const [view, id] of [['treino', 'academia'], ['saude', 'creatina']]) {
+    await nav(page, view);
+    await page.click(`#${view}-${id}-card .wh-claim-btn`);
+  }
   const s = await perfil(page);
   for (const label of ['Água', 'Leitura', 'Academia', 'Creatina']) assert.deepEqual(s[label], { streak: 4, best: 4 }, label);
   await page.reload(); await waitForApp(page, 'ready');

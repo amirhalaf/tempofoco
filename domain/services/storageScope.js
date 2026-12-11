@@ -12,13 +12,16 @@
  *    vez de cair no modo local e misturar os dados.
  *
  * Chaves do aparelho (`DEVICE_KEYS`) valem para todos os escopos e nunca têm
- * prefixo: a trava de aba e o tema (D8 pendente: proposta "por aparelho").
+ * prefixo: a trava de aba, o tema (D8 pendente: proposta "por aparelho") e,
+ * desde a Etapa 10, a sessão de login (`tf_auth_v1`), que decide o escopo e
+ * por isso não pode depender dele, e o segredo PKCE do link de e-mail
+ * (`tf_auth_pkce_v1`).
  */
 
 export const ACCOUNT_PREFIX = 'acct:';
 
 /** Chaves por aparelho, fora de qualquer escopo. */
-export const DEVICE_KEYS = Object.freeze(['tf_owner', 'theme']);
+export const DEVICE_KEYS = Object.freeze(['tf_owner', 'theme', 'tf_auth_v1', 'tf_auth_pkce_v1']);
 
 export const LOCAL_SCOPE = Object.freeze({ mode: 'local' });
 

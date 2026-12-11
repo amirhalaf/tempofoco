@@ -114,6 +114,8 @@ export function makeBookUseCases({ repository, playerUC, notifier }) {
     const data = _load();
     const book = data.books.find(b => b.id === bookId);
     if (!book) return { book: null, completed: false, bonusAwarded: false };
+    // Só livro em leitura recebe páginas (concluído, na fila ou abandonado: nada muda).
+    if (book.status !== 'reading') return { book: null, completed: false, bonusAwarded: false, saved: false };
 
     const result = applyPages(book, pages);
     Object.assign(book, result.book);
@@ -203,11 +205,11 @@ export function makeBookUseCases({ repository, playerUC, notifier }) {
     };
   }
 
-  /** Atualiza meta anual. */
+  /** Atualiza meta anual. @returns {boolean} false se não gravou */
   function setAnnualGoal(n) {
     const data    = _load();
     data.annualGoal = Math.max(Number(n) || 1, 1);
-    _save(data);
+    return _save(data);
   }
 
   // ── Estante da Meta Anual (Regra #14) ───────────────────────────────────

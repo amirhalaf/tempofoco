@@ -21,7 +21,7 @@ Roda no navegador, sem conta e sem servidor de dados: tudo fica salvo no `localS
 | **Missões** | Missões diárias dos hábitos, com resgate de XP e na ordem do caminho escolhido, e a meta anual de leitura |
 | **Saúde** | Água, Academia e Creatina, com meta diária e ofensiva; Cardio (corrida e caminhada) com histórico, edição e evolução semanal |
 | **Biblioteca** | Estante de livros, progresso por páginas, resenhas, Estante da Meta Anual e Diário do Leitor |
-| **Musculação** | Catálogo de exercícios, fichas de treino, registro de séries e evolução por exercício |
+| **Treino** | Cardio (corrida e caminhada, com ritmo e evolução) e o hábito Academia |
 | **Perfil** | Classe, nível, XP, ofensivas e recordes, livros concluídos no ano |
 | **Anotações** | Até 100 anotações livres: criar, editar e excluir |
 | **Configurações** | Tema escuro ou claro; caminho de desenvolvimento; ligar e desligar cada hábito; baixar um backup local em JSON |
@@ -31,7 +31,7 @@ Roda no navegador, sem conta e sem servidor de dados: tudo fica salvo no `localS
 **Primeiro acesso e caminho de desenvolvimento:** no primeiro acesso, um onboarding em estilo RPG apresenta o app e pede duas escolhas, gravadas juntas:
 
 1. **Caminho de desenvolvimento**, o que você quer desenvolver primeiro:
-   - ❤️ **Saúde**: musculação, saúde, água, academia e creatina.
+   - ❤️ **Saúde**: treino, saúde, água, academia e creatina.
    - 📘 **Inteligência**: biblioteca e leitura.
    - ⚖️ **Equilíbrio**: as duas coisas ao mesmo tempo. Mantém a ordem padrão.
 2. **Classe** do personagem. O caminho sugere uma (Saúde → Guerreiro, Inteligência → Mago, Equilíbrio → Arqueiro), mas qualquer uma pode ser escolhida.

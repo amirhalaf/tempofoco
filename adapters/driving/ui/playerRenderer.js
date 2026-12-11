@@ -1,5 +1,6 @@
 import { PLAYER_CLASSES, getPlayerTitle } from '../../../domain/entities/player.js';
 import { XP_CONFIG }                      from '../../../shared/constants.js';
+import { xpBarPct }                       from '../../../domain/services/xpCalculator.js';
 import { esc }                            from '../../../shared/utils.js';
 
 /**
@@ -17,7 +18,7 @@ export function createPlayerRenderer({ getState, useCases: { playerUC }, onNameC
     const cls      = PLAYER_CLASSES[player.playerClass] || PLAYER_CLASSES.mago;
     const title    = getPlayerTitle(player);
     const xpNeeded = player.level * XP_CONFIG.XP_PER_LEVEL;
-    const pct      = Math.min(100, Math.round((player.xp / xpNeeded) * 100));
+    const pct      = xpBarPct(player);
 
     el.style.setProperty('--cls-color',  cls.color);
     el.style.setProperty('--cls-border', cls.colorBorder);

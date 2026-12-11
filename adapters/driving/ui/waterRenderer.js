@@ -5,6 +5,7 @@ import {
   buildWeekHistory,
 } from '../../../domain/services/habitStreakCalculator.js';
 import { calcXpReward } from '../../../domain/services/xpCalculator.js';
+import { goalPresetsHTML } from './goalPresets.js';
 
 /**
  * Renderer do card de Ofensiva da Água (Início e Saúde).
@@ -14,7 +15,9 @@ import { calcXpReward } from '../../../domain/services/xpCalculator.js';
 export function createWaterRenderer({ habitUC, config, containerId = 'water-card' }) {
 
   // Início e Saúde ficam no DOM ao mesmo tempo: cada cartão precisa do próprio id.
-  const customInputId = `${containerId}-custom-amt`;
+  const customInputId  = `${containerId}-custom-amt`;
+  const goalInputId    = `${containerId}-goal`;
+  const enabledInputId = `${containerId}-enabled`;
   let _settingsOpen = false;
 
   function _presetLabel(p) {
@@ -51,14 +54,16 @@ export function createWaterRenderer({ habitUC, config, containerId = 'water-card
       <div class="wh-settings-form">
         <div class="wh-settings-title">⚙️ Configurações</div>
         <div class="wh-settings-row">
-          <label class="wh-settings-label">Meta diária (${config.unit})</label>
-          <input id="water-settings-goal" type="number" class="wh-settings-input"
-            min="1" max="99999" value="${esc(goal)}"
+          <label class="wh-settings-label" for="${goalInputId}">Meta diária (${config.unit})</label>
+          <input id="${goalInputId}" type="number" class="wh-settings-input"
+            min="${config.goalMin}" max="${config.goalMax}" step="1" inputmode="numeric" value="${esc(goal)}"
+            oninput="goalSync('${jsArg(goalInputId)}')"
             onkeydown="if(event.key==='Enter'){waterSaveSettings();event.preventDefault()}"/>
         </div>
+        ${goalPresetsHTML({ inputId: goalInputId, presets: config.goalPresets, current: goal, unit: config.unit })}
         <div class="wh-settings-row">
-          <label class="wh-settings-label" for="water-settings-enabled">Hábito ativo</label>
-          <input id="water-settings-enabled" type="checkbox" ${enabled ? 'checked' : ''}/>
+          <label class="wh-settings-label" for="${enabledInputId}">Hábito ativo</label>
+          <input id="${enabledInputId}" type="checkbox" ${enabled ? 'checked' : ''}/>
         </div>
         <div class="wh-settings-actions">
           <button class="btn btn-ghost btn-sm" onclick="waterCloseSettings()">Cancelar</button>
@@ -87,7 +92,7 @@ export function createWaterRenderer({ habitUC, config, containerId = 'water-card
     if (_settingsOpen) {
       el.style.display = '';
       el.innerHTML = header + _settingsFormHTML(goal, enabled);
-      requestAnimationFrame(() => document.getElementById('water-settings-goal')?.focus());
+      requestAnimationFrame(() => document.getElementById(goalInputId)?.focus());
       return;
     }
 
@@ -139,6 +144,7 @@ export function createWaterRenderer({ habitUC, config, containerId = 'water-card
           <span>${esc(todayAmt.toLocaleString('pt-BR'))} / ${esc(goal.toLocaleString('pt-BR'))} ${config.unit}</span>
           ${statusHTML}
         </div>
+        <button type="button" class="wh-goal-edit" onclick="waterOpenSettings()">🎯 Meta diária: ${esc(goal.toLocaleString('pt-BR'))} ${config.unit} · alterar</button>
       </div>
       <div class="wh-actions">
         ${config.presets.map(p => `
@@ -159,5 +165,12 @@ export function createWaterRenderer({ habitUC, config, containerId = 'water-card
   function openSettings()  { _settingsOpen = true;  render(); }
   function closeSettings() { _settingsOpen = false; render(); }
 
-  return { render, openSettings, closeSettings };
+  /** Fecha o formulário sem redesenhar (troca de tela). */
+  function resetSettings() { _settingsOpen = false; }
+  /** Campos do formulário DESTE cartão (cada cartão tem os próprios ids). */
+  function settingsInputs() {
+    return { goal: document.getElementById(goalInputId), enabled: document.getElementById(enabledInputId) };
+  }
+
+  return { render, openSettings, closeSettings, resetSettings, settingsInputs };
 }

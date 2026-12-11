@@ -27,7 +27,7 @@ export const DEVELOPMENT_PATHS = Object.freeze({
     label:          'Saúde',
     description:    'Priorize atividade física, musculação, corrida, caminhada e hábitos de saúde.',
     suggestedClass: 'guerreiro',
-    priorities:     Object.freeze(['musculacao', 'saude', 'water', 'academia', 'creatina']),
+    priorities:     Object.freeze(['treino', 'saude', 'water', 'academia', 'creatina']),
   }),
   inteligencia: Object.freeze({
     id:             'inteligencia',

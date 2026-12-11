@@ -1,7 +1,7 @@
 // AUD-09 — controles que só funcionavam com o mouse (div/span com onclick, sem foco).
 // Tudo aqui é teclado real: Tab até o controle, Enter/Espaço para acionar.
 import assert from 'node:assert/strict';
-import { open, readLs, test } from './harness.mjs';
+import { open, openMusculacao, readLs, test } from './harness.mjs';
 
 const SEED = {
   sched_v2: {
@@ -127,7 +127,7 @@ await test('Biblioteca: meta anual — adicionar livro e abrir o card pelo tecla
 
 await test('Musculação: abrir a evolução de um exercício pelo teclado', async () => {
   const { ctx, page } = await openApp();
-  await nav(page, 'musculacao').click();
+  await openMusculacao(page);
   await page.click('.bib-tab-btn:has-text("Evolução")');
   const item = page.locator('.msc-picker-item-info').first();
   await tabTo(page, item);

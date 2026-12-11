@@ -18,12 +18,12 @@ const snapshot = page => page.evaluate(() => {
 });
 const withoutCardio = snap => Object.fromEntries(Object.entries(snap).filter(([k]) => k !== 'cardio_v1'));
 
-async function openSaude(storage = BASE, opts = {}) {
+async function openTreino(storage = BASE, opts = {}) {
   const o = await open({ storage, clock: opts.clock ?? CLOCK, ...opts });
   o.page.setDefaultTimeout(5000);
   if (opts.viewport?.width < 769) await o.page.click('#menu-toggle');
-  await o.page.click('#sidebar .nav-item[data-view="saude"]');
-  await o.page.waitForSelector('#saude-cardio #cardio-form');
+  await o.page.click('#sidebar .nav-item[data-view="treino"]');
+  await o.page.waitForSelector('#treino-cardio #cardio-form');
   return o;
 }
 
@@ -53,15 +53,18 @@ const historyRows = page => page.$$eval('#cardio-history .cardio-item', els => e
 })));
 const errorFields = page => page.$$eval('#cardio-errors li', els => els.map(el => el.dataset.field));
 
-await test('Saúde: os três cards continuam como estavam e o Cardio vem logo abaixo; abrir não grava nada', async () => {
-  const o = await openSaude();
+await test('Treino: Cardio e Academia; Saúde fica com Água e Creatina; abrir não grava nada', async () => {
+  const o = await openTreino();
   const before = await snapshot(o.page);
-  assert.deepEqual(await o.page.$$eval('#saude-view .saude-inner > *', els => els.map(e => e.id)),
-    ['saude-water-card', 'saude-academia-card', 'saude-creatina-card', 'saude-cardio']);
-  for (const id of ['saude-water-card', 'saude-academia-card', 'saude-creatina-card']) {
-    assert.ok(await o.page.locator(`#${id}`).isVisible(), id);
-  }
-  assert.match(await o.page.textContent('#saude-cardio h3'), /Cardio/);
+  const ids = sel => o.page.$$eval(sel, els => els.map(e => e.id));
+  assert.deepEqual(await ids('#treino-view .treino-inner > *'), ['treino-cardio', 'treino-academia-card']);
+  assert.deepEqual(await ids('#saude-view .saude-inner > *'), ['saude-water-card', 'saude-creatina-card']);
+  for (const id of ['treino-cardio', 'treino-academia-card']) assert.ok(await o.page.locator(`#${id}`).isVisible(), id);
+  assert.equal(await o.page.locator('text=Treinou hoje?').count(), 1, 'a Academia não aparece duplicada');
+  await o.page.click('#sidebar .nav-item[data-view="saude"]');
+  for (const id of ['saude-water-card', 'saude-creatina-card']) assert.ok(await o.page.locator(`#${id}`).isVisible(), id);
+  await o.page.click('#sidebar .nav-item[data-view="treino"]');
+  assert.match(await o.page.textContent('#treino-cardio h3'), /Cardio/);
   assert.match(await o.page.textContent('#cardio-history'), /Nenhuma atividade registrada/);
   assert.equal(await o.page.inputValue('#cardio-date'), '2026-12-05', 'data local de hoje');
   assert.equal(await o.page.getAttribute('#cardio-date', 'max'), '2026-12-05');
@@ -72,18 +75,18 @@ await test('Saúde: os três cards continuam como estavam e o Cardio vem logo ab
   await o.ctx.close();
 });
 
-await test('Saúde: hábitos desativados escondem os cards deles, mas o Cardio continua', async () => {
+await test('Treino: hábitos desativados escondem os cards deles, mas o Cardio continua', async () => {
   const off = { logs: [], settings: { enabled: false } };
-  const o = await openSaude({ ...BASE, habit_water_v1: off, habit_academia_v1: off, habit_creatina_v1: off });
-  for (const id of ['saude-water-card', 'saude-academia-card', 'saude-creatina-card']) {
+  const o = await openTreino({ ...BASE, habit_water_v1: off, habit_academia_v1: off, habit_creatina_v1: off });
+  for (const id of ['saude-water-card', 'treino-academia-card', 'saude-creatina-card']) {
     assert.equal(await o.page.locator(`#${id}`).isVisible(), false, id);
   }
-  assert.ok(await o.page.locator('#saude-cardio').isVisible());
+  assert.ok(await o.page.locator('#treino-cardio').isVisible());
   await o.ctx.close();
 });
 
 await test('registrar corrida: histórico mostra data, distância, duração e ritmo; grava em cardio_v1; continua após recarregar', async () => {
-  const o = await openSaude();
+  const o = await openTreino();
   await fill(o.page, { distance: '5,25', minutes: '27', seconds: '30' });
   await submit(o.page);
   assert.match(await toastText(o.page), /Corrida registrada: 5,25 km em 27:30 \(5:14\/km\)/);
@@ -102,7 +105,7 @@ await test('registrar corrida: histórico mostra data, distância, duração e r
   assert.equal(await o.page.inputValue('#cardio-minutes'), '');
   assert.equal(await o.page.inputValue('#cardio-date'), '2026-12-05');
   await o.page.reload();
-  await o.page.click('#sidebar .nav-item[data-view="saude"]');
+  await o.page.click('#sidebar .nav-item[data-view="treino"]');
   await o.page.waitForSelector('#cardio-history .cardio-item');
   assert.deepEqual((await historyRows(o.page)).map(r => r.dist), ['5,25 km']);
   assert.deepEqual(o.errors, []);
@@ -110,7 +113,7 @@ await test('registrar corrida: histórico mostra data, distância, duração e r
 });
 
 await test('registrar caminhada de dia anterior com observação: histórico em ordem (mais recente primeiro)', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item()] } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: [item()] } });
   await fill(o.page, { type: 'caminhada', distance: '3', hours: '', minutes: '36', seconds: '', date: '2026-12-03', notes: '  com a família  ' });
   await submit(o.page);
   assert.match(await toastText(o.page), /Caminhada registrada: 3,00 km em 36:00 \(12:00\/km\)/);
@@ -130,7 +133,7 @@ await test('registrar caminhada de dia anterior com observação: histórico em 
 });
 
 await test('entradas inválidas: mensagens no formulário, campos marcados, valores mantidos, nada gravado', async () => {
-  const o = await openSaude();
+  const o = await openTreino();
   const before = await snapshot(o.page);
   const cases = [
     [{}, ['distance', 'duration']],
@@ -172,7 +175,7 @@ await test('entradas inválidas: mensagens no formulário, campos marcados, valo
 });
 
 await test('sem XP e sem hábitos: jogador, livro-razão e hábitos ficam byte a byte depois de registrar', async () => {
-  const o = await openSaude({ ...BASE, habit_water_v1: { logs: [], streak: 2, bestStreak: 5 } });
+  const o = await openTreino({ ...BASE, habit_water_v1: { logs: [], streak: 2, bestStreak: 5 } });
   const before = withoutCardio(await snapshot(o.page));
   for (const [type, distance, minutes] of [['corrida', '5', '25'], ['caminhada', '4', '48'], ['corrida', '8', '44']]) {
     await fill(o.page, { type, distance, minutes, seconds: '' });
@@ -186,7 +189,7 @@ await test('sem XP e sem hábitos: jogador, livro-razão e hábitos ficam byte a
 });
 
 await test('observação com HTML aparece como texto, sem executar nada (XSS)', async () => {
-  const o = await openSaude();
+  const o = await openTreino();
   await o.page.evaluate(() => { window.__xss = 0; });
   await fill(o.page, { distance: '5', minutes: '30', notes: '<img src=x onerror="window.__xss=1"><b>forte</b>' });
   await submit(o.page);
@@ -199,7 +202,7 @@ await test('observação com HTML aparece como texto, sem executar nada (XSS)', 
 
 await test('chave cardio_v1 ilegível: aviso, formulário desabilitado e a chave fica byte a byte; o resto da Saúde funciona', async () => {
   const RAW = '{"version":1,"activities":[{"id":"perdido"';
-  const o = await openSaude({ ...BASE, cardio_v1: RAW });
+  const o = await openTreino({ ...BASE, cardio_v1: RAW });
   assert.ok(await o.page.locator('[data-cardio-status="unreadable"]').isVisible());
   assert.equal(await o.page.isDisabled('#cardio-submit'), true);
   assert.equal(await o.page.isDisabled('#cardio-distance'), true);
@@ -207,10 +210,9 @@ await test('chave cardio_v1 ilegível: aviso, formulário desabilitado e a chave
   await o.page.focus('#cardio-notes').catch(() => {});
   await o.page.keyboard.press('Enter');
   assert.equal(await o.page.evaluate(() => localStorage.getItem('cardio_v1')), RAW);
-  // a Água continua funcionando na mesma tela
-  await o.page.fill('#saude-water-card-custom-amt', '250');
-  await o.page.click('#saude-water-card .wh-custom-btn');
-  await o.page.waitForFunction(() => (JSON.parse(localStorage.getItem('habit_water_v1') ?? '{}').logs ?? []).length === 1);
+  // a Academia continua funcionando na mesma tela
+  await o.page.click('#treino-academia-card .wh-claim-btn');
+  await o.page.waitForFunction(() => (JSON.parse(localStorage.getItem('habit_academia_v1') ?? '{}').logs ?? []).length === 1);
   assert.equal(await o.page.evaluate(() => localStorage.getItem('cardio_v1')), RAW, 'ilegível preservado');
   assert.ok(await o.page.locator('[data-cardio-status="unreadable"]').isVisible());
   assert.deepEqual(o.errors, []);
@@ -219,7 +221,7 @@ await test('chave cardio_v1 ilegível: aviso, formulário desabilitado e a chave
 
 await test('registro ilegível dentro da lista: aviso com a contagem e preservado byte a byte ao registrar outro', async () => {
   const broken = { id: 'quebrado', type: 'corrida', distanceM: 'x' };
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, extra: 'mantido', activities: [broken, item()] } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, extra: 'mantido', activities: [broken, item()] } });
   assert.equal(await o.page.getAttribute('[data-cardio-invalid]', 'data-cardio-invalid'), '1');
   assert.match(await o.page.textContent('[data-cardio-invalid]'), /1 registro não pôde ser lido/);
   assert.equal((await historyRows(o.page)).length, 1);
@@ -234,7 +236,7 @@ await test('registro ilegível dentro da lista: aviso com a contagem e preservad
 });
 
 await test('falha do navegador ao gravar: aviso central, nada no histórico, valores continuam no formulário', async () => {
-  const o = await openSaude(BASE, {
+  const o = await openTreino(BASE, {
     initScript: () => {
       const orig = Storage.prototype.setItem;
       Storage.prototype.setItem = function (k, v) {
@@ -253,21 +255,20 @@ await test('falha do navegador ao gravar: aviso central, nada no histórico, val
   await o.ctx.close();
 });
 
-await test('o que foi digitado não some quando outro card da Saúde se atualiza', async () => {
-  const o = await openSaude();
-  await fill(o.page, { type: 'caminhada', distance: '2,5', minutes: '31', notes: 'antes da água' });
-  await o.page.fill('#saude-water-card-custom-amt', '300');
-  await o.page.click('#saude-water-card .wh-custom-btn');
-  await o.page.waitForFunction(() => (JSON.parse(localStorage.getItem('habit_water_v1') ?? '{}').logs ?? []).length === 1);
+await test('o que foi digitado não some quando outro card do Treino se atualiza', async () => {
+  const o = await openTreino();
+  await fill(o.page, { type: 'caminhada', distance: '2,5', minutes: '31', notes: 'antes da academia' });
+  await o.page.click('#treino-academia-card .wh-claim-btn');
+  await o.page.waitForFunction(() => (JSON.parse(localStorage.getItem('habit_academia_v1') ?? '{}').logs ?? []).length === 1);
   assert.equal(await o.page.inputValue('#cardio-distance'), '2,5');
   assert.equal(await o.page.inputValue('#cardio-minutes'), '31');
-  assert.equal(await o.page.inputValue('#cardio-notes'), 'antes da água');
+  assert.equal(await o.page.inputValue('#cardio-notes'), 'antes da academia');
   assert.equal(await o.page.isChecked('#cardio-type-caminhada'), true);
   await o.ctx.close();
 });
 
 await test('teclado: preencher com Tab e enviar com Enter', async () => {
-  const o = await openSaude();
+  const o = await openTreino();
   await o.page.focus('#cardio-distance');
   await o.page.keyboard.type('6');
   await o.page.focus('#cardio-minutes');
@@ -286,7 +287,7 @@ await test('teclado: preencher com Tab e enviar com Enter', async () => {
 });
 
 await test('perto da meia-noite: a data padrão é o dia local, e amanhã é recusado', async () => {
-  const o = await openSaude(BASE, { clock: '2026-12-05T23:50:00-03:00' });   // em UTC já seria dia 6
+  const o = await openTreino(BASE, { clock: '2026-12-05T23:50:00-03:00' });   // em UTC já seria dia 6
   assert.equal(await o.page.inputValue('#cardio-date'), '2026-12-05');
   await fill(o.page, { distance: '5', minutes: '30', date: '2026-12-06' });
   await submit(o.page);
@@ -296,7 +297,7 @@ await test('perto da meia-noite: a data padrão é o dia local, e amanhã é rec
 });
 
 await test('celular: formulário e histórico cabem na tela, sem rolagem lateral', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item({ notes: 'uma observação bem comprida '.repeat(5) })] } }, { viewport: { width: 375, height: 740 } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: [item({ notes: 'uma observação bem comprida '.repeat(5) })] } }, { viewport: { width: 375, height: 740 } });
   assert.ok(await o.page.locator('#cardio-submit').isVisible());
   await o.page.locator('#cardio-history .cardio-item').scrollIntoViewIfNeeded();
   assert.ok(await o.page.locator('#cardio-history .cardio-item').isVisible());
@@ -327,7 +328,7 @@ function dialogs(page, answer) {
 const OTHER = item({ id: 'c-outro', type: 'corrida', date: '2026-12-02', distanceM: 8000, durationS: 2700, futuro: 'campo desconhecido' });
 
 await test('editar: o formulário recebe o registro; salvar mantém id e createdAt, renova updatedAt; o rascunho volta', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, extra: 'mantido', activities: [item({ futuro: 'x' }), OTHER] } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, extra: 'mantido', activities: [item({ futuro: 'x' }), OTHER] } });
   await fill(o.page, { distance: '1,5', minutes: '12', notes: 'rascunho novo' });   // registro novo em andamento
   await o.page.click(btn('edit', 'c-old'));
   assert.equal(await formMode(o.page), 'edit');
@@ -362,15 +363,14 @@ await test('editar: o formulário recebe o registro; salvar mantém id e created
 });
 
 await test('cancelar a edição não grava nada, devolve o rascunho e o foco; o modo edição sobrevive à Água', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
   const before = await snapshot(o.page);
   await fill(o.page, { type: 'caminhada', distance: '2', minutes: '25' });
   await o.page.click(btn('edit', 'c-outro'));
   await fill(o.page, { distance: '99', minutes: '1', notes: 'não pode gravar' });
-  // outro card da Saúde se redesenha: a edição continua como estava
-  await o.page.fill('#saude-water-card-custom-amt', '200');
-  await o.page.click('#saude-water-card .wh-custom-btn');
-  await o.page.waitForFunction(() => (JSON.parse(localStorage.getItem('habit_water_v1') ?? '{}').logs ?? []).length === 1);
+  // outro card do Treino se redesenha: a edição continua como estava
+  await o.page.click('#treino-academia-card .wh-claim-btn');
+  await o.page.waitForFunction(() => (JSON.parse(localStorage.getItem('habit_academia_v1') ?? '{}').logs ?? []).length === 1);
   assert.equal(await formMode(o.page), 'edit');
   assert.equal(await o.page.inputValue('#cardio-distance'), '99');
   assert.ok(await o.page.locator('#cardio-history [data-cardio-id="c-outro"].is-editing').count());
@@ -386,7 +386,7 @@ await test('cancelar a edição não grava nada, devolve o rascunho e o foco; o 
 });
 
 await test('editar com valores inválidos: erros no formulário, continua editando, nada gravado', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item()] } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: [item()] } });
   const before = await rawCardio(o.page);
   await o.page.click(btn('edit', 'c-old'));
   await fill(o.page, { distance: '4', minutes: '1', date: '2026-12-06' });   // ritmo impossível e data futura
@@ -404,7 +404,7 @@ await test('editar com valores inválidos: erros no formulário, continua editan
 
 await test('excluir com confirmação: só aquele registro sai; ilegíveis e campos desconhecidos ficam byte a byte', async () => {
   const broken = { id: 'quebrado', type: 'corrida', distanceM: 'x' };
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, extra: 'mantido', activities: [item(), broken, OTHER] } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, extra: 'mantido', activities: [item(), broken, OTHER] } });
   const seen = dialogs(o.page, true);
   await o.page.evaluate(() => { document.getElementById('toast').textContent = ''; });
   await o.page.click(btn('delete', 'c-old'));
@@ -420,7 +420,7 @@ await test('excluir com confirmação: só aquele registro sai; ilegíveis e cam
 });
 
 await test('cancelar a exclusão não grava nada e o registro continua no histórico', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
   const before = await snapshot(o.page);
   const seen = dialogs(o.page, false);
   await o.page.click(btn('delete', 'c-outro'));
@@ -433,7 +433,7 @@ await test('cancelar a exclusão não grava nada e o registro continua no histó
 });
 
 await test('excluir o registro que está sendo editado: sai do modo edição e devolve o rascunho', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
   dialogs(o.page, true);
   await fill(o.page, { distance: '3', minutes: '20' });
   await o.page.click(btn('edit', 'c-old'));
@@ -445,7 +445,7 @@ await test('excluir o registro que está sendo editado: sai do modo edição e d
 });
 
 await test('registro excluído em outra aba antes de salvar a edição: aviso, nada recriado, histórico atualizado', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
   await o.page.click(btn('edit', 'c-old'));
   await fill(o.page, { notes: 'editando' });
   // outra aba exclui o registro (o armazenamento muda por fora)
@@ -461,7 +461,7 @@ await test('registro excluído em outra aba antes de salvar a edição: aviso, n
 });
 
 await test('registro excluído em outra aba antes de editar ou excluir: aviso, sem confirmação, nada gravado', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } });
   const seen = dialogs(o.page, true);
   await o.page.evaluate(o2 => localStorage.setItem('cardio_v1', JSON.stringify({ version: 1, activities: [o2] })), OTHER);
   const before = await rawCardio(o.page);
@@ -482,7 +482,7 @@ await test('registro excluído em outra aba antes de editar ou excluir: aviso, s
 });
 
 await test('falha do navegador ao salvar edição ou exclusão: aviso central, nada muda, edição continua', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } }, {
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: [item(), OTHER] } }, {
     initScript: () => {
       const orig = Storage.prototype.setItem;
       Storage.prototype.setItem = function (k, v) {
@@ -509,7 +509,7 @@ await test('falha do navegador ao salvar edição ou exclusão: aviso central, n
 });
 
 await test('editar e excluir não mexem em XP nem em hábitos (byte a byte)', async () => {
-  const o = await openSaude({ ...BASE, xp_ledger_v1: { version: 1, entries: [] }, habit_water_v1: { logs: [], settings: { enabled: true } }, cardio_v1: { version: 1, activities: [item(), OTHER] } });
+  const o = await openTreino({ ...BASE, xp_ledger_v1: { version: 1, entries: [] }, habit_water_v1: { logs: [], settings: { enabled: true } }, cardio_v1: { version: 1, activities: [item(), OTHER] } });
   const before = withoutCardio(await snapshot(o.page));
   dialogs(o.page, true);
   await o.page.click(btn('edit', 'c-old'));
@@ -524,7 +524,7 @@ await test('editar e excluir não mexem em XP nem em hábitos (byte a byte)', as
 
 await test('id com aspas e HTML vindo do armazenamento: botões funcionam e nada é executado', async () => {
   const evil = item({ id: `x" onmouseover="alert(1)'<img src=x onerror=alert(2)>`, notes: '<b>oi</b>' });
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [evil] } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: [evil] } });
   const seen = dialogs(o.page, true);
   await o.page.click('#cardio-history .cardio-edit');
   assert.equal(await formMode(o.page), 'edit');
@@ -539,7 +539,7 @@ await test('id com aspas e HTML vindo do armazenamento: botões funcionam e nada
 });
 
 await test('teclado: Tab até "Editar", Enter edita, Enter salva; botões têm nome acessível', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item()] } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: [item()] } });
   assert.equal(await o.page.getAttribute(btn('edit', 'c-old'), 'aria-label'), 'Editar Caminhada de 28/11/2026');
   assert.equal(await o.page.getAttribute(btn('delete', 'c-old'), 'aria-label'), 'Excluir Caminhada de 28/11/2026');
   // C5: a Evolução fica entre o formulário e o histórico; o último item dela é "Ver em tabela"
@@ -557,7 +557,7 @@ await test('teclado: Tab até "Editar", Enter edita, Enter salva; botões têm n
 });
 
 await test('celular: botões Editar e Excluir cabem na tela, sem rolagem lateral', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [item({ notes: 'texto comprido '.repeat(8) })] } }, { viewport: { width: 375, height: 740 } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: [item({ notes: 'texto comprido '.repeat(8) })] } }, { viewport: { width: 375, height: 740 } });
   await o.page.locator(btn('delete', 'c-old')).scrollIntoViewIfNeeded();
   assert.ok(await o.page.locator(btn('edit', 'c-old')).isVisible());
   assert.ok(await o.page.locator(btn('delete', 'c-old')).isVisible());
@@ -589,10 +589,10 @@ async function pickFilter(page, type) {
 }
 
 await test('evolução: total, melhor ritmo de corrida e de caminhada separados, e 8 semanas no gráfico; abrir não grava nada', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: EVO } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: EVO } });
   const before = await snapshot(o.page);
   assert.equal(await o.page.textContent('#cardio-progress h4'), 'Evolução');
-  assert.deepEqual(await o.page.$$eval('#saude-cardio > *', els => els.map(e => e.id || e.className)).then(x => x.slice(1, 4)), ['cardio-form', 'cardio-progress', 'cardio-history-head']);
+  assert.deepEqual(await o.page.$$eval('#treino-cardio > *', els => els.map(e => e.id || e.className)).then(x => x.slice(1, 4)), ['cardio-form', 'cardio-progress', 'cardio-history-head']);
   assert.deepEqual(await pressed(o.page), ['todas']);
   assert.deepEqual(await stats(o.page), {
     total: { value: '30,25 km', sub: '5 atividades' },
@@ -618,7 +618,7 @@ await test('evolução: total, melhor ritmo de corrida e de caminhada separados,
 });
 
 await test('evolução: filtro corrida/caminhada muda totais, ritmo e gráfico; histórico continua completo; nada é gravado', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: EVO } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: EVO } });
   const before = await snapshot(o.page);
   await pickFilter(o.page, 'corrida');
   assert.deepEqual(await stats(o.page), { total: { value: '23,25 km', sub: '3 corridas' }, 'best-corrida': { value: '4:40 /km', sub: 'em 01/09/2026' } });
@@ -628,10 +628,9 @@ await test('evolução: filtro corrida/caminhada muda totais, ritmo e gráfico; 
   await pickFilter(o.page, 'caminhada');
   assert.deepEqual(await stats(o.page), { total: { value: '7,00 km', sub: '2 caminhadas' }, 'best-caminhada': { value: '11:15 /km', sub: 'em 18/11/2026' } });
   assert.deepEqual(await bars(o.page), [0, 0, 0, 0, 0, 4000, 0, 3000]);
-  // o filtro sobrevive quando outro card da Saúde redesenha a tela
-  await o.page.fill('#saude-water-card-custom-amt', '250');
-  await o.page.click('#saude-water-card .wh-custom-btn');
-  await o.page.waitForFunction(() => (JSON.parse(localStorage.getItem('habit_water_v1') ?? '{}').logs ?? []).length === 1);
+  // o filtro sobrevive quando outro card do Treino redesenha a tela
+  await o.page.click('#treino-academia-card .wh-claim-btn');
+  await o.page.waitForFunction(() => (JSON.parse(localStorage.getItem('habit_academia_v1') ?? '{}').logs ?? []).length === 1);
   assert.deepEqual(await pressed(o.page), ['caminhada']);
   await pickFilter(o.page, 'todas');
   assert.equal((await stats(o.page)).total.value, '30,25 km');
@@ -642,7 +641,7 @@ await test('evolução: filtro corrida/caminhada muda totais, ritmo e gráfico; 
 });
 
 await test('evolução acompanha registrar, editar e excluir na hora', async () => {
-  const o = await openSaude();
+  const o = await openTreino();
   assert.match(await o.page.textContent('[data-cardio-progress-empty]'), /Registre atividades para ver sua evolução/);
   assert.deepEqual(await stats(o.page), {
     total: { value: '0,00 km', sub: '0 atividades' },
@@ -683,7 +682,7 @@ await test('evolução acompanha registrar, editar e excluir na hora', async () 
 
 await test('evolução: filtro sem atividades daquele tipo mostra aviso próprio; registros ilegíveis ficam fora das contas', async () => {
   const broken = { id: 'quebrado', type: 'corrida', date: '2026-12-01', distanceM: 'x' };
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: [broken, act('w1', 'caminhada', '2026-12-02', 3000, 2160)] } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: [broken, act('w1', 'caminhada', '2026-12-02', 3000, 2160)] } });
   assert.equal((await stats(o.page)).total.value, '3,00 km');
   await pickFilter(o.page, 'corrida');
   assert.match(await o.page.textContent('[data-cardio-progress-empty]'), /Nenhuma corrida registrada ainda/);
@@ -694,7 +693,7 @@ await test('evolução: filtro sem atividades daquele tipo mostra aviso próprio
 
 await test('evolução: chave ilegível esconde a Evolução e nada é gravado', async () => {
   const RAW = '{"version":1,"activities":[';
-  const o = await openSaude({ ...BASE, cardio_v1: RAW });
+  const o = await openTreino({ ...BASE, cardio_v1: RAW });
   assert.equal(await o.page.locator('#cardio-progress').isVisible(), false);
   assert.equal(await o.page.$('#cardio-progress .cardio-stat'), null);
   assert.equal(await o.page.evaluate(() => localStorage.getItem('cardio_v1')), RAW);
@@ -702,22 +701,21 @@ await test('evolução: chave ilegível esconde a Evolução e nada é gravado',
 });
 
 await test('evolução: tabela equivalente ao gráfico, que continua aberta quando a tela se redesenha', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: EVO } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: EVO } });
   assert.equal(await o.page.getAttribute('.cardio-bars', 'aria-hidden'), 'true', 'leitor de tela usa a tabela');
   await o.page.click('.cardio-chart-table summary');
   const rows = await o.page.$$eval('.cardio-chart-table tbody tr', trs => trs.map(tr => [...tr.cells].map(td => td.textContent)));
   assert.equal(rows.length, 8);
   assert.deepEqual(rows[7], ['30/11/2026 a 06/12/2026', '8,25 km', '2']);
   assert.deepEqual(rows[0], ['12/10/2026 a 18/10/2026', '0,00 km', '0']);
-  await o.page.fill('#saude-water-card-custom-amt', '250');
-  await o.page.click('#saude-water-card .wh-custom-btn');
-  await o.page.waitForFunction(() => (JSON.parse(localStorage.getItem('habit_water_v1') ?? '{}').logs ?? []).length === 1);
+  await o.page.click('#treino-academia-card .wh-claim-btn');
+  await o.page.waitForFunction(() => (JSON.parse(localStorage.getItem('habit_academia_v1') ?? '{}').logs ?? []).length === 1);
   assert.equal(await o.page.$eval('.cardio-chart-table', d => d.open), true);
   await o.ctx.close();
 });
 
 await test('evolução pelo teclado: Tab entre os filtros, Enter e Espaço escolhem', async () => {
-  const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: EVO } });
+  const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: EVO } });
   await o.page.focus('#cardio-progress .cardio-filter-btn[data-filter="todas"]');
   await o.page.keyboard.press('Tab');
   assert.equal(await o.page.evaluate(() => document.activeElement.dataset.filter), 'corrida');
@@ -732,11 +730,11 @@ await test('evolução pelo teclado: Tab entre os filtros, Enter e Espaço escol
 
 await test('evolução: a semana atual vira na segunda-feira, pelo relógio local', async () => {
   const data = { ...BASE, cardio_v1: { version: 1, activities: [act('s', 'corrida', '2026-12-06', 5000, 1500)] } };
-  const sun = await openSaude(data, { clock: '2026-12-06T23:50:00-03:00' });   // domingo; em UTC já é segunda
+  const sun = await openTreino(data, { clock: '2026-12-06T23:50:00-03:00' });   // domingo; em UTC já é segunda
   assert.equal(await sun.page.locator('.cardio-bar-col.is-current').getAttribute('data-week-start'), '2026-11-30');
   assert.deepEqual((await bars(sun.page)).slice(-1), [5000]);
   await sun.ctx.close();
-  const mon = await openSaude(data, { clock: '2026-12-07T00:10:00-03:00' });
+  const mon = await openTreino(data, { clock: '2026-12-07T00:10:00-03:00' });
   assert.equal(await mon.page.locator('.cardio-bar-col.is-current').getAttribute('data-week-start'), '2026-12-07');
   assert.deepEqual((await bars(mon.page)).slice(-2), [5000, 0]);
   await mon.ctx.close();
@@ -744,7 +742,7 @@ await test('evolução: a semana atual vira na segunda-feira, pelo relógio loca
 
 await test('evolução no celular e no computador: sem rolagem lateral; filtros e indicadores visíveis', async () => {
   for (const viewport of [{ width: 375, height: 740 }, { width: 1280, height: 800 }]) {
-    const o = await openSaude({ ...BASE, cardio_v1: { version: 1, activities: EVO } }, { viewport });
+    const o = await openTreino({ ...BASE, cardio_v1: { version: 1, activities: EVO } }, { viewport });
     await o.page.locator('#cardio-progress .cardio-bars').scrollIntoViewIfNeeded();
     for (const sel of ['.cardio-filter-btn[data-filter="caminhada"]', '.cardio-stat[data-stat="best-caminhada"]', '.cardio-bar-col:last-child .cardio-bar-label']) {
       assert.ok(await o.page.locator(`#cardio-progress ${sel}`).isVisible(), `${viewport.width}: ${sel}`);

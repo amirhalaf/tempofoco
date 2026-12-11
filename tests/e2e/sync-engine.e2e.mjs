@@ -9,7 +9,7 @@ import { open, test, waitForApp } from './harness.mjs';
 import { CLOCK, fullProfile } from './fixtures/profiles.mjs';
 import { createFakeSupabase } from '../fakes/fakeSupabase.mjs';
 
-const ALL_VIEWS = ['calendario', 'missoes', 'saude', 'biblioteca', 'musculacao', 'perfil', 'anotacoes', 'config', 'dashboard'];
+const ALL_VIEWS = ['calendario', 'missoes', 'saude', 'biblioteca', 'treino', 'perfil', 'anotacoes', 'config', 'dashboard'];
 const syncDbs = page => page.evaluate(async () => (await indexedDB.databases()).map(d => d.name).filter(n => n.startsWith('tempofoco-sync')));
 
 /** Liga o servidor falso (no Node) à página: window.__srvApply / __srvPull. */

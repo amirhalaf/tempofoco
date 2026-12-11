@@ -1,6 +1,6 @@
 # Apresentação do TempoFoco — guia da demonstração
 
-Apresentação: terça-feira, 08/12/2026, à noite.
+Apresentação: sexta-feira, 11/12/2026, às 19h.
 
 ## 1. Dois ambientes que não se misturam
 
@@ -76,10 +76,9 @@ Em qualquer dúvida, a pasta é mantida. Nenhuma outra pasta é tocada.
    - cadastrar "O Pequeno Príncipe" (96 páginas);
    - abrir o livro e registrar 96 páginas: **+100 XP**, livro concluído.
 7. **Meta Anual:** aba Meta → adicionar o livro → **1/1 concluído**.
-8. **Musculação:**
-   - "+ Nova ficha" → "Treino A" → Supino reto → salvar;
-   - iniciar o treino, registrar séries de 40 kg × 10 e 42,5 kg × 8, e finalizar;
-   - abrir Evolução e mostrar o 42,5 kg.
+8. **Treino:**
+   - Cardio: registrar uma corrida de 5 km em 27 minutos e mostrar o ritmo;
+   - Academia: marcar o treino de hoje (XP e ofensiva).
 9. **Água e missão:** no Início, registrar 2000 ml, depois Missões → **Concluir Missão** (XP).
 10. **Trocar classe:**
     - no cartão do personagem, "Trocar classe" → mostrar Cancelar e Esc → escolher **Guerreiro**;
@@ -87,11 +86,10 @@ Em qualquer dúvida, a pasta é mantida. Nenhuma outra pasta é tocada.
 11. **Nome:** clicar no nome e digitar "Ana Souza". A saudação muda na hora.
 12. **Configurações:**
     - "Caminho de desenvolvimento" → **❤️ Saúde**;
-    - voltar ao Início: Musculação e Saúde sobem, e a classe e o XP não mudam.
+    - voltar ao Início: Treino e Saúde sobem, e a classe e o XP não mudam.
 13. **Fechamento:** recarregar. Tudo continua, e o XP do personagem é a soma do livro-razão.
 
 **Evite na demonstração:**
-- Os botões +5, +10 e +20 páginas do **Início** só registram a meta diária e não avançam o livro aberto. Para o livro, use a Biblioteca, como no passo 6.
 - As áreas "Missões mensais" e "Conquistas" ainda dizem "Em breve".
 
 ## 5. Se algo der errado

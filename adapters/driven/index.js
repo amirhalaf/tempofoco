@@ -13,3 +13,8 @@ export { createTabOwnership }         from './tabOwnership.js';
 export { readStorageSnapshot }        from './localStorageSnapshot.js';
 export { createXpLedgerRepository }   from './xpLedgerRepository.js';
 export { createAuthSession }          from './authSession.js';
+// Etapa 11b: base/fila da sincronização e a porta local. Exportar não abre
+// nada: o banco só é aberto no modo conta (11c). A porta do servidor
+// (supabaseSync.js) tem rede e NÃO entra aqui: só por import() dinâmico.
+export { createIndexedDbSyncStore }   from './indexedDbSyncStore.js';
+export { createLocalSyncSource }      from './localSyncSource.js';

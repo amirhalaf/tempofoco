@@ -5,7 +5,7 @@
 // corrompidos. As próximas etapas (UUID, livro-razão de XP, espaços de nomes,
 // sincronização) não podem quebrar isto sem uma mudança planejada.
 import assert from 'node:assert/strict';
-import { open, readLs, test, waitForApp } from './harness.mjs';
+import { open, openMusculacao, readLs, test, waitForApp } from './harness.mjs';
 import { CLOCK, fullProfile, inMemoryOnlyRepairs, CORRUPT_VARIANTS } from './fixtures/profiles.mjs';
 
 const RUNTIME_KEYS = ['tf_owner'];   // gravada no boot pela trava de aba (Regra #23)
@@ -64,7 +64,8 @@ function tourSteps({ mobile }) {
     ['Biblioteca: aba Diário', click(`[onclick="bibSetTab('diario')"]`)],
     ['Biblioteca: aba Resenhas', click(`[onclick="bibSetTab('resenhas')"]`)],
     ['Biblioteca: aba Estante', click(`[onclick="bibSetTab('estante')"]`)],
-    ['Musculação', nav('musculacao')],
+    ['Treino', nav('treino')],
+    ['Musculação (fora do menu)', openMusculacao],
     ['Musculação: abrir e cancelar ficha', async page => { await click('[onclick^="mscOpenEditForm"]')(page); await click('[onclick="mscCancelEditor()"]')(page); }],
     ['Musculação: aba Treino', click(`[onclick="mscSetTab('treino')"]`)],
     ['Musculação: aba Evolução', click(`[onclick="mscSetTab('evolucao')"]`)],
@@ -82,6 +83,40 @@ function tourSteps({ mobile }) {
 }
 
 /**
+ * Onboarding cobrindo a tela: tenta tudo o que o usuário consegue fazer sem
+ * escolher a classe (a única ação que grava) e confere as chaves a cada passo.
+ */
+async function onboardingAndCompare(page, expected) {
+  const covered = view => page.evaluate(v => {
+    const b = document.querySelector(`#sidebar .nav-item[data-view="${v}"]`).getBoundingClientRect();
+    return !!document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('#onboarding-modal');
+  }, view);
+  const step = async (where, run) => {
+    await run();
+    await page.waitForTimeout(20);
+    assert.ok(await page.isVisible('#onboarding-modal'), `${where}: o onboarding fechou`);
+    assertSame(await snapshot(page), expected, `onboarding — ${where}`);
+  };
+  for (const view of ['dashboard', 'biblioteca', 'config']) {
+    await step(`clicar em "${view}" por trás`, async () => {
+      assert.ok(await covered(view), `o menu "${view}" está coberto`);
+      const b = await page.locator(`#sidebar .nav-item[data-view="${view}"]`).boundingBox();
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    });
+  }
+  await step('Esc', () => page.keyboard.press('Escape'));
+  await step('começar', () => page.click('#onboarding-modal .onb-start', { timeout: 3000 }));
+  for (const path of ['saude', 'inteligencia', 'equilibrio']) {
+    await step(`caminho ${path}, até a tela de classes`, async () => {
+      await page.click(`#onboarding-modal .onb-path[data-path="${path}"]`, { timeout: 3000 });
+      await page.locator('#onboarding-modal .onb-class').first().waitFor({ timeout: 3000 });
+    });
+    await step('recarregar sem escolher a classe', async () => { await page.reload(); await waitForApp(page, 'ready'); });
+    await step('começar de novo', () => page.click('#onboarding-modal .onb-start', { timeout: 3000 }));
+  }
+}
+
+/**
  * Abre com `storage`, percorre tudo e confere a cada passo. Em modo não
  * estrito, controles ausentes (dados corrompidos) são pulados e devolvidos.
  */
@@ -94,7 +129,11 @@ async function tourAndCompare(storage, { strict = true, mobile = false } = {}) {
   const appState = await page.getAttribute('html', 'data-app-state');
   const skipped = [];
   assertSame(await snapshot(page), expected, 'logo após abrir');
-  if (appState === 'ready') {
+  // Onboarding obrigatório na frente: nenhum passo da navegação é possível
+  // (esperar cada um estourar levava 6 minutos e não testava nada).
+  const onboarding = appState === 'ready' && await page.isVisible('#onboarding-modal');
+  if (onboarding) await onboardingAndCompare(page, expected);
+  else if (appState === 'ready') {
     for (const [name, run] of tourSteps({ mobile })) {
       try { await run(page); } catch (err) {
         if (strict) throw new Error(`passo "${name}" falhou: ${err.message.split('\n')[0]}`);
@@ -106,7 +145,7 @@ async function tourAndCompare(storage, { strict = true, mobile = false } = {}) {
     }
   }
   await ctx.close();
-  return { appState, errors, skipped };
+  return { appState, errors, skipped, onboarding };
 }
 
 await test('perfil completo, desktop: percorrer todas as telas não regrava nenhuma chave', async () => {
@@ -144,7 +183,10 @@ await test('perfil vazio (primeiro acesso) só cria o livro-razão de XP zerado,
 for (const variant of CORRUPT_VARIANTS) {
   await test(`dado corrompido (${variant.name}): nenhuma chave é regravada`, async () => {
     const storage = { ...fullProfile(), ...variant.patch };
-    const { appState, errors, skipped } = await tourAndCompare(storage, { strict: false });
+    const { appState, errors, skipped, onboarding } = await tourAndCompare(storage, { strict: false });
+    assert.equal(onboarding, variant.onboarding === true, 'onboarding na abertura');
+    // Um teste que pula quase tudo não prova nada: falha em vez de passar.
+    assert.ok(skipped.length < 10, `passos pulados demais: ${skipped.length}`);
     const notes = [
       appState !== 'ready' && `app em "${appState}"`,
       errors.length && `erro de JS: ${[...new Set(errors)].join(' | ')}`,

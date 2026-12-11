@@ -20,12 +20,12 @@
 //  4. séries com carga → Evolução        8. Configurações: trocar o caminho
 //  F1–F5 conferidos no caminho; XP, nível e livro-razão intactos pelo caminho.
 import assert from 'node:assert/strict';
-import { readLs, test, totalXp, waitForApp } from './harness.mjs';
+import { openMusculacao, readLs, test, totalXp, waitForApp } from './harness.mjs';
 
 // Ordem e destaque esperados pela O1 (Regra #28)
 const NAV_ORDER = {
-  inteligencia: ['biblioteca', 'musculacao', 'missoes', 'saude'],
-  saude:        ['musculacao', 'saude', 'biblioteca', 'missoes'],
+  inteligencia: ['biblioteca', 'treino', 'missoes', 'saude'],
+  saude:        ['treino', 'saude', 'biblioteca', 'missoes'],
 };
 
 const CLOCK = '2026-12-08T19:30:00-03:00';   // terça, noite da apresentação
@@ -149,7 +149,7 @@ await test(`roteiro da apresentação: onboarding e caminho, livro, meta anual, 
 
   // ── 3. Ficha de musculação ─────────────────────────────────────────────────
   await step('3 — criar a ficha "Treino A" com Supino reto', async () => {
-    await nav('musculacao');
+    await openMusculacao(page);
     await page.getByRole('button', { name: '+ Nova ficha' }).click();
     await page.fill('#msc-plan-name', 'Treino A');
     await page.locator('#msc-plan-editor button', { hasText: /Adicionar exerc/ }).click();
@@ -163,7 +163,7 @@ await test(`roteiro da apresentação: onboarding e caminho, livro, meta anual, 
   // ── 4. Séries com carga e Evolução (F1) ────────────────────────────────────
   await step('4 — treino da ficha: séries com carga (F1) e Evolução', async () => {
     const planId = (await readLs(page, 'musculacao_fichas_v1')).plans[0].id;
-    await page.getByRole('button', { name: /Treino$/ }).click();
+    await page.locator('#musculacao-content').getByRole('button', { name: /Treino$/ }).click();
     await page.click(`[onclick="mscStartSessionFromPlan('${planId}')"]`);
     assert.equal(await page.inputValue('#msc-set-new-unit-0'), 'kg', 'F1: unidade preenchida');
 
@@ -252,7 +252,7 @@ await test(`roteiro da apresentação: onboarding e caminho, livro, meta anual, 
     await nav('dashboard');
     assert.match(await page.textContent('#inicio-path'), /Caminho da Saúde/);
     assert.deepEqual(await navOrder(), NAV_ORDER.saude, 'Musculação e Saúde primeiro');
-    assert.deepEqual(await navPrio(), ['musculacao', 'saude']);
+    assert.deepEqual(await navPrio(), ['treino', 'saude']);
     assert.deepEqual(await asideIds(), ['player-card', 'inicio-water-card', 'inicio-leitura-card']);
     await nav('missoes');
     // A ordem do caminho vale dentro de cada seção: a Leitura já bateu a meta no passo 1
@@ -299,7 +299,7 @@ await test(`F5 e Regra #28, o outro lado: jogador que já tem XP continua com a 
   // Regra #28: jogador antigo não é obrigado a escolher caminho; convite discreto, ordem atual
   assert.equal(await page.isVisible('#onboarding-modal'), false, 'sem onboarding');
   assert.ok(await page.isVisible('#inicio-path.inicio-path--invite'), 'convite para escolher o caminho');
-  assert.deepEqual(await page.locator('#inicio-view .inicio-nav-grid > .inicio-nav-card').evaluateAll(els => els.map(e => e.dataset.pathKey)), ['biblioteca', 'musculacao', 'missoes', 'saude']);
+  assert.deepEqual(await page.locator('#inicio-view .inicio-nav-grid > .inicio-nav-card').evaluateAll(els => els.map(e => e.dataset.pathKey)), ['biblioteca', 'treino', 'missoes', 'saude']);
   assert.equal(await page.evaluate(() => localStorage.getItem('sched_v2')), JSON.stringify({ player: PLAYER }), 'convite não grava nada');
   assert.deepEqual(errors, []);
   assert.deepEqual(externalRequests(), []);

@@ -6,7 +6,7 @@
 // interface de verdade: o texto tem de aparecer literal e os botões que
 // recebem esses ids têm de continuar funcionando.
 import assert from 'node:assert/strict';
-import { open, readLs, test } from './harness.mjs';
+import { open, openMusculacao, readLs, test } from './harness.mjs';
 import { CLOCK, TODAY } from './fixtures/profiles.mjs';
 
 const QUOTE = "x');__pwn();//";                  // fecha a string do onclick
@@ -124,7 +124,7 @@ await test('Calendário: evento malicioso literal; editar e excluir com id malic
 await test('Musculação: ficha, exercício e sessão com ids maliciosos — editar, treinar, séries e evolução', async () => {
   const o = await openWatching(maliciousProfile());
   const { page } = o;
-  await nav(page, 'musculacao');
+  await openMusculacao(page);
   assert.ok((await page.textContent('.msc-plan-card-title')).includes(TAG), 'nome da ficha literal');
   await page.click('[onclick^="mscOpenEditForm"]');
   assert.equal(await page.inputValue('#msc-plan-name'), TAG);
@@ -179,8 +179,8 @@ await test('valores adulterados (quantidade, meta, ofensiva, nível, tipo/horár
 
   const o = await openWatching(storage);
   const { page } = o;
-  for (const view of ['saude', 'missoes', 'perfil', 'calendario', 'biblioteca', 'musculacao', 'dashboard']) {
-    await nav(page, view);
+  for (const view of ['saude', 'missoes', 'perfil', 'calendario', 'biblioteca', 'treino', 'musculacao', 'dashboard']) {
+    await (view === 'musculacao' ? openMusculacao(page) : nav(page, view));
     if (view === 'calendario') await page.click('.calv-cell--today');
     if (view === 'biblioteca') {
       await page.click(`[onclick="bibSetTab('meta')"]`);

@@ -69,7 +69,7 @@ export function createMissionsRenderer({ habitSources, annualSources = null, isP
       <div class="msn-card${completed >= goal ? ' msn-card--done' : ''}">
         <div class="msn-card-head">
           <span class="msn-card-icon">📚</span>
-          <span class="msn-card-label">Ler ${esc(goal)} livros em ${year}</span>
+          <span class="msn-card-label">Ler ${esc(goal)} ${goal === 1 ? 'livro' : 'livros'} em ${year}</span>
           <span class="msn-card-prog">${esc(completed)} / ${esc(goal)}</span>
         </div>
         <div class="msn-bar-track">

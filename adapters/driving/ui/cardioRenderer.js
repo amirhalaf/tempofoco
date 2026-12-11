@@ -64,7 +64,7 @@ function distanceInput(distanceM) {
 }
 
 export function createCardioRenderer({
-  cardioUC, notifier, containerId = 'saude-cardio',
+  cardioUC, notifier, containerId = 'treino-cardio',
   today = () => fmtD(new Date()),
   confirm = (msg) => globalThis.confirm(msg),
 }) {
@@ -173,7 +173,7 @@ export function createCardioRenderer({
     if ($('cardio-form') && $('cardio-history')) return;
     el.innerHTML = `
       <div class="tool-card-head">
-        <h3 class="tool-card-head-label cardio-title" id="saude-cardio-title">🏃 Cardio</h3>
+        <h3 class="tool-card-head-label cardio-title" id="treino-cardio-title">🏃 Cardio</h3>
         <span class="tool-card-count" id="cardio-count"></span>
       </div>
       ${_formHTML(today())}

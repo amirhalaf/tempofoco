@@ -151,7 +151,7 @@ await test('navegar por todas as telas não altera nenhuma chave das funcionalid
   const raw = () => page.evaluate(ks => Object.fromEntries(ks.map(k => [k, localStorage.getItem(k)])), keys);
   const before = await raw();
 
-  for (const view of ['calendario', 'missoes', 'saude', 'biblioteca', 'musculacao', 'perfil', 'config', 'dashboard']) {
+  for (const view of ['calendario', 'missoes', 'saude', 'biblioteca', 'treino', 'perfil', 'config', 'dashboard']) {
     await nav(page, view);
     await page.waitForTimeout(50);
   }
@@ -213,10 +213,10 @@ await test('Água: lançar no Início e na Saúde atualiza a tela atual, a outra
 
 await test('Saúde: concluir Academia atualiza o cartão, o XP e as Missões', async () => {
   const { ctx, page, errors } = await open({ storage: { sched_v2: { player: PLAYER } } });
-  await nav(page, 'saude');
-  await page.click('#saude-academia-card .wh-claim-btn');
-  await page.waitForSelector('#saude-academia-card .wh-goal-met');
-  assert.equal(await page.locator('#saude-academia-card .wh-claim-btn').count(), 0, 'botão continua no cartão');
+  await nav(page, 'treino');
+  await page.click('#treino-academia-card .wh-claim-btn');
+  await page.waitForSelector('#treino-academia-card .wh-goal-met');
+  assert.equal(await page.locator('#treino-academia-card .wh-claim-btn').count(), 0, 'botão continua no cartão');
   assert.ok((await readLs(page, 'sched_v2')).player.xp > PLAYER.xp, 'XP não foi concedido');
 
   await nav(page, 'missoes');
@@ -247,7 +247,7 @@ for (const [where, view, card] of [['Início', 'dashboard', '#inicio-water-card'
     const { ctx, page, errors } = await open({ storage: { sched_v2: { player: PLAYER } } });
     await nav(page, view);
     await page.click(`${card} .tool-card-head-btn`);
-    await page.fill(`${card} #water-settings-goal`, '3000');
+    await page.fill(`${card}-goal`, '3000');
     await page.click(`${card} button[onclick="waterSaveSettings()"]`);
     assert.match(await page.textContent(`${card} .wh-goal-pending`), /faltam 3\.000 ml/);
 
@@ -289,7 +289,7 @@ await test('Biblioteca: lançar páginas aparece no cartão de Leitura do Iníci
 });
 
 await test('Leitura: lançar no Início atualiza o cartão e as Missões', async () => {
-  const { ctx, page, errors } = await open({ storage: { sched_v2: { player: PLAYER } } });
+  const { ctx, page, errors } = await open({ storage: { sched_v2: { player: PLAYER }, biblioteca_v1: PRESERVED_KEYS.biblioteca_v1 } });
   await page.locator('#inicio-leitura-card .wh-preset-btn').nth(1).click();   // +10
   assert.match(await page.locator('#inicio-leitura-card .wh-goal-pending').textContent(), /faltam 10 pág/);
 
