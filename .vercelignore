@@ -1,0 +1,13 @@
+# Só o que o navegador usa vai para o site público. O resto do repositório
+# (testes, SQL, documentos, capturas antigas) fica de fora.
+/*
+!/vercel.json
+!/index.html
+!/style.css
+!/main.js
+!/adapters
+!/application
+!/assets
+!/domain
+!/shared
+CLAUDE.md
